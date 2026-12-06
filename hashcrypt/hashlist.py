@@ -23,16 +23,22 @@ def load_hashlist(path: str, algorithm: str, max_bytes: int = MAX_HASHLIST_BYTES
         raise ValueError(f"hashlist exceeds the {max_bytes}-byte size limit")
     # Use the same digest implementation as the search engine so formats
     # with portable fallback implementations work on every supported OS.
+    if algorithm in cracker.ADAPTIVE_ALGOS:
+        raise ValueError("adaptive hashes must be audited one target at a time")
     expected = len(cracker.compute_digest("", algorithm))
+    expected_lengths = {expected}
+    if algorithm == "lm":
+        expected_lengths.add(16)
     targets, seen = [], set()
     with open(path, "r", encoding="utf-8", errors="replace") as stream:
         for line_no, raw in enumerate(stream, 1):
             value = raw.strip()
             if not value or value.startswith("#"):
                 continue
-            if len(value) != expected or not _HEX.fullmatch(value):
+            if len(value) not in expected_lengths or not _HEX.fullmatch(value):
+                expected_text = " or ".join(str(length) for length in sorted(expected_lengths))
                 raise ValueError(
-                    f"invalid {algorithm} hash at line {line_no}: expected {expected} hexadecimal characters")
+                    f"invalid {algorithm} hash at line {line_no}: expected {expected_text} hexadecimal characters")
             value = value.lower()
             if value not in seen:
                 if len(targets) >= max_entries:
@@ -62,13 +68,19 @@ def search_hashlist(targets: list[str], algorithm: str, words: list[str],
         candidate = (salt + word) if salt and position == "prepend" else (word + salt if salt else word)
         digest = cracker.compute_digest(candidate, algorithm)
         attempts += 1
-        if digest in remaining:
-            matches[digest] = candidate
-            remaining.remove(digest)
-            if not remaining:
-                break
+        matched = (
+            [target for target in remaining if digest.startswith(target)]
+            if algorithm == "lm" else ([digest] if digest in remaining else [])
+        )
+        for target in matched:
+            matches[target] = candidate
+            remaining.remove(target)
+        if not remaining:
+            break
         if progress_callback and (attempts % 256 == 0 or attempts == total):
             progress_callback(attempts, total)
+    if progress_callback:
+        progress_callback(attempts, total)
     elapsed = max(time.perf_counter() - started, 1e-9)
     return {
         "matches": matches,
