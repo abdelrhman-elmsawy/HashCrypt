@@ -30,7 +30,7 @@ if Flask is None:
                          "(or install HashCrypt with: pip install hashcrypt[web])")
 else:
     from . import __version__
-    from . import checkpoint, cracker, identifier, storage
+    from . import checkpoint, cracker, hashlist, identifier, mutations, storage
 
     app = Flask(__name__)
 
@@ -94,6 +94,21 @@ else:
         if (not isinstance(charset, str) or len(charset) > 32
                 or len(set(charset)) != len(charset)):
             return False, "checkpoint character set is invalid"
+
+        salt = config.get("salt", "")
+        salt_pos = config.get("salt_pos", "append")
+        rules = config.get("rules", [])
+        if not isinstance(salt, str) or len(salt) > 256:
+            return False, "checkpoint salt is invalid"
+        if salt_pos not in ("append", "prepend"):
+            return False, "checkpoint salt position is invalid"
+        if not isinstance(rules, list) or any(rule not in mutations.RULES for rule in rules):
+            return False, "checkpoint mutation rules are invalid"
+        if algo in cracker.SALTED_ALGORITHMS and (
+                not salt or cracker.salt_position_for_algorithm(algo) != salt_pos):
+            return False, "checkpoint salted algorithm configuration is invalid"
+        if algo in cracker.ADAPTIVE_ALGOS and salt:
+            return False, "checkpoint adaptive format cannot use an external salt"
 
         wordlist = config.get("wordlist")
         if wordlist is not None and (not isinstance(wordlist, str) or not wordlist):
@@ -422,14 +437,14 @@ else:
         if algo_input:
             return [algo_input]
         if len(h) == 32:
-            return ["md5", "ntlm", "md4"]
+            return ["md5", "ntlm", "md4", "lm"]
         return [analysis.crackable]
 
 
     @app.route("/estimate", methods=["POST"])
     def estimate():
         """Estimate brute-force keyspace without loading a wordlist or starting work."""
-        h = (request.form.get("hash") or "").strip().lower()
+        h = (request.form.get("hash") or "").strip()
         if not h:
             return jsonify(error="no hash supplied"), 400
         if len(h) > 512 or not h.isprintable():
