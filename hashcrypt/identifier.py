@@ -21,32 +21,34 @@ from dataclasses import dataclass, field
 # Signature table
 # ---------------------------------------------------------------------------
 # Each entry: (name, exact_length, confidence_base, notes)
-# confidence_base expresses how *unique* this (length, charset) fingerprint is.
+# These are heuristic ranking weights, NOT calibrated probabilities. Length and
+# charset alone are weak evidence because many algorithms share fingerprints.
+# Keep them deliberately modest; only complete structural markers score highly.
 HEX = "hex"
 BASE64 = "base64"
 
 HASH_TABLE: list[dict] = [
     # --- Hex-digest hashes, identified by digest length ---------------------
-    {"name": "CRC32",    "length": 8,   "confidence": 0.60, "charset": HEX, "algorithm": "crc32"},
-    {"name": "MD5",      "length": 32,  "confidence": 0.50, "charset": HEX, "algorithm": "md5"},
-    {"name": "NTLM",     "length": 32,  "confidence": 0.45, "charset": HEX, "algorithm": "ntlm"},
+    {"name": "CRC32",    "length": 8,   "confidence": 0.45, "charset": HEX, "algorithm": "crc32"},
+    {"name": "MD5",      "length": 32,  "confidence": 0.45, "charset": HEX, "algorithm": "md5"},
+    {"name": "NTLM",     "length": 32,  "confidence": 0.40, "charset": HEX, "algorithm": "ntlm"},
     {"name": "MD4",      "length": 32,  "confidence": 0.30, "charset": HEX, "algorithm": "md4"},
     {"name": "MD2",      "length": 32,  "confidence": 0.20, "charset": HEX, "algorithm": None},
     {"name": "RIPEMD128","length": 32,  "confidence": 0.20, "charset": HEX, "algorithm": None},
-    {"name": "SHA-1",    "length": 40,  "confidence": 0.90, "charset": HEX, "algorithm": "sha1"},
-    {"name": "RIPEMD160","length": 40,  "confidence": 0.50, "charset": HEX, "algorithm": "ripemd160"},
+    {"name": "SHA-1",    "length": 40,  "confidence": 0.55, "charset": HEX, "algorithm": "sha1"},
+    {"name": "RIPEMD160","length": 40,  "confidence": 0.40, "charset": HEX, "algorithm": "ripemd160"},
     {"name": "BLAKE2b64","length": 64,  "confidence": 0.10, "charset": HEX, "algorithm": None},
-    {"name": "SHA-224",  "length": 56,  "confidence": 0.95, "charset": HEX, "algorithm": "sha224"},
-    {"name": "SHA3-224", "length": 56,  "confidence": 0.60, "charset": HEX, "algorithm": "sha3_224"},
-    {"name": "SHA-256",  "length": 64,  "confidence": 0.92, "charset": HEX, "algorithm": "sha256"},
-    {"name": "SHA3-256", "length": 64,  "confidence": 0.70, "charset": HEX, "algorithm": "sha3_256"},
-    {"name": "BLAKE2s-256", "length": 64, "confidence": 0.65, "charset": HEX, "algorithm": "blake2s"},
-    {"name": "SHA-384",  "length": 96,  "confidence": 0.90, "charset": HEX, "algorithm": "sha384"},
-    {"name": "SHA3-384", "length": 96,  "confidence": 0.65, "charset": HEX, "algorithm": "sha3_384"},
-    {"name": "SHA-512",  "length": 128, "confidence": 0.92, "charset": HEX, "algorithm": "sha512"},
-    {"name": "SHA3-512", "length": 128, "confidence": 0.70, "charset": HEX, "algorithm": "sha3_512"},
-    {"name": "WHIRLPOOL","length": 128, "confidence": 0.60, "charset": HEX, "algorithm": "whirlpool"},
-    {"name": "BLAKE2b-512", "length": 128, "confidence": 0.65, "charset": HEX, "algorithm": "blake2b"},
+    {"name": "SHA-224",  "length": 56,  "confidence": 0.55, "charset": HEX, "algorithm": "sha224"},
+    {"name": "SHA3-224", "length": 56,  "confidence": 0.40, "charset": HEX, "algorithm": "sha3_224"},
+    {"name": "SHA-256",  "length": 64,  "confidence": 0.55, "charset": HEX, "algorithm": "sha256"},
+    {"name": "SHA3-256", "length": 64,  "confidence": 0.45, "charset": HEX, "algorithm": "sha3_256"},
+    {"name": "BLAKE2s-256", "length": 64, "confidence": 0.40, "charset": HEX, "algorithm": "blake2s"},
+    {"name": "SHA-384",  "length": 96,  "confidence": 0.55, "charset": HEX, "algorithm": "sha384"},
+    {"name": "SHA3-384", "length": 96,  "confidence": 0.40, "charset": HEX, "algorithm": "sha3_384"},
+    {"name": "SHA-512",  "length": 128, "confidence": 0.55, "charset": HEX, "algorithm": "sha512"},
+    {"name": "SHA3-512", "length": 128, "confidence": 0.45, "charset": HEX, "algorithm": "sha3_512"},
+    {"name": "WHIRLPOOL","length": 128, "confidence": 0.40, "charset": HEX, "algorithm": "whirlpool"},
+    {"name": "BLAKE2b-512", "length": 128, "confidence": 0.40, "charset": HEX, "algorithm": "blake2b"},
 ]
 
 # --- Structural markers that *provingly* identify a format -----------------
