@@ -1408,7 +1408,14 @@ def t_webapp():
           'function resetUI()' in dashboard_js
           and '$("st-state").textContent = "idle";' in dashboard_js
           and '$("session-label").textContent = "READY";' in dashboard_js
-          and '$("progress-shell").setAttribute("aria-valuenow", "0");' in dashboard_js)
+          and '$("progress-shell").setAttribute("aria-valuenow", "0");' in dashboard_js
+          and '$("st-algo").textContent = "—";' in dashboard_js
+          and '$("st-count").textContent = "0";' in dashboard_js
+          and '$("st-total").textContent = "—";' in dashboard_js
+          and '$("st-rate").textContent = "0 h/s";' in dashboard_js
+          and '$("st-engine").textContent = "—";' in dashboard_js
+          and '$("st-method").textContent = "—";' in dashboard_js
+          and '$("st-eta").textContent = "—";' in dashboard_js)
     check("dashboard explains heuristic identification scores",
           "Scores are heuristic rankings, not probabilities."
           in dashboard_js)
