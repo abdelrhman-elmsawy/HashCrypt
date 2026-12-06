@@ -138,6 +138,16 @@
           </div>
         </div>
 
+        <div>
+          <label for="candidate-budget">Candidate budget</label>
+          <input id="candidate-budget" type="number" min="1" max="10000000"
+                 step="100000" value="1000000" inputmode="numeric"
+                 aria-describedby="candidate-budget-help">
+          <div class="field-help" id="candidate-budget-help">
+            Maximum brute-force work across algorithm passes: 1–10,000,000 candidates
+          </div>
+        </div>
+
         <div class="estimate-card" id="estimate-box" aria-live="polite">
           <div class="estimate-head">
             <div><strong>Search space preview</strong><small>Brute-force fallback · before launch</small></div>
