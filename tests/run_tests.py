@@ -248,6 +248,9 @@ def t_storage():
         check("custom audit data directory override",
               storage._default_data_dir() == os.path.abspath(
                   os.environ["HASHCRYPT_DATA_DIR"]))
+        check("custom audit database path override",
+              storage._default_db_path().startswith(
+                  os.path.abspath(os.environ["HASHCRYPT_DATA_DIR"])))
         os.environ.pop("HASHCRYPT_DATA_DIR", None)
         os.environ["LOCALAPPDATA"] = os.path.join(
             tempfile.gettempdir(), "hashcrypt-test-local")
