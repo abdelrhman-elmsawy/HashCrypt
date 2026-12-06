@@ -48,9 +48,12 @@ else:
 
     @app.route("/identify", methods=["POST"])
     def identify():
-        h = (request.form.get("hash") or (request.json or {}).get("hash", "")).strip()
+        payload = request.get_json(silent=True) or {}
+        h = (request.form.get("hash") or payload.get("hash") or "").strip()
         if not h:
             return jsonify(error="no hash supplied"), 400
+        if len(h) > 512 or not h.isprintable():
+            return jsonify(error="hash must be printable and no longer than 512 characters"), 400
         analysis = identifier.analyze_hash(h)
         return jsonify(length=analysis.length, charset=analysis.charset,
                        best=analysis.best, crackable=analysis.crackable,
@@ -63,19 +66,34 @@ else:
         h = (request.form.get("hash") or "").strip().lower()
         if not h:
             return jsonify(error="no hash supplied"), 400
-        threads = min(max(int(request.form.get("threads", 4) or 4), 1), 64)
+        if len(h) > 512 or not h.isprintable():
+            return jsonify(error="hash must be printable and no longer than 512 characters"), 400
+        try:
+            threads = int(request.form.get("threads", 4) or 4)
+            min_len = int(request.form.get("minlen", 1) or 1)
+            max_len = int(request.form.get("maxlen", 6) or 6)
+        except (TypeError, ValueError):
+            return jsonify(error="threads and candidate lengths must be integers"), 400
+        if not 1 <= threads <= 16:
+            return jsonify(error="threads must be between 1 and 16"), 400
+        if not 1 <= min_len <= max_len <= 8:
+            return jsonify(error="candidate lengths must satisfy 1 <= min <= max <= 8"), 400
         algo_input = (request.form.get("algo") or "").strip() or None
+        if algo_input:
+            try:
+                algo_input = cracker.resolve_algorithm(algo_input)
+            except (ValueError, KeyError):
+                return jsonify(error="unsupported algorithm"), 400
         wordlist_in = (request.form.get("wordlist") or "").strip()
         charset_in = (request.form.get("charset") or "").strip()
-        try:
-            min_len = max(1, min(12, int(request.form.get("minlen", 1) or 1)))
-            max_len = max(min_len, min(10, int(request.form.get("maxlen", 6) or 6)))
-        except ValueError:
-            min_len, max_len = 1, 6
+        if len(charset_in) > 32:
+            return jsonify(error="charset must contain at most 32 characters"), 400
+        if len(set(charset_in)) != len(charset_in):
+            return jsonify(error="charset must not contain duplicate characters"), 400
 
         with _job_lock:
-            if _job.get("state") == "running":
-                return jsonify(error="a crack job is already running — stop it first"), 409
+            if _job.get("state") in ("starting", "running", "stopping"):
+                return jsonify(error="a crack job is already active — stop it first"), 409
             _job.clear()
             _job.update({
                 "state": "starting", "target": h, "hash": h,
@@ -244,5 +262,11 @@ else:
 
 
     def run(host: str = "127.0.0.1", port: int = 5000):
+        # The dashboard has no authentication. Refuse non-loopback binds so
+        # credentials and audit data are not exposed to the local network.
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            raise SystemExit("For safety, the unauthenticated dashboard can only bind to localhost.")
+        if not 1 <= int(port) <= 65535:
+            raise SystemExit("Port must be between 1 and 65535.")
         print(f"Dashboard → http://{host}:{port}   (Ctrl+C to stop)")
-        app.run(host=host, port=port)
+        app.run(host=host, port=port, debug=False, use_reloader=False)
