@@ -55,7 +55,7 @@ async fn hash(
 
 async fn identify(
     Json(request): Json<IdentifyRequest>,
-) -> Json<crate::Identification> {
+) -> Json<hashcrypt_rs::Identification> {
     Json(identify_hash(&request.value))
 }
 
