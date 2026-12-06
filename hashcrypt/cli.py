@@ -692,7 +692,20 @@ def cmd_benchmark(args) -> int:
     print("\nNo hashes, plaintexts, or audit records were created.")
     return 0
 
+def _configure_console_streams() -> None:
+    """Prevent legacy Windows code pages from crashing on decorative Unicode."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(errors="replace")
+            except (OSError, ValueError):
+                # Captured streams and embedded consoles may not be reconfigurable.
+                pass
+
+
 def main(argv=None) -> int:
+    _configure_console_streams()
     parser = argparse.ArgumentParser(
         prog="hashcrypt",
         description="Multi-threaded hash cracker with auto identification, "
