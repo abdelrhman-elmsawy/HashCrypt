@@ -607,3 +607,17 @@ html { scroll-behavior:smooth; scroll-padding-top:88px; }
   nav .nav-links a { padding:7px 8px; font-size:10px; }
 }
 
+
+
+/* ---------- responsive and announced data states ---------- */
+.responsive-table-wrap {
+  max-width:100%;
+  overflow-x:auto;
+  overscroll-behavior-inline:contain;
+  border-radius:8px;
+}
+.responsive-table-wrap:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:3px;
+}
+[aria-busy="true"] { cursor:progress; }
