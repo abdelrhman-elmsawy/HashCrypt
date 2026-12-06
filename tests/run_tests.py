@@ -1359,7 +1359,7 @@ def t_webapp():
     check("dashboard exposes persistent light/dark theme and ETA",
           'id="theme-toggle"' in dashboard_html
           and 'data-theme="light"' in dashboard_html
-          and 'id="st-eta"' in dashboard_html and 'function fmtEta(' in dashboard_html)
+          and 'id="st-eta"' in dashboard_html and 'const fmtEta = seconds =>' in dashboard_html)
     check("dashboard shows authorized-use and local-only guidance",
           "Only test hashes from accounts" in dashboard_html
           and "Local-only dashboard" in dashboard_html)
@@ -2589,7 +2589,7 @@ def t_hashlist():
         salted_hash = hashlib.sha1(("known-salt" + "beta").encode("utf-8")).hexdigest()
         salted_path = os.path.join(d, "salted-targets.txt")
         with open(salted_path, "w", encoding="utf-8") as fh:
-            fh.write(salted_hash + "\\n")
+            fh.write(salted_hash + "\n")
         salted_loaded = load_hashlist(salted_path, "sha1_salt_pass")
         salted_search = search_hashlist(
             salted_loaded, "sha1_salt_pass", words,
@@ -2600,7 +2600,7 @@ def t_hashlist():
         lm_full = cracker.compute_digest("secret7", "lm")
         lm_short_path = os.path.join(d, "lm-short-targets.txt")
         with open(lm_short_path, "w", encoding="utf-8") as fh:
-            fh.write(lm_full[:16] + "\\n")
+            fh.write(lm_full[:16] + "\n")
         lm_short_loaded = load_hashlist(lm_short_path, "lm")
         lm_short_search = search_hashlist(lm_short_loaded, "lm", ["wrong", "secret7"])
         check("hashlist accepts and verifies a 16-character LM half hash",
