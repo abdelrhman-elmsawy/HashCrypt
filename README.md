@@ -55,6 +55,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Exact brute-force checkpoint offsets use the dashboard's single-worker execution path to preserve a contiguous, verifiable candidate prefix.
 - Optional Flask dashboard for submitting jobs and viewing their status.
 - SQLite audit history for completed attempts, including successful and unsuccessful results.
+- Optional AES-GCM encryption for explicitly retained recovered plaintext, with passphrase-based CLI unlocking and environment-based dashboard unlocking.
 - CLI utility for generating reference hashes during testing.\n- Local per-algorithm throughput benchmark in the CLI and dashboard using a synthetic sample; results are not persisted.
 
 ## Supported Algorithms and Formats
@@ -246,6 +247,7 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser.
 | `hashcrypt gen <WORD>` | Generate reference hashes for a word. |
 | `hashcrypt crack <HASH>` | Run a dictionary search, brute-force search, or both. |
 | `hashcrypt hashlist FILE -w WORDLIST -a ALGO` | Search multiple same-algorithm hashes in one dictionary pass. |\n| `hashcrypt history` | Display recent audit records. |
+| `hashcrypt history --decrypt-plaintext` | Prompt for a passphrase and display encrypted recovered plaintext. |
 | `hashcrypt stats` | Display aggregate audit statistics. |\n| `hashcrypt benchmark` | Measure local per-algorithm throughput. |
 | `hashcrypt web` | Start the optional Flask dashboard. |
 
@@ -264,6 +266,7 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser.
 | `--db PATH` | Select the SQLite audit database path. |
 | `--no-log` | Do not write the session to the audit database. |
 | `--store-plaintext` | Explicitly store recovered plaintext in the audit database (sensitive; off by default). |
+| `--encrypt-plaintext` | Encrypt recovered plaintext at rest using an AES-GCM passphrase (off by default). |
 | `--note TEXT` | Attach a note to the audit record. |
 
 For complete options, run:
