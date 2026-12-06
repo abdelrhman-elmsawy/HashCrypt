@@ -403,11 +403,11 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
         return True
     if algorithm in ADAPTIVE_ALGOS:
         if algorithm == "bcrypt":
-            match = re.match(r"^\\$2[abyx]\\$(\\d{2})\\$", target_hash)
+            match = re.match(r"^\$2[abyx]\$(\d{2})\$", target_hash)
             if not match or int(match.group(1)) > 12:
                 return False
         elif algorithm == "sha512crypt":
-            match = re.match(r"^\\$6\\$(?:rounds=(\\d+)\\$)?", target_hash)
+            match = re.match(r"^\$6\$(?:rounds=(\d+)\$)?", target_hash)
             if not match:
                 return False
             if match.group(1) and int(match.group(1)) > 1_000_000:
@@ -553,7 +553,7 @@ def _probe_block(words, target_hash: str, algorithm: str,
         candidate = _salted(word, salt, position)
         if verify_candidate(candidate, target_hash, algorithm):
             progress.bump(since + 1)
-            return candidate
+            return word
         since += 1
         if since >= bump_every:
             progress.bump(since)
@@ -982,7 +982,7 @@ def _probe_brute_slice(n, start, end, charset, target_hash, algorithm,
         candidate = salted(word, salt, position)
         if verify_candidate(candidate, target_hash, algorithm):
             progress.bump(since + 1)
-            return candidate
+            return word
         since += 1
         if since >= bump_every:
             progress.bump(since)
