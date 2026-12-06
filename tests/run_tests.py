@@ -1388,6 +1388,10 @@ def t_webapp():
           and dashboard_js.count('$("resumebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "paused";') == 1
           and dashboard_js.count('$("stopbtn").disabled = sessionActionInFlight || !["running", "starting", "paused"].includes(j.state);') == 1
           and '$("pausebtn").disabled = j.state !== "running";' not in dashboard_js)
+    check("server-reported active sessions lock new audit submission",
+          'const activeSession = ["running", "starting", "stopping", "paused"].includes(j.state);' in dashboard_js
+          and '$("go").disabled = sessionActionInFlight || activeSession;' in dashboard_js
+          and "if (activeSession) return;" in dashboard_js)
     check("session actions invalidate status snapshots requested before the action",
           "let statusRequestVersion = 0;" in dashboard_js
           and "function beginSessionAction()" in dashboard_js
