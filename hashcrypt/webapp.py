@@ -251,6 +251,8 @@ else:
                 return jsonify(error="protected web access is not configured"), 503
             if request.endpoint == "healthz":
                 return None
+            if not request.is_secure:
+                return jsonify(error="HTTPS is required"), 403
             if not _public_auth_is_valid():
                 response = jsonify(error="authentication required")
                 response.headers["WWW-Authenticate"] = (
