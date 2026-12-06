@@ -267,11 +267,15 @@ The dashboard currently handles one job at a time and does not provide user auth
 
 ## Audit Database
 
-By default, HashCrypt creates the SQLite database at:
+By default, HashCrypt stores its SQLite audit database in a per-user data directory so an installed package does not need write access to its installation folder:
 
-```text
-data/audit_log.db
-```
+| Platform | Default directory |
+|---|---|
+| Windows | `%LOCALAPPDATA%\\HashCrypt` (or `%APPDATA%\\HashCrypt` if Local AppData is unavailable) |
+| macOS | `~/Library/Application Support/HashCrypt` |
+| Linux / other Unix | `$XDG_DATA_HOME/hashcrypt`, or `~/.local/share/hashcrypt` |
+
+Set `HASHCRYPT_DATA_DIR` to use a custom directory. An existing checkout database at `data/audit_log.db` is kept as the active database for backward compatibility; it is not automatically moved or copied. You can also select a database explicitly with the CLI `--db PATH` option.
 
 The audit data includes fields such as:
 
