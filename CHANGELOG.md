@@ -8,6 +8,9 @@ All notable HashCrypt changes are documented here.
 - Hashlist CLI audit logging now explicitly opens and closes SQLite storage instead of treating `AuditDB` as a context manager; added an end-to-end persistence regression test.
 
 ### Added
+- Optional AES-256-GCM encryption for recovered audit plaintext, using per-record random salt/nonce, PBKDF2-HMAC-SHA256 key derivation, and authenticated binding to the algorithm and target hash.
+- CLI passphrase prompts and environment-based dashboard/history unlocking; encrypted entries remain redacted when locked.
+- Backward-compatible SQLite migration adding the encrypted-plaintext column without changing existing audit rows.
 - Filter-aware JSON export for complete dashboard audit history, alongside the existing CSV export.
 - Local dashboard benchmark with bounded per-algorithm runtime, loopback/same-origin protections, and no audit persistence.
 - Added SHA-512/224 and SHA-512/256 digest engines, identification candidates, dashboard selection, and test vectors.
