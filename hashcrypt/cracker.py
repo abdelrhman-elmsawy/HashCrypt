@@ -205,7 +205,7 @@ def compute_digest(word: str, algorithm: str) -> str:
     if algorithm == "md4":
         return _md4(data).hex()
     if algorithm == "ntlm":
-        return _md4(data.decode("utf-8", "replace").encode("utf-16-le")).hex()
+        return _md4(word.encode("utf-16-le", "replace")).hex()
     return hashlib.new(HASHLIB_ALGOS[algorithm], data).hexdigest()
 
 
