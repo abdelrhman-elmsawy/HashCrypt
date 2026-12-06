@@ -538,6 +538,35 @@ else:
         return jsonify(snap)
 
 
+    @app.route("/benchmark", methods=["POST"])
+    def benchmark():
+        """Run a bounded local-only throughput benchmark without audit writes."""
+        if not _request_host_is_loopback():
+            return jsonify(error="dashboard requests must use a loopback Host"), 403
+        if not _same_origin_request():
+            return jsonify(error="cross-origin requests are not allowed"), 403
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify(error="JSON object required"), 400
+        algorithms = payload.get("algorithms")
+        if algorithms is not None and (
+                not isinstance(algorithms, list) or not 1 <= len(algorithms) <= 8
+                or any(not isinstance(item, str) for item in algorithms)):
+            return jsonify(error="select between 1 and 8 algorithms"), 400
+        seconds = payload.get("seconds", 0.1)
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+            return jsonify(error="duration must be a number"), 400
+        if not 0.05 <= float(seconds) <= 2.0:
+            return jsonify(error="dashboard benchmark duration must be between 0.05 and 2 seconds"), 400
+        try:
+            from .benchmark import run_benchmark
+            results = run_benchmark(algorithms=algorithms, seconds=float(seconds))
+        except (ValueError, TypeError, KeyError) as exc:
+            return jsonify(error=str(exc)), 400
+        return jsonify(results=results, count=len(results),
+                       seconds=float(seconds), audit_saved=False)
+
+
     @app.route("/stats")
     def stats():
         """Return all-time audit aggregates for the dashboard summary."""
