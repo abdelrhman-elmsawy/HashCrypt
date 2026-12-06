@@ -103,11 +103,11 @@ class AuditEncryptionError(ValueError):
 
 
 _ENCRYPTION_MAGIC = b"HCPT\x01"
-_ENCRYPTION_AAD = b"HashCrypt audit plaintext v1\\x00"
+_ENCRYPTION_AAD = b"HashCrypt audit plaintext v1\x00"
 
 
 def _plaintext_aad(algorithm: str, target_hash: str) -> bytes:
-    return (_ENCRYPTION_AAD + algorithm.encode("utf-8") + b"\\x00"
+    return (_ENCRYPTION_AAD + algorithm.encode("utf-8") + b"\x00"
             + target_hash.encode("ascii", "strict"))
 _ENCRYPTION_KDF_ITERATIONS = 600_000
 
