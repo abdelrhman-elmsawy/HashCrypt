@@ -10,6 +10,7 @@ All notable HashCrypt changes are documented here.
 - Regression coverage for mixed MD5, SHA-256, NTLM, unmatched targets, duplicate entries, parser validation, CLI persistence, and Dashboard execution.
 
 ### Improved
+- Improve light-theme contrast for analytics, reports, security notes, filters, navigation hover states, and copy controls; keep disabled controls legible.
 - Stack audit controls and brute-force inputs cleanly on narrow 320–480px viewports, and make benchmark and analytics controls fill the available mobile width.
 - Make algorithm-comparison and benchmark tables keyboard-focusable scroll regions, with touch-friendly horizontal scrolling on narrow screens.
 - Fetch global audit summary statistics only on initial load and after an audit completes, rather than on every History filter change.
@@ -24,6 +25,7 @@ All notable HashCrypt changes are documented here.
 - Reject checkpoint deletion while an audit is starting, running, stopping, or paused.
 
 ### Tests
+- Added light-theme regression checks for analytics/filter contrast, visible disabled controls, refresh-button styling, and keyboard focus.
 - Added a dashboard regression check for compact 320–360px and 480px layouts, including action buttons, brute-force inputs, and history filters.
 - Added a dashboard regression check for labeled, keyboard-accessible analytics table scroll regions and touch-scrolling support.
 - Added dashboard regressions for independent History summary refresh, stale summary responses, visibility-aware polling, stale status/checkpoint responses, active-session control locking, rejected submissions, and checkpoint deletion during active audits.
