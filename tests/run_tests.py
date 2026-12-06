@@ -1728,7 +1728,9 @@ def t_webapp_history_filters_and_export():
                   formula_row.get("plaintext") == "'=1+1")
             check("CSV export neutralizes formulas after control whitespace",
                   formula_row.get("salt_used") == "'\v=2+2"
-                  and formula_row.get("user_note") == "'\f@SUM(1+1)")
+                  and formula_row.get("user_note") == "'\f@SUM(1+1)",
+                  repr({key: formula_row.get(key)
+                        for key in ("salt_used", "user_note")}))
             check("CSV export is marked private and served without MIME sniffing",
                   response.headers.get("Cache-Control", "").find("no-store") >= 0
                   and response.headers.get("X-Content-Type-Options") == "nosniff")
