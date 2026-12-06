@@ -668,7 +668,7 @@ def t_salted_and_adaptive_formats():
           not cracker.validate_hash_target(expensive_sha512crypt, "sha512crypt"))
     alphabet = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
     expensive_phpass = (
-        adaptive_vectors[2][1][:3] + alphabet[13]
+        adaptive_vectors[2][1][:3] + alphabet[14]
         + adaptive_vectors[2][1][4:]
     )
     check("phpass target with excessive cost is rejected",
