@@ -83,6 +83,10 @@ else:
         threads = config.get("threads")
         min_len = config.get("minlen")
         max_len = config.get("maxlen")
+        max_candidates = config.get("max_candidates", 10_000_000)
+        if (isinstance(max_candidates, bool) or not isinstance(max_candidates, int)
+                or not 1 <= max_candidates <= 10_000_000):
+            return False, "checkpoint candidate budget is invalid"
         for name, value in (("threads", threads), ("minimum length", min_len),
                             ("maximum length", max_len)):
             if isinstance(value, bool) or not isinstance(value, int):
@@ -161,6 +165,8 @@ else:
             return False, "checkpoint candidate offset is outside the wordlist"
         if phase == "bruteforce":
             keyspace = cracker._keyspace_size(len(charset), min_len, max_len)
+            if keyspace * len(algorithms) > max_candidates:
+                return False, "checkpoint search exceeds its candidate budget"
             if candidate_index > keyspace:
                 return False, "checkpoint candidate offset is outside the keyspace"
         return True, None
@@ -466,6 +472,13 @@ else:
         if not 1 <= min_len <= max_len <= 8:
             return jsonify(error="candidate lengths must satisfy 1 <= min <= max <= 8"), 400
 
+        try:
+            candidate_budget = int(request.form.get("candidate_budget", 1_000_000))
+        except (TypeError, ValueError):
+            return jsonify(error="candidate budget must be an integer"), 400
+        if not 1 <= candidate_budget <= 10_000_000:
+            return jsonify(error="candidate budget must be between 1 and 10,000,000"), 400
+
         algo_input = (request.form.get("algo") or "").strip() or None
         if algo_input:
             try:
@@ -489,7 +502,15 @@ else:
         per_algorithm = (cracker._keyspace_size(len(charset), min_len, max_len)
                          if charset else 0)
         total_candidates = per_algorithm * len(algorithms)
-        if total_candidates >= 100_000_000:
+        within_budget = total_candidates <= candidate_budget
+        if not within_budget:
+            warning_level = "high"
+            warning = (
+                f"Planned brute-force work ({total_candidates:,}) exceeds the "
+                f"selected {candidate_budget:,}-candidate budget. Narrow the "
+                "charset or length range, or raise the budget up to 10,000,000."
+            )
+        elif total_candidates >= 100_000_000:
             warning_level = "high"
             warning = ("Very large keyspace. This can take a long time; "
                        "consider narrowing the charset or length range.")
@@ -510,6 +531,8 @@ else:
             max_length=max_len,
             candidates_per_algorithm=per_algorithm,
             total_candidates=total_candidates,
+            candidate_budget=candidate_budget,
+            within_budget=within_budget,
             warning_level=warning_level,
             warning=warning,
             note=("Estimate covers the brute-force fallback only. "
@@ -544,8 +567,11 @@ else:
             threads = int(form.get("threads", 4) or 4)
             min_len = int(form.get("minlen", 1) or 1)
             max_len = int(form.get("maxlen", 6) or 6)
+            candidate_budget = int(form.get("max_candidates", 1_000_000))
         except (TypeError, ValueError):
-            return jsonify(error="threads and candidate lengths must be integers"), 400
+            return jsonify(error="threads, candidate lengths, and candidate budget must be integers"), 400
+        if not 1 <= candidate_budget <= 10_000_000:
+            return jsonify(error="candidate budget must be between 1 and 10,000,000"), 400
         if not 1 <= threads <= 16:
             return jsonify(error="threads must be between 1 and 16"), 400
         if not 1 <= min_len <= max_len <= 8:
@@ -601,6 +627,15 @@ else:
             return jsonify(error="charset must contain at most 32 characters"), 400
         if len(set(charset_in)) != len(charset_in):
             return jsonify(error="charset must not contain duplicate characters"), 400
+        planned_bruteforce = (
+            cracker._keyspace_size(len(charset_in), min_len, max_len) * len(algorithms)
+            if charset_in else 0
+        )
+        if planned_bruteforce > candidate_budget:
+            return jsonify(error=(
+                f"planned brute-force work ({planned_bruteforce:,}) exceeds the "
+                f"{candidate_budget:,}-candidate budget"
+            )), 400
 
         with _job_lock:
             if _job.get("state") in ("starting", "running", "stopping", "paused"):
@@ -613,6 +648,7 @@ else:
                 "started_at": time.time(), "threads": threads,
                 "wordlist": _resolve_wordlist(wordlist_in),
                 "charset": charset_in, "minlen": min_len, "maxlen": max_len,
+                "max_candidates": candidate_budget,
                 "salt": salt_in, "salt_pos": salt_pos_in, "rules": rules_in,
                 "found": False, "plaintext": None, "attempts": 0,
                 "elapsed": 0.0, "method": None, "engine": None,
@@ -629,6 +665,7 @@ else:
         config = {"hash": h, "algo": algo_input or "", "threads": threads,
                   "wordlist": _job["wordlist"], "charset": charset_in,
                   "minlen": min_len, "maxlen": max_len,
+                  "max_candidates": candidate_budget,
                   "salt": salt_in, "salt_pos": salt_pos_in, "rules": rules_in}
         resume_phase = (resume_payload or {}).get("phase", "dictionary")
         resume_algo_index = int((resume_payload or {}).get("algorithm_index", 0))
