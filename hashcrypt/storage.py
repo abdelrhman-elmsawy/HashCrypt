@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS crack_sessions (
     method        TEXT    NOT NULL,
     found         INTEGER NOT NULL,
     plaintext     TEXT,
+    plaintext_encrypted BLOB,
     attempts      INTEGER NOT NULL,
     total_candidates INTEGER NOT NULL,
     elapsed_sec   REAL    NOT NULL,
@@ -96,6 +97,71 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
+class AuditEncryptionError(ValueError):
+    """Raised when encrypted audit plaintext cannot be stored or unlocked."""
+
+
+_ENCRYPTION_MAGIC = b"HCPT\\x01"
+_ENCRYPTION_AAD = b"HashCrypt audit plaintext v1"
+_ENCRYPTION_KDF_ITERATIONS = 600_000
+
+
+def _validate_encryption_passphrase(passphrase: str) -> None:
+    if not isinstance(passphrase, str) or len(passphrase) < 12:
+        raise AuditEncryptionError("encryption passphrase must contain at least 12 characters")
+
+
+def _derive_encryption_key(passphrase: str, salt: bytes) -> bytes:
+    _validate_encryption_passphrase(passphrase)
+    return hashlib.pbkdf2_hmac(
+        "sha256", passphrase.encode("utf-8"), salt,
+        _ENCRYPTION_KDF_ITERATIONS, dklen=32)
+
+
+def _encrypt_plaintext(value: str, passphrase: str) -> bytes:
+    """Encrypt one audit value using a random salt, fresh nonce, and AES-GCM."""
+    _validate_encryption_passphrase(passphrase)
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError as exc:
+        raise AuditEncryptionError(
+            "encrypted audit storage requires cryptography; install hashcrypt[secure]"
+        ) from exc
+    salt = os.urandom(16)
+    nonce = os.urandom(12)
+    key = _derive_encryption_key(passphrase, salt)
+    ciphertext = AESGCM(key).encrypt(
+        nonce, value.encode("utf-8"), _ENCRYPTION_AAD)
+    return _ENCRYPTION_MAGIC + salt + nonce + ciphertext
+
+
+def _decrypt_plaintext(envelope: bytes, passphrase: str) -> str:
+    """Authenticate and decrypt one versioned AES-GCM audit envelope."""
+    _validate_encryption_passphrase(passphrase)
+    if not isinstance(envelope, (bytes, bytearray)) or not envelope.startswith(_ENCRYPTION_MAGIC):
+        raise AuditEncryptionError("encrypted audit value has an unknown or invalid format")
+    minimum = len(_ENCRYPTION_MAGIC) + 16 + 12 + 16
+    if len(envelope) < minimum:
+        raise AuditEncryptionError("encrypted audit value is truncated")
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError as exc:
+        raise AuditEncryptionError(
+            "decrypting audit data requires cryptography; install hashcrypt[secure]"
+        ) from exc
+    offset = len(_ENCRYPTION_MAGIC)
+    salt = bytes(envelope[offset:offset + 16])
+    nonce = bytes(envelope[offset + 16:offset + 28])
+    ciphertext = bytes(envelope[offset + 28:])
+    key = _derive_encryption_key(passphrase, salt)
+    try:
+        return AESGCM(key).decrypt(nonce, ciphertext, _ENCRYPTION_AAD).decode("utf-8")
+    except Exception as exc:
+        raise AuditEncryptionError(
+            "could not decrypt audit plaintext: passphrase is incorrect or data is damaged"
+        ) from exc
+
+
 @dataclass
 class AuditRecord:
     """One row for crack_sessions."""
@@ -118,9 +184,17 @@ class AuditRecord:
 class AuditDB:
     """Thin SQLite wrapper. Databases live in the per-user data directory by default."""
 
-    def __init__(self, path: str = DEFAULT_DB, store_plaintext: bool = False):
+    def __init__(self, path: str = DEFAULT_DB, store_plaintext: bool = False,
+                 encryption_passphrase: str | None = None):
         self.path = path
-        self.store_plaintext = store_plaintext
+        self.store_plaintext = bool(store_plaintext)
+        if self.store_plaintext and encryption_passphrase:
+            raise ValueError("choose plaintext opt-in or encrypted storage, not both")
+        env_passphrase = os.environ.get("HASHCRYPT_ENCRYPTION_PASSPHRASE")
+        self.encryption_passphrase = (
+            None if self.store_plaintext else (encryption_passphrase or env_passphrase))
+        if self.encryption_passphrase:
+            _validate_encryption_passphrase(self.encryption_passphrase)
         d = os.path.dirname(path)
         if d:
             os.makedirs(d, exist_ok=True)
@@ -132,6 +206,13 @@ class AuditDB:
                 os.chmod(path, 0o600)
             self._conn.row_factory = sqlite3.Row
             self._conn.executescript(_SCHEMA)
+            columns = {
+                row["name"] for row in self._conn.execute(
+                    "PRAGMA table_info('crack_sessions')").fetchall()
+            }
+            if "plaintext_encrypted" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE crack_sessions ADD COLUMN plaintext_encrypted BLOB")
             self._conn.commit()
         except BaseException:
             # Do not leak an open SQLite handle if permissions or schema setup
@@ -144,16 +225,21 @@ class AuditDB:
 
     # -- write ---------------------------------------------------------------
     def log_session(self, rec: AuditRecord) -> int:
+        plaintext = rec.plaintext if self.store_plaintext else None
+        encrypted_plaintext = None
+        if rec.plaintext is not None and self.encryption_passphrase:
+            encrypted_plaintext = _encrypt_plaintext(
+                rec.plaintext, self.encryption_passphrase)
         cur = self._conn.execute(
             """INSERT INTO crack_sessions
                (ts_utc, hash_algo, target_hash, method, found, plaintext,
-                attempts, total_candidates, elapsed_sec, rate_hps, workers,
-                engine, wordlist, salt_used, user_note)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                plaintext_encrypted, attempts, total_candidates, elapsed_sec,
+                rate_hps, workers, engine, wordlist, salt_used, user_note)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (utc_now_iso(), rec.algorithm, rec.target_hash, rec.method,
-             int(rec.found), rec.plaintext if self.store_plaintext else None,
-             rec.attempts, rec.total_candidates,
-             rec.elapsed_sec, rec.rate_hps, rec.workers, rec.engine,
+             int(rec.found), plaintext, encrypted_plaintext,
+             rec.attempts, rec.total_candidates, rec.elapsed_sec,
+             rec.rate_hps, rec.workers, rec.engine,
              rec.wordlist, rec.salt_used, rec.user_note))
         self._conn.commit()
         return cur.lastrowid
@@ -176,7 +262,7 @@ class AuditDB:
     def history(self, limit: int | None = 25, only_found: bool = False,
                 algo: str | None = None, status: str | None = None,
                 query: str | None = None, date_from: str | None = None,
-                date_to: str | None = None) -> list[sqlite3.Row]:
+                date_to: str | None = None) -> list[dict]:
         """Return newest audit passes matching optional filters.
 
         A None limit is reserved for explicit full-history exports. All filter
@@ -210,7 +296,17 @@ class AuditDB:
                 raise ValueError("history limit must be positive or None")
             sql += " LIMIT ?"
             params.append(int(limit))
-        return self._conn.execute(sql, params).fetchall()
+        raw_rows = self._conn.execute(sql, params).fetchall()
+        rows: list[dict] = []
+        for raw in raw_rows:
+            row = dict(raw)
+            encrypted = row.pop("plaintext_encrypted", None)
+            row["plaintext_encrypted"] = encrypted is not None
+            if encrypted is not None and self.encryption_passphrase:
+                row["plaintext"] = _decrypt_plaintext(
+                    encrypted, self.encryption_passphrase)
+            rows.append(row)
+        return rows
 
     def stats(self) -> dict:
         cur = self._conn.execute(
@@ -301,9 +397,16 @@ class AuditDB:
         self._conn.close()
 
 
-def fmt_session_row(row: sqlite3.Row) -> str:
+def fmt_session_row(row: dict) -> str:
     status = "CRACKED" if row["found"] else "failed "
-    plain = (row["plaintext"] or "[not stored]") if row["found"] else "-"
+    if not row["found"]:
+        plain = "-"
+    elif row.get("plaintext"):
+        plain = row["plaintext"]
+    elif row.get("plaintext_encrypted"):
+        plain = "[encrypted]"
+    else:
+        plain = "[not stored]"
     wordlist = (row["wordlist"] or "-")
     short_wl = os.path.basename(str(wordlist)) if wordlist != "-" else "-"
     return (f"[{row['id']:>4}] {status} | {row['ts_utc']} | "
@@ -314,11 +417,12 @@ def fmt_session_row(row: sqlite3.Row) -> str:
 
 
 def print_history(path: str = DEFAULT_DB, limit: int = 25,
-                  only_found: bool = False, algo: str | None = None) -> None:
+                  only_found: bool = False, algo: str | None = None,
+                  encryption_passphrase: str | None = None) -> None:
     if not os.path.exists(path):
         print(f"No audit database yet at {path}")
         return
-    db = AuditDB(path)
+    db = AuditDB(path, encryption_passphrase=encryption_passphrase)
     try:
         rows = db.history(limit=limit, only_found=only_found, algo=algo)
         if not rows:
