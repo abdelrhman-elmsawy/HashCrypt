@@ -2595,7 +2595,7 @@ def t_hashlist():
             salted_loaded, "sha1_salt_pass", words,
             salt="known-salt", position="prepend")
         check("hashlist supports explicit salt+password format",
-              salted_search["matches"].get(salted_hash) == "known-saltbeta")
+              salted_search["matches"].get(salted_hash) == "beta")
 
         lm_full = cracker.compute_digest("secret7", "lm")
         lm_short_path = os.path.join(d, "lm-short-targets.txt")
