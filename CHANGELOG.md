@@ -9,6 +9,18 @@ All notable HashCrypt changes are documented here.
 - Shared candidate-pass accounting across algorithms, including optimized LM full/half-hash lookup.
 - Regression coverage for mixed MD5, SHA-256, NTLM, unmatched targets, duplicate entries, parser validation, CLI persistence, and Dashboard execution.
 
+### Improved
+- Serialize dashboard audit creation, pause/resume/stop controls, and saved-checkpoint actions to prevent overlapping state changes.
+- Ignore stale live-status and checkpoint-availability responses after newer actions, and keep new audits locked while a restored session is active.
+- Reconcile rejected audit submissions against the authoritative server state instead of resetting a still-active session.
+
+### Fixed
+- Prevent saved-checkpoint controls from reappearing after an older availability request returns.
+- Reject checkpoint deletion while an audit is starting, running, stopping, or paused.
+
+### Tests
+- Added dashboard regressions for stale status/checkpoint responses, active-session control locking, rejected submissions, and checkpoint deletion during active audits.
+
 ### Limits
 - Mixed mode intentionally excludes externally salted and adaptive bcrypt/sha512crypt/phpass targets; existing single-algorithm salted hashlist support remains available.
 - LM mixed-hashlist runs retain the existing 128-candidate cap.
