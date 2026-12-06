@@ -209,6 +209,11 @@ def t_engines():
         ["wrong", "hello123"]
     )
     check("auto md5->ntlm fallback", res and res["plaintext"] == "hello123")
+    raw_md4_target = cracker.compute_digest("raw-md4-auto", "md4")
+    raw_md4_auto = cracker.universal_crack(raw_md4_target, ["wrong", "raw-md4-auto"])
+    check("auto mode includes raw MD4 for ambiguous 32-hex hashes",
+          raw_md4_auto and raw_md4_auto["algorithm"] == "md4"
+          and raw_md4_auto["plaintext"] == "raw-md4-auto")
 
 
 def t_md4_fallback():
