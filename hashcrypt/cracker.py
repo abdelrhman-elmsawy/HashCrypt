@@ -86,7 +86,7 @@ SALTED_ALGORITHMS = {
 }
 ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"}
 SLOW_ALGOS = ADAPTIVE_ALGOS | {"lm"}
-MAX_ADAPTIVE_CANDIDATES = 1000
+MAX_ADAPTIVE_CANDIDATES = 128
 _ADAPTIVE_HANDLERS: dict = {}
 
 FRIENDLY_NAMES: dict[str, str] = {
@@ -404,17 +404,17 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
     if algorithm in ADAPTIVE_ALGOS:
         if algorithm == "bcrypt":
             match = re.match(r"^\\$2[abyx]\\$(\\d{2})\\$", target_hash)
-            if not match or int(match.group(1)) > 16:
+            if not match or int(match.group(1)) > 12:
                 return False
         elif algorithm == "sha512crypt":
             match = re.match(r"^\\$6\\$(?:rounds=(\\d+)\\$)?", target_hash)
             if not match:
                 return False
-            if match.group(1) and int(match.group(1)) > 500_000:
+            if match.group(1) and int(match.group(1)) > 1_000_000:
                 return False
         elif algorithm == "phpass":
             alphabet = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-            if len(target_hash) < 4 or target_hash[3] not in alphabet or alphabet.index(target_hash[3]) > 16:
+            if len(target_hash) < 4 or target_hash[3] not in alphabet or alphabet.index(target_hash[3]) > 12:
                 return False
         try:
             return bool(_adaptive_handler(algorithm).identify(target_hash))
