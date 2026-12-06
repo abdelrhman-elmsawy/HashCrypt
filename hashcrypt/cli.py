@@ -294,7 +294,7 @@ def cmd_crack(args) -> int:
             algos = [analysis.crackable]
         else:
             print(f"{RED}[!] Could not map this hash to a crackable algorithm.{RESET}")
-            cm = input("    Force an algorithm anyway (md5/ntlm/sha1/sha256/sha512)? "
+            cm = input("    Force an algorithm anyway (md5/md4/ntlm/sha1/sha256/sha512)? "
                        "[blank=abort]: ")
             algos = [cracker.resolve_algorithm(cm)] if cm else None
             if not algos:
@@ -522,7 +522,7 @@ def main(argv=None) -> int:
     p_gen = sub.add_parser("gen", help="generate hashes of a word (for testing)")
     p_gen.add_argument("word")
     p_gen.add_argument("--algorithms", nargs="+",
-                       default=["md5", "ntlm", "sha1", "sha256", "sha512"])
+                       default=["md5", "md4", "ntlm", "sha1", "sha256", "sha512"])
 
     p_crack = sub.add_parser("crack", help="run a cracking session")
     p_crack.add_argument("hash")
