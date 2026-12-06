@@ -1,10 +1,12 @@
-# HashCrypt 2.2.2 — Portable Builds
+# HashCrypt 2.3.0 — Portable Builds
 
-This archive contains the HashCrypt command-line application and its local browser dashboard.
+This archive contains the HashCrypt command-line application and its local browser dashboard. Both portable builds include the optional Passlib-backed adaptive hash handlers.
 
 ## Windows x64
 
-Open PowerShell in the extracted folder:
+**Easy start:** double-click `Start-HashCrypt.bat`. It starts the local dashboard in a separate server window, waits until the service is ready, and opens your browser at http://127.0.0.1:5000. Keep the **HashCrypt Dashboard Server** window open while you use the dashboard.
+
+Manual PowerShell alternative:
 
 ```powershell
 .\hashcrypt.exe --version
@@ -12,7 +14,7 @@ Open PowerShell in the extracted folder:
 .\hashcrypt.exe web
 ```
 
-Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in PowerShell to stop the dashboard.
+Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the server window to stop the dashboard.
 
 ## Linux x86_64
 
@@ -29,6 +31,14 @@ Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop
 
 The Linux binary is built on Ubuntu 22.04. It targets x86_64 Linux systems with a compatible glibc.
 
+## New in 2.3
+
+- Multi-target Hashlist mode from the local dashboard.
+- Eight explicit salted MD5/SHA-1/SHA-256/SHA-512 formats.
+- Optional bounded bcrypt, sha512crypt and phpass verification, plus LM support.
+- Dashboard ETA, brute-force Auto-fit, dictionary mutation controls, and light/dark theme.
+- Adaptive work factors and slow-format candidate counts are capped to protect local resources.
+
 ## Data and privacy
 
 HashCrypt stores its SQLite audit database and dashboard checkpoint in the current user's application-data directory by default. Set `HASHCRYPT_DATA_DIR` before launching the program to select another directory.
@@ -39,7 +49,7 @@ Recovered plaintext is not saved by default. Use HashCrypt only for coursework, 
 
 ## Notes
 
-- These archives contain portable console executables, not native desktop GUI installers.
+- These are portable console applications, not native desktop GUI installers.
 - The Windows executable is not code-signed. Windows SmartScreen may show an unknown-publisher warning.
 - The release is built for Windows x64 and Linux x86_64. Other architectures and macOS are not included in this release.
 - Verify downloaded release archives with the `SHA256SUMS.txt` file attached to the GitHub Release.
