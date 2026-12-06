@@ -15,6 +15,7 @@ import os
 import hmac
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -305,11 +306,20 @@ else:
                 response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
 
+    MAX_DASHBOARD_UPLOAD_BYTES = 10 * 1024 * 1024
+    MAX_DASHBOARD_UPLOAD_TOTAL_BYTES = 100 * 1024 * 1024
+
+    def _dashboard_upload_root() -> Path:
+        """Return the private per-user directory for uploaded audit inputs."""
+        return Path(storage._default_data_dir()) / "dashboard_uploads"
+
+
     def _wordlist_root_specs() -> tuple[Path, ...]:
         """Return server-configured wordlist roots before canonicalization."""
         roots = [
             Path(__file__).resolve().parent / "data",
             Path(storage._default_data_dir()),
+            _dashboard_upload_root(),
         ]
         if not _public_access_enabled():
             # A local operator can select files from their home or working tree.
@@ -430,6 +440,106 @@ else:
             return _trusted_wordlist_lookup().get(_wordlist_lookup_key(path))
         except (OSError, RuntimeError, ValueError):
             return None
+
+
+    def _store_dashboard_upload(kind: str):
+        uploaded = request.files.get("file")
+        if uploaded is None or not uploaded.filename:
+            return jsonify(error="select a file to upload"), 400
+
+        raw = uploaded.stream.read(MAX_DASHBOARD_UPLOAD_BYTES + 1)
+        if len(raw) > MAX_DASHBOARD_UPLOAD_BYTES:
+            return jsonify(error="uploaded file exceeds the 10 MiB size limit"), 413
+        try:
+            decoded = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return jsonify(error="uploaded file must be valid UTF-8 text"), 400
+        if not decoded.strip() or "\x00" in decoded:
+            return jsonify(error="uploaded file is empty or contains binary data"), 400
+
+        entries = [line for line in decoded.splitlines() if line.strip()
+                   and not line.lstrip().startswith("#")]
+        entry_limit = 250_000 if kind == "wordlist" else hashlist.MAX_HASHES
+        if len(entries) > entry_limit:
+            return jsonify(error=(
+                f"uploaded {kind} exceeds the {entry_limit:,}-entry limit"
+            )), 400
+        if not entries:
+            return jsonify(error="uploaded file contains no usable entries"), 400
+
+        data_root = Path(storage._default_data_dir())
+        upload_root = _dashboard_upload_root()
+        try:
+            data_root.mkdir(parents=True, exist_ok=True)
+            if upload_root.is_symlink():
+                return jsonify(error="upload storage is not available"), 503
+            upload_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            canonical_data = data_root.resolve(strict=True)
+            canonical_upload = upload_root.resolve(strict=True)
+            if os.path.commonpath((str(canonical_data), str(canonical_upload))) != str(canonical_data):
+                return jsonify(error="upload storage is not available"), 503
+
+            total_bytes = 0
+            file_count = 0
+            with os.scandir(canonical_upload) as existing:
+                for entry in existing:
+                    try:
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
+                        info = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    total_bytes += info.st_size
+                    file_count += 1
+            if file_count >= 1000 or total_bytes + len(raw) > MAX_DASHBOARD_UPLOAD_TOTAL_BYTES:
+                return jsonify(error="dashboard upload storage is full; remove older uploaded files"), 507
+
+            filename = f"{kind}_{uuid.uuid4().hex}.txt"
+            destination = canonical_upload / filename
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            fd = os.open(str(destination), flags, 0o600)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(raw)
+            except BaseException:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                try:
+                    destination.unlink()
+                except OSError:
+                    pass
+                raise
+
+            if os.name == "posix":
+                os.chmod(destination, 0o600)
+            if kind == "wordlist":
+                # Validate encoding, line parsing, and the same resource caps
+                # that the worker will enforce before exposing this upload.
+                cracker.load_wordlist(
+                    str(destination), max_bytes=MAX_DASHBOARD_UPLOAD_BYTES,
+                    max_entries=250_000)
+            return jsonify(
+                ok=True, kind=kind, filename=filename, bytes=len(raw),
+                entries=len(entries),
+            )
+        except (OSError, RuntimeError, ValueError):
+            app.logger.exception("Dashboard input upload failed")
+            try:
+                if "destination" in locals():
+                    destination.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return jsonify(error="uploaded input could not be stored or validated"), 503
+
+
+    @app.route("/upload/<kind>", methods=["POST"])
+    def upload_dashboard_input(kind):
+        """Store bounded UTF-8 wordlists or hashlists in private app data."""
+        if kind not in {"wordlist", "hashlist"}:
+            return jsonify(error="unsupported upload type"), 404
+        return _store_dashboard_upload(kind)
 
 
     @app.route("/healthz")
