@@ -5,7 +5,14 @@ All notable HashCrypt changes are documented here.
 ## Unreleased
 
 ### Added
-- Mixed-algorithm Hashlist parsing with algorithm-qualified lines (algorithm:hash), optional fallback algorithm for legacy bare-hash files, and per-target algorithm metadata in CLI, Dashboard results, and SQLite history.
+- CLI audit-history export to CSV and JSON with algorithm, status, target-substring, and UTC date filters; recovered plaintext is excluded by default and CSV text is protected against spreadsheet-formula execution.
+- Transactional clear-all audit history in SQLite, including cached wordlist metadata, exposed through a protected Dashboard action that refuses to run during an active job.
+- Server-authoritative `GET /api/formats` catalog used by Dashboard algorithm selectors, with format families and hashlist capability metadata.
+- Configurable candidate budgets in CLI and Dashboard, defaulting to 1,000,000 planned brute-force candidates with a hard maximum of 10,000,000.
+- Packaged `/changelog` Dashboard page so release history is available in installed and portable builds.
+
+### Improved
+- - Mixed-algorithm Hashlist parsing with algorithm-qualified lines (algorithm:hash), optional fallback algorithm for legacy bare-hash files, and per-target algorithm metadata in CLI, Dashboard results, and SQLite history.
 - Shared candidate-pass accounting across algorithms, including optimized LM full/half-hash lookup.
 - Regression coverage for mixed MD5, SHA-256, NTLM, unmatched targets, duplicate entries, parser validation, CLI persistence, and Dashboard execution.
 
