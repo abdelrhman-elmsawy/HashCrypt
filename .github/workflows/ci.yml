@@ -91,7 +91,7 @@ jobs:
           python -m build
           python -c "from pathlib import Path; import tarfile, zipfile; wheels=list(Path('dist').glob('*.whl')); sdists=list(Path('dist').glob('*.tar.gz')); assert len(wheels)==1 and len(sdists)==1; assert any(n.endswith('hashcrypt/data/common_passwords.txt') for n in zipfile.ZipFile(wheels[0]).namelist()); assert any(n.endswith('hashcrypt/data/common_passwords.txt') for n in tarfile.open(sdists[0]).getnames())"
       - name: Upload verified distributions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hashcrypt-python-distributions
           path: dist/*
