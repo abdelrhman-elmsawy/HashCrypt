@@ -59,13 +59,14 @@ The built-in engine supports the following digest algorithms:
 | Family | Supported algorithms |
 |---|---|
 | MD5 | MD5 |
+| MD4 | Raw MD4 digest |
 | Windows credentials | NTLM |
 | SHA-1 | SHA-1 |
 | SHA-2 | SHA-224, SHA-256, SHA-384, SHA-512 |
 | SHA-3 | SHA3-224, SHA3-256, SHA3-384, SHA3-512 |
 | BLAKE2 | BLAKE2b, BLAKE2s |
 
-NTLM calculation uses MD4 over the password encoded as UTF-16LE. HashCrypt includes a pure-Python MD4 fallback because some OpenSSL builds do not expose MD4 through Python's `hashlib`.
+Raw MD4 hashes the UTF-8 candidate bytes directly. NTLM is a separate construction: it applies MD4 to the password encoded as UTF-16LE. HashCrypt includes a pure-Python MD4 fallback because some OpenSSL builds do not expose MD4 through Python's `hashlib`.
 
 ### Identification only
 
