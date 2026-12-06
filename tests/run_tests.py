@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -272,6 +273,26 @@ def t_storage():
         private_db.close()
 
 
+def t_cli_wordlist_errors():
+    print("- Phase 5: CLI wordlist filesystem errors")
+    from hashcrypt import cli
+
+    original_loader = cracker.load_wordlist
+    def denied_wordlist(*args, **kwargs):
+        raise PermissionError("access denied")
+
+    cracker.load_wordlist = denied_wordlist
+    try:
+        code = cli.cmd_crack(SimpleNamespace(
+            hash=hashlib.md5(b"demo").hexdigest(),
+            algo="md5",
+            wordlist="restricted-wordlist.txt",
+        ))
+    finally:
+        cracker.load_wordlist = original_loader
+    check("CLI handles unreadable wordlist without traceback", code == 2)
+
+
 def t_webapp():
     print("- Phase 5: web dashboard API")
     from hashcrypt import webapp
@@ -318,6 +339,7 @@ if __name__ == "__main__":
     t_engines()
     t_md4_fallback()
     t_storage()
+    t_cli_wordlist_errors()
     t_webapp()
 
     print(f"\n{PASS} passed, {FAIL} failed")
