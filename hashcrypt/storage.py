@@ -171,19 +171,45 @@ class AuditDB:
         self._conn.commit()
 
     # -- read ----------------------------------------------------------------
-    def history(self, limit: int = 25, only_found: bool = False,
-                algo: str | None = None) -> list[sqlite3.Row]:
+    def history(self, limit: int | None = 25, only_found: bool = False,
+                algo: str | None = None, status: str | None = None,
+                query: str | None = None, date_from: str | None = None,
+                date_to: str | None = None) -> list[sqlite3.Row]:
+        """Return newest audit passes matching optional filters.
+
+        A None limit is reserved for explicit full-history exports. All filter
+        values are parameterized; the hash query treats SQL LIKE metacharacters
+        as ordinary text.
+        """
         sql = "SELECT * FROM crack_sessions"
         clauses, params = [], []
-        if only_found:
+        if only_found or status == "recovered":
             clauses.append("found = 1")
+        elif status == "failed":
+            clauses.append("found = 0")
         if algo:
             clauses.append("hash_algo = ?")
             params.append(algo)
+        if query:
+            escaped = (query.replace("\\\\", "\\\\\\\\")
+                            .replace("%", "\\\\%")
+                            .replace("_", "\\\\_"))
+            clauses.append("target_hash LIKE ? ESCAPE '\\\\'")
+            params.append("%" + escaped + "%")
+        if date_from:
+            clauses.append("substr(ts_utc, 1, 10) >= ?")
+            params.append(date_from)
+        if date_to:
+            clauses.append("substr(ts_utc, 1, 10) <= ?")
+            params.append(date_to)
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY id DESC LIMIT ?"
-        params.append(limit)
+        sql += " ORDER BY id DESC"
+        if limit is not None:
+            if int(limit) < 1:
+                raise ValueError("history limit must be positive or None")
+            sql += " LIMIT ?"
+            params.append(int(limit))
         return self._conn.execute(sql, params).fetchall()
 
     def stats(self) -> dict:
