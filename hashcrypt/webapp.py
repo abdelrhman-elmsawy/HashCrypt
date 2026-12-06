@@ -318,10 +318,10 @@ else:
             return None
         try:
             candidate = Path(path).expanduser().resolve(strict=True)
-            if not candidate.is_file():
-                return None
             if not any(candidate.is_relative_to(root)
                        for root in _wordlist_allowed_roots()):
+                return None
+            if not candidate.is_file():
                 return None
             return str(candidate)
         except (OSError, RuntimeError, ValueError):
