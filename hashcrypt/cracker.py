@@ -56,6 +56,7 @@ HASHLIB_ALGOS: dict[str, str] = {
     "sha512": "sha512",
     "sha512_224": "sha512_224",
     "sha512_256": "sha512_256",
+    "ripemd160": "ripemd160",
     "sha3_224": "sha3_224",
     "sha3_256": "sha3_256",
     "sha3_384": "sha3_384",
@@ -75,6 +76,7 @@ FRIENDLY_NAMES: dict[str, str] = {
     "sha512": "SHA-512",
     "sha512_224": "SHA-512/224",
     "sha512_256": "SHA-512/256",
+    "ripemd160": "RIPEMD-160",
     "sha3_224": "SHA3-224",
     "sha3_256": "SHA3-256",
     "sha3_384": "SHA3-384",
@@ -109,6 +111,8 @@ def resolve_algorithm(name: str) -> str:
         "sha512": "sha512",
         "sha512224": "sha512_224",
         "sha512256": "sha512_256",
+        "ripemd160": "ripemd160",
+        "rmd160": "ripemd160",
         "sha3224": "sha3_224",
         "sha3256": "sha3_256",
         "sha3384": "sha3_384",
@@ -229,6 +233,94 @@ def _md4(data: bytes) -> bytes:
         return _pure_md4(data)
 
 
+_RIPEMD160_R1 = (
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8,
+    3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12,
+    1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2,
+    4, 0, 5, 9, 7, 12, 2, 10, 14, 1, 3, 8, 11, 6, 15, 13,
+)
+_RIPEMD160_R2 = (
+    5, 14, 7, 0, 9, 2, 11, 4, 13, 6, 15, 8, 1, 10, 3, 12,
+    6, 11, 3, 7, 0, 13, 5, 10, 14, 15, 8, 12, 4, 9, 1, 2,
+    15, 5, 1, 3, 7, 14, 6, 9, 11, 8, 12, 2, 10, 0, 4, 13,
+    8, 6, 4, 1, 3, 11, 15, 0, 5, 12, 2, 13, 9, 7, 10, 14,
+    12, 15, 10, 4, 1, 5, 8, 7, 6, 2, 13, 14, 0, 3, 9, 11,
+)
+_RIPEMD160_S1 = (
+    11, 14, 15, 12, 5, 8, 7, 9, 11, 13, 14, 15, 6, 7, 9, 8,
+    7, 6, 8, 13, 11, 9, 7, 15, 7, 12, 15, 9, 11, 7, 13, 12,
+    11, 13, 6, 7, 14, 9, 13, 15, 14, 8, 13, 6, 5, 12, 7, 5,
+    11, 12, 14, 15, 14, 15, 9, 8, 9, 14, 5, 6, 8, 6, 5, 12,
+    9, 15, 5, 11, 6, 8, 13, 12, 5, 12, 13, 14, 11, 8, 5, 6,
+)
+_RIPEMD160_S2 = (
+    8, 9, 9, 11, 13, 15, 15, 5, 7, 7, 8, 11, 14, 14, 12, 6,
+    9, 13, 15, 7, 12, 8, 9, 11, 7, 7, 12, 7, 6, 15, 13, 11,
+    9, 7, 15, 11, 8, 6, 6, 14, 12, 13, 5, 14, 13, 13, 7, 5,
+    15, 5, 8, 11, 14, 14, 6, 14, 6, 9, 12, 9, 12, 5, 15, 8,
+    8, 5, 12, 9, 12, 5, 14, 6, 8, 13, 6, 5, 15, 13, 11, 11,
+)
+_RIPEMD160_K1 = (0, 0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xA953FD4E)
+_RIPEMD160_K2 = (0x50A28BE6, 0x5C4DD124, 0x6D703EF3, 0x7A6D76E9, 0)
+
+
+def _rol32(value: int, shift: int) -> int:
+    return ((value << shift) | (value >> (32 - shift))) & 0xFFFFFFFF
+
+
+def _ripemd160_f(round_index: int, x: int, y: int, z: int) -> int:
+    if round_index < 16:
+        return x ^ y ^ z
+    if round_index < 32:
+        return (x & y) | (~x & z)
+    if round_index < 48:
+        return (x | ~y) ^ z
+    if round_index < 64:
+        return (x & z) | (y & ~z)
+    return x ^ (y | ~z)
+
+
+def _ripemd160(data: bytes) -> bytes:
+    """Portable RIPEMD-160 implementation; does not depend on OpenSSL providers."""
+    bit_length = (len(data) * 8) & 0xFFFFFFFFFFFFFFFF
+    message = bytearray(data)
+    message.append(0x80)
+    while len(message) % 64 != 56:
+        message.append(0)
+    message.extend(struct.pack("<Q", bit_length))
+
+    h0, h1, h2, h3, h4 = (
+        0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0,
+    )
+    mask = 0xFFFFFFFF
+    for offset in range(0, len(message), 64):
+        words = struct.unpack("<16I", bytes(message[offset:offset + 64]))
+        al, bl, cl, dl, el = h0, h1, h2, h3, h4
+        ar, br, cr, dr, er = h0, h1, h2, h3, h4
+        for j in range(80):
+            left = (_rol32(
+                (al + _ripemd160_f(j, bl, cl, dl)
+                 + words[_RIPEMD160_R1[j]] + _RIPEMD160_K1[j // 16]) & mask,
+                _RIPEMD160_S1[j]) + el) & mask
+            al, el, dl, cl, bl = el, dl, _rol32(cl, 10), bl, left
+
+            right = (_rol32(
+                (ar + _ripemd160_f(79 - j, br, cr, dr)
+                 + words[_RIPEMD160_R2[j]] + _RIPEMD160_K2[j // 16]) & mask,
+                _RIPEMD160_S2[j]) + er) & mask
+            ar, er, dr, cr, br = er, dr, _rol32(cr, 10), br, right
+
+        combined = (h1 + cl + dr) & mask
+        h1 = (h2 + dl + er) & mask
+        h2 = (h3 + el + ar) & mask
+        h3 = (h4 + al + br) & mask
+        h4 = (h0 + bl + cr) & mask
+        h0 = combined
+
+    return struct.pack("<5I", h0, h1, h2, h3, h4)
+
+
 def compute_digest(word: str, algorithm: str) -> str:
     """Hash one plaintext candidate with the requested algorithm -> hex digest."""
     data = word.encode("utf-8", "surrogatepass")
@@ -236,6 +328,8 @@ def compute_digest(word: str, algorithm: str) -> str:
         return _md4(data).hex()
     if algorithm == "ntlm":
         return _md4(word.encode("utf-16-le", "replace")).hex()
+    if algorithm == "ripemd160":
+        return _ripemd160(data).hex()
     return hashlib.new(HASHLIB_ALGOS[algorithm], data).hexdigest()
 
 
@@ -332,6 +426,8 @@ def _probe_block(words, target_hash: str, algorithm: str,
             computed = _md4(candidate.encode("utf-8", "surrogatepass")).hex()
         elif algorithm == "ntlm":
             computed = _md4(candidate.encode("utf-16-le", "replace")).hex()
+        elif algorithm == "ripemd160":
+            computed = _ripemd160(candidate.encode("utf-8", "surrogatepass")).hex()
         else:
             computed = new_hash(HASHLIB_ALGOS[algorithm],
                                 candidate.encode("utf-8", "surrogatepass")).hexdigest()
@@ -756,6 +852,8 @@ def _probe_brute_slice(n, start, end, charset, target_hash, algorithm,
             computed = _md4(candidate.encode("utf-8", "surrogatepass")).hex()
         elif algorithm == "ntlm":
             computed = _md4(candidate.encode("utf-16-le", "replace")).hex()
+        elif algorithm == "ripemd160":
+            computed = _ripemd160(candidate.encode("utf-8", "surrogatepass")).hex()
         else:
             computed = new_hash(HASHLIB_ALGOS[algorithm],
                                 candidate.encode("utf-8", "surrogatepass")).hexdigest()
