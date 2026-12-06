@@ -277,6 +277,29 @@ def _bundled_wordlist_path() -> str:
 
 def cmd_crack(args) -> int:
     """Run a full cracking session: identify → attack → report → audit-log."""
+    # Validate CLI values before loading files, opening the audit DB, or starting work.
+    try:
+        threads = args.threads
+        if isinstance(threads, bool) or not isinstance(threads, int) or not 1 <= threads <= 16:
+            raise ValueError("Worker count must be an integer between 1 and 16.")
+
+        lengths = args.lengths
+        if (not isinstance(lengths, (tuple, list)) or len(lengths) != 2
+                or any(isinstance(v, bool) or not isinstance(v, int) for v in lengths)):
+            raise ValueError("Candidate lengths must be two integers.")
+        min_len, max_len = lengths
+        if not 1 <= min_len <= max_len <= 8:
+            raise ValueError("Candidate lengths must satisfy 1 <= min <= max <= 8.")
+
+        charset = args.brute
+        if charset is not None:
+            if not isinstance(charset, str) or not 1 <= len(charset) <= 32:
+                raise ValueError("Brute-force charset must contain 1 to 32 characters.")
+            if len(set(charset)) != len(charset):
+                raise ValueError("Brute-force charset must not contain duplicate characters.")
+    except (AttributeError, TypeError, ValueError) as e:
+        print(f"{RED}[!] Invalid crack options: {e}{RESET}")
+        return 2
     target = args.hash.strip().lower()
     analysis = identifier.analyze_hash(target)
 
