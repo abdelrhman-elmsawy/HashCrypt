@@ -257,6 +257,17 @@ hashcrypt history --help
 hashcrypt web --help
 ```
 
+## Dictionary Mutation Rules
+
+The `crack` command can expand a wordlist with bounded transformations:
+
+```bash
+hashcrypt crack HASH -w wordlist.txt --rules capitalize upper leetspeak
+hashcrypt crack HASH -w wordlist.txt --rules append-digits append-years
+```
+
+Available rules: `capitalize`, `upper`, `lower`, `leetspeak`, `append-digits` (suffixes 0–99), `append-years` (2000–2030), and `all`. Original entries are retained, duplicates are removed in first-seen order, and expansion is capped at 250,000 candidates to limit memory use. If the cap is exceeded, HashCrypt stops with a clear error; use fewer rules or a smaller wordlist.
+
 ## Benchmark
 
 Run a short local throughput measurement for every supported engine:
