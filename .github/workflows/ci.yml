@@ -49,6 +49,29 @@ jobs:
           python -m hashcrypt --no-color crack "$H" -w wordlists/common_passwords.txt -t 4
           python -m hashcrypt --no-color history --limit 1
 
+  windows:
+    name: Windows compatibility
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install package and optional dashboard dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[web]"
+      - name: Run self-tests
+        run: python tests/run_tests.py
+      - name: Validate dashboard JavaScript syntax
+        shell: pwsh
+        run: |
+          $html = Get-Content hashcrypt/templates/index.html -Raw
+          $match = [regex]::Match($html, '(?s)<script>(.*?)</script>')
+          if (-not $match.Success) { throw "Dashboard inline script not found" }
+          $match.Groups[1].Value | Set-Content -Path "$env:RUNNER_TEMP/hashcrypt-dashboard.js" -Encoding utf8
+          node --check "$env:RUNNER_TEMP/hashcrypt-dashboard.js"
+
   distributions:
     name: Build release distributions
     needs: tests
