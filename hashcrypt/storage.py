@@ -123,17 +123,22 @@ class AuditDB:
         if d:
             os.makedirs(d, exist_ok=True)
         self._conn = sqlite3.connect(path)
-        # Audit records may contain sensitive hashes, notes, and optionally
-        # recovered plaintext. Restrict the database file on POSIX systems.
-        if os.name == "posix":
-            try:
+        try:
+            # Audit records may contain sensitive hashes, notes, and optionally
+            # recovered plaintext. Restrict the database file on POSIX systems.
+            if os.name == "posix":
                 os.chmod(path, 0o600)
-            except OSError:
+            self._conn.row_factory = sqlite3.Row
+            self._conn.executescript(_SCHEMA)
+            self._conn.commit()
+        except BaseException:
+            # Do not leak an open SQLite handle if permissions or schema setup
+            # fails. Preserve the original initialization exception.
+            try:
                 self._conn.close()
-                raise
-        self._conn.row_factory = sqlite3.Row
-        self._conn.executescript(_SCHEMA)
-        self._conn.commit()
+            except sqlite3.Error:
+                pass
+            raise
 
     # -- write ---------------------------------------------------------------
     def log_session(self, rec: AuditRecord) -> int:
