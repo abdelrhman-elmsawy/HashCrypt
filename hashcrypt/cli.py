@@ -569,6 +569,24 @@ def cmd_stats(args) -> int:
 # Argument parsing
 # ---------------------------------------------------------------------------
 
+
+def cmd_benchmark(args) -> int:
+    """Measure local candidate-hash throughput without writing audit data."""
+    from hashcrypt.benchmark import run_benchmark
+    try:
+        results = run_benchmark(args.algorithms, args.seconds)
+    except ValueError as exc:
+        print(f"{RED}[!] {exc}{RESET}")
+        return 2
+    print("Local synthetic benchmark (not a cracking-speed guarantee)")
+    print(f"{'Algorithm':<16} {'Candidates':>12} {'Seconds':>10} {'Candidates/s':>16}")
+    print("-" * 58)
+    for result in results:
+        print(f"{result['name']:<16} {int(result['candidates']):>12,} "
+              f"{result['elapsed']:>10.3f} {result['rate']:>16,.0f}")
+    print("\nNo hashes, plaintexts, or audit records were created.")
+    return 0
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="hashcrypt",
@@ -652,6 +670,8 @@ def main(argv=None) -> int:
             return cmd_history(args)
         if args.cmd == "stats":
             return cmd_stats(args)
+        if args.cmd == "benchmark":
+            return cmd_benchmark(args)
         if args.cmd == "web":
             from hashcrypt import webapp
             webapp.run(args.host, args.port)
