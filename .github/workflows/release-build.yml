@@ -1,5 +1,5 @@
 name: Portable builds and releases
-run-name: HashCrypt v2.2.1 portable release
+run-name: HashCrypt v2.2.2 portable release
 
 on:
   push:
@@ -12,8 +12,6 @@ on:
       - "RELEASE-NOTES.md"
       - "LICENSE"
       - ".github/workflows/release-build.yml"
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions: {}
@@ -112,7 +110,6 @@ jobs:
     name: Publish HashCrypt release and attach platform binaries
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'release' && github.event.action == 'published') ||
       (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: publish HashCrypt v'))
     needs: [windows, linux]
     runs-on: ubuntu-24.04
@@ -151,22 +148,34 @@ jobs:
           cd release-assets
           sha256sum hashcrypt-*.zip hashcrypt-*.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - name: Create the versioned GitHub Release when publishing from main
-        if: github.event_name != 'release'
+      - name: Create or validate a draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            IS_DRAFT="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)"
+            if [[ "$IS_DRAFT" != "true" ]]; then
+              echo "Release $RELEASE_TAG is already published and immutable. Bump the package version before creating another release." >&2
+              exit 1
+            fi
+          else
             gh release create "$RELEASE_TAG" \
+              --draft \
               --title "HashCrypt $RELEASE_VERSION" \
               --notes-file RELEASE-NOTES.md \
               --target "$GITHUB_SHA"
           fi
-      - name: Upload binaries and checksums to GitHub Release
+      - name: Upload binaries and checksums to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           gh release upload "$RELEASE_TAG" release-assets/* --clobber
+      - name: Publish release after all assets are attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          gh release edit "$RELEASE_TAG" --draft=false
