@@ -744,6 +744,8 @@ def main(argv=None) -> int:
             return 0
         if args.cmd == "crack":
             return cmd_crack(args)
+        if args.cmd == "hashlist":
+            return cmd_hashlist(args)
         return 1
     except KeyboardInterrupt:
         # engines already got the stopEvent via KeyboardInterrupt handling
