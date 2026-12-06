@@ -323,6 +323,20 @@ class AuditDB:
             rows.append(row)
         return rows
 
+    def clear_history(self) -> dict[str, int]:
+        """Delete all audit passes and cached wordlist metadata atomically.
+
+        The operation deliberately leaves the database schema and SQLite file
+        intact so the dashboard can continue using the same database handle.
+        """
+        with self._conn:
+            sessions = self._conn.execute("DELETE FROM crack_sessions").rowcount
+            wordlists = self._conn.execute("DELETE FROM wordlist_stats").rowcount
+        return {
+            "sessions_deleted": max(0, int(sessions)),
+            "wordlists_deleted": max(0, int(wordlists)),
+        }
+
     def stats(self) -> dict:
         cur = self._conn.execute(
             """SELECT COUNT(*) AS sessions,
