@@ -54,6 +54,14 @@
                 animation:pulse 1.4s infinite; }
   @keyframes pulse { 50% { opacity:.45; } }
   nav .spacer { flex:1; }
+  .workspace-link {
+    display:inline-flex; align-items:center; gap:7px; padding:8px 11px;
+    border:1px solid rgba(148,160,179,.20); border-radius:9px;
+    background:rgba(255,255,255,.035); color:#d5dce8;
+    font-size:11px; font-weight:700; transition:border-color .15s,color .15s;
+  }
+  .workspace-link:hover { border-color:rgba(240,100,93,.55); color:#ff9a8f; }
+  .workspace-link span { color:var(--accent2); }
   nav .author { color:var(--muted); font-size:12px; }
 
   main {
@@ -523,6 +531,7 @@
   <span class="pill">v{{ version }}</span>
   <span class="pill live" id="jobstate" style="display:none">RUNNING</span>
   <div class="spacer"></div>
+  <a class="workspace-link" href="/resources">Resource center <span aria-hidden="true">↗</span></a>
   <span class="author"><span class="status-dot" aria-hidden="true"></span> LOCAL WORKSPACE · AUTHORIZED USE</span>
 </nav>
 
