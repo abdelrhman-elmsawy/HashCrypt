@@ -465,6 +465,27 @@ def t_engines():
           and auto_attempted_algorithms == ["md5", "ntlm", "md4"]
           and no_match["algorithm"] == "md4")
 
+    # The one-call API must use the same 32-hex fallback chain as CLI/web.
+    api_ntlm_target = cracker.compute_digest("auto-api-ntlm", "ntlm")
+    api_ntlm = cracker.crack(
+        api_ntlm_target, words=["wrong", "auto-api-ntlm"])
+    check("unified crack auto mode falls back to NTLM",
+          api_ntlm["found"] and api_ntlm["algorithm"] == "ntlm"
+          and api_ntlm["plaintext"] == "auto-api-ntlm")
+    api_md4_target = cracker.compute_digest("auto-api-md4", "md4")
+    api_md4 = cracker.crack(
+        api_md4_target, words=["wrong", "auto-api-md4"])
+    check("unified crack auto mode falls back to raw MD4",
+          api_md4["found"] and api_md4["algorithm"] == "md4"
+          and api_md4["plaintext"] == "auto-api-md4")
+    api_brute_target = cracker.compute_digest("cab", "ntlm")
+    api_brute = cracker.crack(
+        api_brute_target, brute_charset="abc",
+        brute_lengths=(3, 3), workers=1)
+    check("unified crack auto brute-force falls back to NTLM",
+          api_brute["found"] and api_brute["algorithm"] == "ntlm"
+          and api_brute["plaintext"] == "cab")
+
 
 def t_md4_fallback():
     print("- Phase 2b: pure-python MD4 fallback")
