@@ -271,6 +271,16 @@ def t_engines():
         res = cracker.crack_dictionary(target, algo, words, workers=4)
         check(f"{algo} dictionary", res["found"] and res["plaintext"] == word)
 
+    # Every registered engine must also work through the brute-force path.
+    for algo in cracker.supported_algorithms():
+        brute_word = "cab"
+        brute_target = cracker.compute_digest(brute_word, algo)
+        brute_result = cracker.crack_bruteforce(
+            brute_target, algo, "abc", 3, 3, workers=1)
+        check(f"{algo} brute-force",
+              brute_result["found"]
+              and brute_result["plaintext"] == brute_word)
+
     # NTLM must use the same UTF-16LE replacement behavior in the public
     # digest helper and both search engines, including lone-surrogate input.
     surrogate_candidate = chr(0xD800)
