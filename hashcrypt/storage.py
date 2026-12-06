@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-def _default_data_dir(package_file: str | None = None) -> str:
+def _default_data_dir() -> str:
     """Return a writable per-user data directory for installed deployments."""
     override = os.environ.get("HASHCRYPT_DATA_DIR")
     if override:
@@ -49,7 +49,7 @@ def _default_db_path(package_file: str | None = None) -> str:
     )
     if os.path.isfile(legacy):
         return legacy
-    return os.path.join(_default_data_dir(source_file), "audit_log.db")
+    return os.path.join(_default_data_dir(), "audit_log.db")
 
 
 DEFAULT_DB = _default_db_path()
