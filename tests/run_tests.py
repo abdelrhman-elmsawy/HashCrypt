@@ -612,6 +612,61 @@ def t_webapp():
         webapp._job.clear()
         webapp._job.update({"state": "idle"})
 
+    # Exercise the complete dashboard start → reject duplicate → stop → aborted
+    # lifecycle without running a real search or writing an audit record.
+    original_resolve = webapp._resolve_wordlist
+    original_loader = cracker.load_wordlist
+    original_dictionary = cracker.crack_dictionary
+    started = threading.Event()
+
+    webapp._resolve_wordlist = lambda path: path or bundled_wordlist
+    cracker.load_wordlist = lambda *args, **kwargs: ["not-a-match"]
+
+    def wait_for_dashboard_stop(target, algorithm, words, **kwargs):
+        stop = kwargs.get("stop")
+        started.set()
+        if stop is not None:
+            stop.wait(2.0)
+        return {
+            "found": False, "plaintext": None, "attempts": 0,
+            "total_candidates": len(words), "elapsed": 0.01, "rate": 0.0,
+            "workers": 1, "engine": "sequential",
+            "aborted": bool(stop and stop.is_set()),
+        }
+
+    cracker.crack_dictionary = wait_for_dashboard_stop
+    webapp._job.clear()
+    webapp._job.update({"state": "idle"})
+    try:
+        target = hashlib.md5(b"dashboard-lifecycle-test").hexdigest()
+        response = client.post("/crack", data={
+            "hash": target, "wordlist": "lifecycle-test.txt",
+        })
+        check("dashboard accepts first job",
+              response.status_code == 200 and started.wait(1.0))
+        duplicate = client.post("/crack", data={
+            "hash": target, "wordlist": "lifecycle-test.txt",
+        })
+        check("dashboard rejects a second active job",
+              duplicate.status_code == 409)
+        stopped = client.post("/stop")
+        deadline = time.time() + 3
+        state = None
+        while time.time() < deadline:
+            state = client.get("/status").get_json()
+            if state.get("state") in ("aborted", "error", "done"):
+                break
+            time.sleep(0.01)
+        check("dashboard stop completes as aborted",
+              stopped.status_code == 200 and state is not None
+              and state.get("state") == "aborted")
+    finally:
+        webapp._resolve_wordlist = original_resolve
+        cracker.load_wordlist = original_loader
+        cracker.crack_dictionary = original_dictionary
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
