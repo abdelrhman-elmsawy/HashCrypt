@@ -107,6 +107,9 @@ jobs:
         uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.13"
+      - name: Install Python package with encryption support
+        if: runner.os == 'Linux'
+        run: python -m pip install -e ".[secure]"
       - name: Verify Python and Rust share audit history
         if: runner.os == 'Linux'
         shell: bash
@@ -117,16 +120,20 @@ jobs:
           wordlist="$tmp/interop-words.txt"
           printf 'password\n' > "$wordlist"
           export HASHCRYPT_INTEROP_DB="$db"
+          export HASHCRYPT_ENCRYPTION_PASSPHRASE="hashcrypt-ci-pass"
           python - <<'PY'
           import os
           from hashcrypt.storage import AuditDB, AuditRecord
-          db = AuditDB(os.environ["HASHCRYPT_INTEROP_DB"])
+          db = AuditDB(
+              os.environ["HASHCRYPT_INTEROP_DB"],
+              encryption_passphrase=os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"],
+          )
           db.log_session(AuditRecord(
               algorithm="sha1",
               target_hash="5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8",
               method="dictionary",
-              found=False,
-              plaintext=None,
+              found=True,
+              plaintext="python-encrypted-value",
               attempts=1,
               total_candidates=1,
               elapsed_sec=0.01,
@@ -136,20 +143,24 @@ jobs:
           ))
           db.close()
           PY
-          cargo run --quiet --manifest-path rust/Cargo.toml -- history --db "$db" > "$tmp/before.txt"
-          grep -q '5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8' "$tmp/before.txt"
-          cargo run --quiet --manifest-path rust/Cargo.toml -- crack 5f4dcc3b5aa765d61d8327deb882cf99 --algo md5 --wordlist "$wordlist" --db "$db"
+          cargo run --quiet --manifest-path rust/Cargo.toml -- history --decrypt-plaintext --db "$db" > "$tmp/before.txt"
+          grep -q 'python-encrypted-value' "$tmp/before.txt"
+          cargo run --quiet --manifest-path rust/Cargo.toml -- crack 5f4dcc3b5aa765d61d8327deb882cf99 --algo md5 --wordlist "$wordlist" --encrypt-plaintext --db "$db"
           python - <<'PY'
           import os
           from hashcrypt.storage import AuditDB
-          db = AuditDB(os.environ["HASHCRYPT_INTEROP_DB"])
+          db = AuditDB(
+              os.environ["HASHCRYPT_INTEROP_DB"],
+              encryption_passphrase=os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"],
+          )
           rows = db.history(limit=None)
           db.close()
           rust_row = next(row for row in rows if row["hash_algo"] == "md5")
           assert rust_row["found"] == 1
-          assert rust_row["plaintext"] is None
+          assert rust_row["plaintext"] == "password"
+          assert rust_row["plaintext_encrypted"] is True
           assert rust_row["engine"] == "sequential"
-          print("Python/Rust SQLite audit interoperability passed")
+          print("Python/Rust SQLite and HCPT AES-GCM interoperability passed")
           PY
 
   distributions:
