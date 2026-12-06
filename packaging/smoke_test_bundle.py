@@ -51,7 +51,8 @@ def main() -> int:
             + version.stdout + version.stderr
         )
 
-    target = hashlib.md5(b"hashcrypt-release-smoke-test").hexdigest()
+    known_plaintext = "hashcrypt-release-smoke-test"
+    target = hashlib.md5(known_plaintext.encode("utf-8")).hexdigest()
     identify = subprocess.run(
         [str(executable), "--no-color", "identify", target],
         check=False, capture_output=True, text=True, encoding="utf-8",
@@ -62,6 +63,24 @@ def main() -> int:
             "bundled identify command failed:\n"
             + identify.stdout + identify.stderr
         )
+
+    with tempfile.TemporaryDirectory(prefix="hashcrypt-process-smoke-") as work_dir:
+        wordlist = Path(work_dir) / "smoke-wordlist.txt"
+        wordlist.write_text(known_plaintext + "\\n", encoding="utf-8")
+        crack = subprocess.run(
+            [
+                str(executable), "--no-color", "crack", target,
+                "--algo", "md5", "--wordlist", str(wordlist),
+                "--threads", "2", "--processes", "--no-log",
+            ],
+            check=False, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=60, env=child_env,
+        )
+        if crack.returncode != 0 or known_plaintext not in crack.stdout:
+            raise SystemExit(
+                "bundled multiprocessing dictionary search failed:\\n"
+                + crack.stdout + crack.stderr
+            )
 
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -119,7 +138,7 @@ def main() -> int:
                     process.kill()
                     process.communicate(timeout=5)
 
-    print("Portable bundle smoke tests passed: version, identify, and local Flask dashboard.")
+    print("Portable bundle smoke tests passed: version, identify, multiprocessing, and local Flask dashboard.")
     return 0
 
 
