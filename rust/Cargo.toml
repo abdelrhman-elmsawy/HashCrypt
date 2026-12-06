@@ -3,7 +3,7 @@ name = "hashcrypt-rs"
 version = "0.1.0"
 edition = "2021"
 description = "Native Rust hash engine and local API for HashCrypt"
-license = "UNLICENSED"
+license = "MIT"
 
 [dependencies]
 anyhow = "1.0"
