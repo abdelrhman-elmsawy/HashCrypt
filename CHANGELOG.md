@@ -2,7 +2,7 @@
 
 All notable HashCrypt changes are documented here.
 
-## 2.2.0 — 2026-12-06
+## Unreleased\n\n### Added\n- Local synthetic per-algorithm benchmark command with bounded duration and no audit persistence.\n\n## 2.2.0 — 2026-12-06
 
 ### Added
 - Pre-flight brute-force keyspace estimates with explicit multi-algorithm pass counts and workload warnings.
