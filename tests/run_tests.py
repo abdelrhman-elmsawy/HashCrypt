@@ -2711,6 +2711,19 @@ def t_hashlist():
               and mixed_result["matches"].get(mixed_targets[2]) == "beta"
               and mixed_targets[3] in mixed_result["unmatched"]
               and mixed_result["attempts"] == 4)
+
+        lm_digest = cracker.compute_digest("secret7", "lm")
+        lm_mixed_targets = [
+            ("lm", lm_digest[:16]),
+            ("md5", cracker.compute_digest("alpha", "md5")),
+        ]
+        lm_mixed_result = search_mixed_hashlist(
+            lm_mixed_targets, ["wrong", "secret7", "alpha"])
+        check("mixed hashlist supports LM half hashes alongside regular digests",
+              lm_mixed_result["matches"].get(lm_mixed_targets[0]) == "secret7"
+              and lm_mixed_result["matches"].get(lm_mixed_targets[1]) == "alpha"
+              and lm_mixed_result["attempts"] == 3)
+
     
         fallback_path = os.path.join(mixed_dir, "fallback-targets.txt")
         with open(fallback_path, "w", encoding="utf-8") as fh:
