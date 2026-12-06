@@ -88,6 +88,82 @@ else:
         return render_template("index.html", version=__version__)
 
 
+    def _algorithm_candidates(h: str, algo_input: str | None, analysis) -> list[str]:
+        """Return the ordered algorithms used by auto mode or an explicit choice."""
+        if algo_input:
+            return [algo_input]
+        if len(h) == 32:
+            return ["md5", "ntlm", "md4"]
+        return [analysis.crackable]
+
+
+    @app.route("/estimate", methods=["POST"])
+    def estimate():
+        """Estimate brute-force keyspace without loading a wordlist or starting work."""
+        h = (request.form.get("hash") or "").strip().lower()
+        if not h:
+            return jsonify(error="no hash supplied"), 400
+        if len(h) > 512 or not h.isprintable():
+            return jsonify(error="hash must be printable and no longer than 512 characters"), 400
+        try:
+            min_len = int(request.form.get("minlen", 1) or 1)
+            max_len = int(request.form.get("maxlen", 6) or 6)
+        except (TypeError, ValueError):
+            return jsonify(error="candidate lengths must be integers"), 400
+        if not 1 <= min_len <= max_len <= 8:
+            return jsonify(error="candidate lengths must satisfy 1 <= min <= max <= 8"), 400
+
+        algo_input = (request.form.get("algo") or "").strip() or None
+        if algo_input:
+            try:
+                algo_input = cracker.resolve_algorithm(algo_input)
+            except (ValueError, KeyError):
+                return jsonify(error="unsupported algorithm"), 400
+        analysis = identifier.analyze_hash(h)
+        if algo_input is None and analysis.crackable is None:
+            return jsonify(
+                error=("could not infer a supported digest algorithm; "
+                       "select one explicitly or use a supported raw digest")
+            ), 400
+
+        charset = (request.form.get("charset") or "").strip()
+        if len(charset) > 32:
+            return jsonify(error="charset must contain at most 32 characters"), 400
+        if len(set(charset)) != len(charset):
+            return jsonify(error="charset must not contain duplicate characters"), 400
+
+        algorithms = _algorithm_candidates(h, algo_input, analysis)
+        per_algorithm = (cracker._keyspace_size(len(charset), min_len, max_len)
+                         if charset else 0)
+        total_candidates = per_algorithm * len(algorithms)
+        if total_candidates >= 100_000_000:
+            warning_level = "high"
+            warning = ("Very large keyspace. This can take a long time; "
+                       "consider narrowing the charset or length range.")
+        elif total_candidates > 1_000_000:
+            warning_level = "warning"
+            warning = ("Large keyspace. Consider narrowing the charset or "
+                       "candidate length range.")
+        else:
+            warning_level = "none"
+            warning = ""
+
+        return jsonify(
+            enabled=bool(charset),
+            algorithms=algorithms,
+            algorithm_count=len(algorithms),
+            charset_size=len(charset),
+            min_length=min_len,
+            max_length=max_len,
+            candidates_per_algorithm=per_algorithm,
+            total_candidates=total_candidates,
+            warning_level=warning_level,
+            warning=warning,
+            note=("Estimate covers the brute-force fallback only. "
+                  "The dictionary phase runs first and is not included.")
+        )
+
+
     @app.route("/identify", methods=["POST"])
     def identify():
         payload = request.get_json(silent=True)
@@ -134,6 +210,7 @@ else:
                 error=("could not infer a supported digest algorithm; "
                        "select one explicitly or use a supported raw digest")
             ), 400
+        algorithms = _algorithm_candidates(h, algo_input, analysis)
         wordlist_in = (request.form.get("wordlist") or "").strip()
         charset_in = (request.form.get("charset") or "").strip()
         if len(charset_in) > 32:
@@ -191,13 +268,7 @@ else:
                         wl, max_bytes=10 * 1024 * 1024, max_entries=250_000)
                     with _job_lock:
                         _job["total"] = len(words)
-                    if algo_input:
-                        algos = [algo_input]
-                    elif len(h) == 32:
-                        algos = ["md5", "ntlm", "md4"]
-                    else:
-                        algos = [analysis.crackable]
-                    for algo in algos:
+                    for algo in algorithms:
                         with _job_lock:
                             _job["algorithm"] = algo
                         result = cracker.crack_dictionary(
@@ -212,13 +283,7 @@ else:
                 # ---- brute-force phase (charset given, no dictionary hit) ----
                 if charset and not (result and (result["found"] or
                                                 result.get("aborted"))):
-                    if algo_input:
-                        brute_algos = [algo_input]
-                    elif len(h) == 32:
-                        brute_algos = ["md5", "ntlm", "md4"]
-                    else:
-                        brute_algos = [analysis.crackable]
-                    for algo in brute_algos:
+                    for algo in algorithms:
                         with _job_lock:
                             _job["algorithm"] = algo
                             _job["total"] = cracker._keyspace_size(len(charset), lo, hi)
@@ -325,6 +390,42 @@ else:
             pct = 0.0
         snap["percent"] = round(pct, 1)
         return jsonify(snap)
+
+
+    @app.route("/stats")
+    def stats():
+        """Return all-time audit aggregates for the dashboard summary."""
+        db = None
+        error = None
+        summary = None
+        try:
+            db = storage.AuditDB()
+            summary = db.stats()
+        except Exception as exc:
+            error = exc
+        finally:
+            if db is not None:
+                try:
+                    db.close()
+                except Exception as exc:
+                    if error is None:
+                        error = exc
+        if error is not None:
+            return jsonify(error=f"{type(error).__name__}: {error}"), 503
+
+        sessions = int(summary.get("sessions") or 0)
+        recovered = int(summary.get("cracked") or 0)
+        attempts = int(summary.get("total_attempts") or 0)
+        return jsonify(
+            sessions=sessions,
+            recovered=recovered,
+            failed=max(0, sessions - recovered),
+            success_rate=round(recovered / sessions * 100, 1) if sessions else 0.0,
+            total_attempts=attempts,
+            average_elapsed=round(float(summary.get("avg_elapsed") or 0.0), 3),
+            best_rate=float(summary.get("best_rate") or 0.0),
+            wordlists_tracked=int(summary.get("wordlists_tracked") or 0),
+        )
 
 
     @app.route("/history")
