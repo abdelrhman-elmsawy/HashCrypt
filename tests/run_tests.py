@@ -1364,6 +1364,13 @@ def t_webapp():
     check("history results use a keyboard-accessible responsive region",
           'class="responsive-table-wrap"' in dashboard_html
           and 'tabindex="0"' in dashboard_html)
+    check("live session polling avoids overlapping status requests",
+          "statusRequestInFlight" in dashboard_js
+          and ".finally(() => {" in dashboard_js
+          and "statusRequestInFlight = false;" in dashboard_js)
+    check("live session state and final results are announced accessibly",
+          'id="st-state" role="status" aria-live="polite"' in dashboard_html
+          and 'id="result" aria-live="polite"' in dashboard_html)
     check("dashboard explains heuristic identification scores",
           "Scores are heuristic rankings, not probabilities."
           in dashboard_js)
