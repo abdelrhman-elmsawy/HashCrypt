@@ -400,12 +400,12 @@ function refreshStatus() {
     $("st-method").textContent = j.method || "—";
     $("st-eta").textContent = fmtEta(j.eta_seconds);
     const hashlistMode = j.mode === "hashlist";
+    const activeSession = ["running", "starting", "stopping", "paused"].includes(j.state);
+    $("go").disabled = sessionActionInFlight || activeSession;
     $("pausebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "running";
     $("resumebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "paused";
     $("stopbtn").disabled = sessionActionInFlight || !["running", "starting", "paused"].includes(j.state);
-    $("jobstate").style.display =
-      (j.state === "running" || j.state === "starting" ||
-       j.state === "stopping" || j.state === "paused") ? "" : "none";
+    $("jobstate").style.display = activeSession ? "" : "none";
     if (j.state === "stopping") $("jobstate").textContent = "STOPPING";
     else if (j.state === "starting") $("jobstate").textContent = "STARTING";
     else if (j.state === "running") $("jobstate").textContent = "RUNNING";
@@ -420,7 +420,7 @@ function refreshStatus() {
       return;
     }
     if (jobDone) return;
-    if (j.state === "running" || j.state === "starting" || j.state === "stopping" || j.state === "paused") return;
+    if (activeSession) return;
     jobDone = true;
     clearInterval(pollTimer); pollTimer = null;
     $("go").disabled = false; $("stopbtn").disabled = true;
