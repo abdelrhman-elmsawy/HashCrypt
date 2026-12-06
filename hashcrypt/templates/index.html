@@ -647,13 +647,18 @@ html[data-theme="light"] .result.bad{background:#fef2f2;border-color:#fecaca}
         <label for="algo">Hash algorithm <span class="optional">AUTO BY DEFAULT</span></label>
         <input id="algo" type="text" spellcheck="false" list="algos"
                placeholder="Leave blank to identify automatically" autocomplete="off">
-        <div class="field-help">For ambiguous 32-character hex hashes, auto mode checks MD5, NTLM, and raw MD4.</div>
+        <div class="field-help">For ambiguous 32-character hex hashes, auto mode checks MD5, NTLM, raw MD4, and full-length LM. Salted formats must be selected explicitly.</div>
         <datalist id="algos">
-          <option>md5</option><option>md4</option><option>ntlm</option><option>sha1</option>
+          <option>md5</option><option>md4</option><option>ntlm</option><option>lm</option><option>sha1</option>
           <option>sha224</option><option>sha256</option><option>sha384</option>
           <option>sha512</option><option>ripemd160</option><option>sha512_224</option><option>sha512_256</option><option>sha3_224</option><option>sha3_256</option>
           <option>sha3_384</option><option>sha3_512</option>
           <option>blake2b</option><option>blake2s</option>
+          <option>bcrypt</option><option>sha512crypt</option><option>phpass</option>
+          <option>md5_pass_salt</option><option>md5_salt_pass</option>
+          <option>sha1_pass_salt</option><option>sha1_salt_pass</option>
+          <option>sha256_pass_salt</option><option>sha256_salt_pass</option>
+          <option>sha512_pass_salt</option><option>sha512_salt_pass</option>
         </datalist>
 
         <div class="subsection-title"><span class="subsection-mark" aria-hidden="true">⌁</span><div><strong>Salt and mutation rules</strong><small>Optional · format-specific salt ordering takes priority</small></div></div>
@@ -910,8 +915,9 @@ function syncAuditMode() {
   $("hashlist-fields").hidden = !hashlistMode;
   $("hash").required = !hashlistMode;
   $("hashlist").required = hashlistMode;
-  $("pausebtn").disabled = hashlistMode || $("pausebtn").disabled;
-  $("resumebtn").disabled = hashlistMode || $("resumebtn").disabled;
+  const activeJob = pollTimer !== null && !jobDone;
+  $("pausebtn").disabled = hashlistMode || !activeJob;
+  $("resumebtn").disabled = hashlistMode || !activeJob || $("st-state").textContent !== "paused";
   if (hashlistMode) {
     $("idbox").style.display = "none";
     setEstimateState("HASHLIST MODE", "Hashlist mode scans one selected wordlist against many hashes in a single pass.");
@@ -1258,7 +1264,7 @@ function refreshStatus() {
       box.className = "result bad";
       box.innerHTML = `<div class="pw">⏹ aborted</div>
         <div class="sub">${fmt(j.attempts)} attempts scanned across ${fmt(j.pass_count || 0)} pass(es) before stop.</div>`;
-    } else if (j.mode === "hashlist" && Array.isArray(j.matches)) {
+    } else if (j.state !== "error" && j.mode === "hashlist" && Array.isArray(j.matches)) {
       box.className = j.matches.length ? "result ok" : "result bad";
       const heading = document.createElement("div");
       heading.className = "pw";
