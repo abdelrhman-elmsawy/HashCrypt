@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -38,8 +40,23 @@ def main() -> int:
     if not launcher.is_file():
         raise SystemExit("Start-HashCrypt.bat is missing from the repository root")
     launcher_text = launcher.read_text(encoding="utf-8").lower()
-    if "hashcrypt.exe" not in launcher_text or "127.0.0.1" not in launcher_text or "/healthz" not in launcher_text:
-        raise SystemExit("Start-HashCrypt.bat does not contain the expected local-dashboard startup checks")
+    if (
+        "hashcrypt.exe" not in launcher_text
+        or "127.0.0.1" not in launcher_text
+        or "/healthz" not in launcher_text
+        or "invokerestmethod" not in launcher_text
+        or "$r.status -eq 'ok'" not in launcher_text
+    ):
+        raise SystemExit("Start-HashCrypt.bat does not verify the HashCrypt health response before opening the dashboard")
+
+    version_source = Path(__file__).resolve().parents[1] / "hashcrypt" / "__init__.py"
+    version_match = re.search(
+        r"""(?m)^__version__\\s*=\\s*["']([^"']+)["']\\s*$""",
+        version_source.read_text(encoding="utf-8"),
+    )
+    if version_match is None:
+        raise SystemExit("could not read the package version from hashcrypt/__init__.py")
+    expected_version = version_match.group(1)
 
     child_env = os.environ.copy()
     # The CLI banner includes Unicode symbols. Keep the redirected Windows
@@ -52,7 +69,8 @@ def main() -> int:
         check=False, capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=30, env=child_env,
     )
-    if version.returncode != 0 or "2.3.0" not in version.stdout + version.stderr:
+    expected_banner = f"HashCrypt v{expected_version}"
+    if version.returncode != 0 or expected_banner not in version.stdout + version.stderr:
         raise SystemExit(
             "bundled --version check failed:\n"
             + version.stdout + version.stderr
@@ -153,6 +171,17 @@ def main() -> int:
                 fail("bundled dashboard did not become ready within 40 seconds", process)
             if b"HashCrypt" not in page:
                 fail("bundled dashboard returned HTML without the HashCrypt page title", process)
+
+            with urllib.request.urlopen(url + "healthz", timeout=5) as response:
+                health_payload = json.loads(response.read().decode("utf-8"))
+                if response.status != 200 or health_payload.get("status") != "ok":
+                    fail("bundled dashboard health endpoint returned an unexpected response", process)
+
+            for asset_path in ("static/dashboard.css", "static/dashboard.js"):
+                with urllib.request.urlopen(url + asset_path, timeout=5) as response:
+                    asset = response.read()
+                    if response.status != 200 or not asset:
+                        fail(f"bundled dashboard asset is unavailable: {asset_path}", process)
         finally:
             if process.poll() is None:
                 if os.name == "nt":
