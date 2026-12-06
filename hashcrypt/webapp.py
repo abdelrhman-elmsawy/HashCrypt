@@ -61,6 +61,126 @@ else:
         }
         checkpoint.save_checkpoint(_CHECKPOINT_PATH, payload)
 
+    def _valid_dashboard_hashlist_checkpoint(payload):
+        """Validate a saved hashlist offset without storing or trusting plaintext."""
+        if (not isinstance(payload, dict) or payload.get("mode") != "hashlist"
+                or payload.get("phase") != "hashlist"
+                or not isinstance(payload.get("config"), dict)):
+            return False, "hashlist checkpoint configuration is invalid"
+        config = payload["config"]
+        hashlist_path = config.get("hashlist_path")
+        wordlist_path = config.get("wordlist")
+        if (not isinstance(hashlist_path, str) or not hashlist_path
+                or not isinstance(wordlist_path, str) or not wordlist_path):
+            return False, "hashlist checkpoint paths are invalid"
+        resolved_hashlist = _resolve_wordlist(hashlist_path)
+        resolved_wordlist = _resolve_wordlist(wordlist_path)
+        if (not resolved_hashlist or not resolved_wordlist
+                or os.path.realpath(resolved_hashlist) != os.path.realpath(hashlist_path)
+                or os.path.realpath(resolved_wordlist) != os.path.realpath(wordlist_path)):
+            return False, "checkpoint inputs are no longer in trusted directories"
+        if payload.get("hashlist_signature") != _wordlist_signature(hashlist_path):
+            return False, "hashlist is missing or has changed since the checkpoint"
+        if payload.get("wordlist_signature") != _wordlist_signature(wordlist_path):
+            return False, "wordlist is missing or has changed since the checkpoint"
+
+        algo_input = config.get("algo", "")
+        if not isinstance(algo_input, str):
+            return False, "hashlist checkpoint algorithm is invalid"
+        try:
+            fallback = cracker.resolve_algorithm(algo_input) if algo_input else None
+        except (ValueError, KeyError):
+            return False, "hashlist checkpoint algorithm is unsupported"
+
+        salt = config.get("salt", "")
+        salt_pos = config.get("salt_pos", "append")
+        legacy_salted = config.get("legacy_salted")
+        rules = config.get("rules", [])
+        if (not isinstance(salt, str) or len(salt) > 256
+                or salt_pos not in ("append", "prepend")
+                or not isinstance(legacy_salted, bool)
+                or not isinstance(rules, list)
+                or any(rule not in mutations.RULES for rule in rules)):
+            return False, "hashlist checkpoint options are invalid"
+        if legacy_salted:
+            if fallback is None or fallback in cracker.ADAPTIVE_ALGOS:
+                return False, "hashlist checkpoint salted algorithm is invalid"
+            if fallback in cracker.SALTED_ALGORITHMS and not salt:
+                return False, "hashlist checkpoint salt is missing"
+            if fallback in cracker.SLOW_ALGOS and salt:
+                return False, "hashlist checkpoint algorithm cannot use an external salt"
+            try:
+                legacy_targets = hashlist.load_hashlist(
+                    hashlist_path, fallback, max_bytes=10 * 1024 * 1024,
+                    max_entries=100_000)
+                targets = [(fallback, item) for item in legacy_targets]
+            except (OSError, ValueError, RuntimeError):
+                return False, "saved hashlist cannot be loaded safely"
+        else:
+            try:
+                targets = hashlist.load_mixed_hashlist(
+                    hashlist_path, default_algorithm=fallback,
+                    max_bytes=10 * 1024 * 1024, max_entries=100_000)
+            except (OSError, ValueError, RuntimeError):
+                return False, "saved mixed hashlist cannot be loaded safely"
+
+        try:
+            if os.path.getsize(wordlist_path) > 10 * 1024 * 1024:
+                return False, "checkpoint wordlist exceeds the supported size limit"
+            words = cracker.load_wordlist(
+                wordlist_path, max_bytes=10 * 1024 * 1024, max_entries=250_000)
+            if rules:
+                words = mutations.mutate_candidates(words, rules)
+        except (OSError, ValueError, RuntimeError):
+            return False, "saved wordlist cannot be loaded safely"
+        if any(algorithm in cracker.SLOW_ALGOS for algorithm, _ in targets):
+            if len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+                return False, "saved LM hashlist exceeds the supported candidate limit"
+
+        candidate_index = payload.get("candidate_index")
+        if (isinstance(candidate_index, bool) or not isinstance(candidate_index, int)
+                or not 0 <= candidate_index <= len(words)):
+            return False, "hashlist checkpoint candidate offset is invalid"
+        if payload.get("algorithm_index") != 0:
+            return False, "hashlist checkpoint algorithm offset is invalid"
+
+        allowed_targets = set(targets)
+        saved_matches = payload.get("matches", [])
+        if not isinstance(saved_matches, list) or len(saved_matches) > len(targets):
+            return False, "hashlist checkpoint matches are invalid"
+        seen = set()
+        for record in saved_matches:
+            if not isinstance(record, dict):
+                return False, "hashlist checkpoint match record is invalid"
+            algorithm = record.get("algorithm")
+            target = record.get("target")
+            index = record.get("candidate_index")
+            key = (algorithm, target)
+            if (key not in allowed_targets or key in seen
+                    or isinstance(index, bool) or not isinstance(index, int)
+                    or not 0 <= index < candidate_index):
+                return False, "hashlist checkpoint match metadata is invalid"
+            word = words[index]
+            selected_salt = salt if legacy_salted else ""
+            selected_position = (
+                cracker.salt_position_for_algorithm(fallback) or salt_pos
+                if legacy_salted else "append"
+            )
+            candidate = (
+                selected_salt + word if selected_salt and selected_position == "prepend"
+                else word + selected_salt
+            )
+            try:
+                digest = cracker.compute_digest(candidate, algorithm)
+            except (RuntimeError, ValueError):
+                return False, "hashlist checkpoint algorithm is unavailable"
+            valid_match = digest.startswith(target) if algorithm == "lm" else digest == target
+            if not valid_match:
+                return False, "hashlist checkpoint match does not verify"
+            seen.add(key)
+        return True, None
+
+
     def _valid_dashboard_checkpoint(payload):
         """Validate persisted state before exposing it or starting resumed work."""
         if not isinstance(payload, dict) or not isinstance(payload.get("config"), dict):
@@ -1130,7 +1250,8 @@ else:
         pending_targets = [item for item in targets if item not in matched_plaintext]
         checkpoint_config = {
             "mode": "hashlist", "algo": algo_input,
-            "hashlist_path": hashlist_path, "wordlist": wordlist_path,
+            "hashlist_path": hashlist_path, "hashlist": hashlist_path,
+            "wordlist": wordlist_path,
             "salt": salt, "salt_pos": salt_pos, "rules": rules,
             "legacy_salted": legacy_salted,
         }
