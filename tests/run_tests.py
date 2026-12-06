@@ -455,7 +455,11 @@ def t_cli_input_validation():
     for name, options in invalid_cases:
         output = StringIO()
         with redirect_stdout(output):
-            code = cli.cmd_crack(SimpleNamespace(hash=target, **options))
+            code = cli.cmd_crack(SimpleNamespace(
+                hash=target, algo=None, wordlist=None, processes=False,
+                salt=None, salt_pos="append", no_log=True, note=None,
+                **options
+            ))
         check(name, code == 2 and "[!]" in output.getvalue())
 
 
