@@ -265,7 +265,10 @@ The optional Flask dashboard provides:
 - Recovered-result display and local audit-history view.
 - Pre-flight brute-force keyspace estimate, including multi-algorithm auto-mode passes and large-search warnings before a job starts.
 - All-time audit-pass totals, recovered count, success rate, and total candidate attempts.
-- Responsive dark workspace layout with a manual audit-history refresh control.
+- Audit-history search by a partial target hash, with algorithm, recovered/failed, and inclusive UTC date filters.
+- Latest 25 matching audit passes in the dashboard, with a CSV export containing every matching row.
+- CSV spreadsheet-formula protection and private, non-cacheable export responses.
+- Responsive dark workspace layout with manual audit-history refresh and filter reset controls.
 - Accessible progress and status announcements, keyboard-visible focus states, and reduced-motion support.
 - Clipboard feedback that confirms success only after the browser reports a completed copy.
 
@@ -296,6 +299,8 @@ The audit data includes fields such as:
 - Optional salt and user note.
 
 The database is created automatically when an audit pass is logged. In auto mode, a single user-requested run may produce one audit row for each algorithm/search pass. Recovered plaintext is kept in memory during the active run but is omitted from the audit database by default. To explicitly opt in for a controlled lab, pass `--store-plaintext` to `hashcrypt crack`; treat that database as sensitive. Existing database rows are not retroactively modified. The database is intentionally excluded from version control.
+
+The dashboard history can be filtered by algorithm, result, a partial target hash, and an inclusive UTC date range. The table displays the newest 25 matches; **Export CSV** downloads every row matching the active filters. The export contains all audit columns, including plaintext only when it was explicitly stored, and should be handled as sensitive local audit data.
 
 ## Project Structure
 
