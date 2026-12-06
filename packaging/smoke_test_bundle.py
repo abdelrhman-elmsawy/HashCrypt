@@ -34,6 +34,13 @@ def main() -> int:
     if not executable.is_file():
         raise SystemExit(f"bundled executable was not created: {executable}")
 
+    launcher = Path(__file__).resolve().parents[1] / "Start-HashCrypt.bat"
+    if not launcher.is_file():
+        raise SystemExit("Start-HashCrypt.bat is missing from the repository root")
+    launcher_text = launcher.read_text(encoding="utf-8").lower()
+    if "hashcrypt.exe" not in launcher_text or "127.0.0.1" not in launcher_text or "/healthz" not in launcher_text:
+        raise SystemExit("Start-HashCrypt.bat does not contain the expected local-dashboard startup checks")
+
     child_env = os.environ.copy()
     # The CLI banner includes Unicode symbols. Keep the redirected Windows
     # subprocess streams UTF-8 instead of inheriting a legacy console code page.
@@ -45,7 +52,7 @@ def main() -> int:
         check=False, capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=30, env=child_env,
     )
-    if version.returncode != 0 or "2.2.2" not in version.stdout + version.stderr:
+    if version.returncode != 0 or "2.3.0" not in version.stdout + version.stderr:
         raise SystemExit(
             "bundled --version check failed:\n"
             + version.stdout + version.stderr
@@ -80,6 +87,29 @@ def main() -> int:
             raise SystemExit(
                 "bundled multiprocessing dictionary search failed:\n"
                 + crack.stdout + crack.stderr
+            )
+
+    try:
+        from passlib.hash import bcrypt as bcrypt_handler
+    except ImportError as exc:
+        raise SystemExit(f"Passlib adaptive dependency is missing from build environment: {exc}")
+    bcrypt_target = bcrypt_handler.using(rounds=4).hash(known_plaintext)
+    with tempfile.TemporaryDirectory(prefix="hashcrypt-adaptive-smoke-") as adaptive_dir:
+        adaptive_wordlist = Path(adaptive_dir) / "adaptive-wordlist.txt"
+        adaptive_wordlist.write_text(known_plaintext + "\\n", encoding="utf-8")
+        adaptive = subprocess.run(
+            [
+                str(executable), "--no-color", "crack", bcrypt_target,
+                "--algo", "bcrypt", "--wordlist", str(adaptive_wordlist),
+                "--threads", "1", "--no-log",
+            ],
+            check=False, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=60, env=child_env,
+        )
+        if adaptive.returncode != 0 or known_plaintext not in adaptive.stdout:
+            raise SystemExit(
+                "bundled adaptive bcrypt verification failed:\\n"
+                + adaptive.stdout + adaptive.stderr
             )
 
     with socket.socket() as listener:
@@ -138,7 +168,7 @@ def main() -> int:
                     process.kill()
                     process.communicate(timeout=5)
 
-    print("Portable bundle smoke tests passed: version, identify, multiprocessing, and local Flask dashboard.")
+    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, Windows launcher, and local Flask dashboard.")
     return 0
 
 
