@@ -66,6 +66,38 @@ def t_identifier():
     check("incomplete Argon2 prefix is not treated as a valid format",
           malformed_argon2.best != "Argon2 (id|i|d)")
 
+    md5crypt = identifier.analyze_hash("$1$salt1234$" + "a" * 22)
+    check("complete md5crypt structure is identified",
+          md5crypt.best == "MD5 crypt (md5crypt, Unix $1$)")
+    malformed_md5crypt = identifier.analyze_hash("$1$salt$" + "a" * 21)
+    check("md5crypt with truncated checksum is not identified",
+          malformed_md5crypt.best != "MD5 crypt (md5crypt, Unix $1$)")
+
+    sha256crypt = identifier.analyze_hash(
+        "$5$salt$" + "a" * 43)
+    check("complete sha256crypt structure is identified",
+          sha256crypt.best == "SHA-256 crypt (Unix $5$)")
+    malformed_sha256crypt = identifier.analyze_hash(
+        "$5$salt$" + "a" * 42)
+    check("sha256crypt with truncated checksum is not identified",
+          malformed_sha256crypt.best != "SHA-256 crypt (Unix $5$)")
+
+    sha512crypt = identifier.analyze_hash(
+        "$6$rounds=5000$salt$" + "a" * 86)
+    check("complete sha512crypt rounds structure is identified",
+          sha512crypt.best == "SHA-512 crypt (Unix $6$)")
+    malformed_sha512crypt = identifier.analyze_hash(
+        "$6$salt$" + "a" * 85)
+    check("sha512crypt with truncated checksum is not identified",
+          malformed_sha512crypt.best != "SHA-512 crypt (Unix $6$)")
+
+    apr1 = identifier.analyze_hash("$apr1$salt$" + "a" * 22)
+    check("complete APR1 structure is identified",
+          apr1.best == "MD5 crypt (APR1, Apache)")
+    malformed_apr1 = identifier.analyze_hash("$apr1$salt$" + "a" * 21)
+    check("APR1 with truncated checksum is not identified",
+          malformed_apr1.best != "MD5 crypt (APR1, Apache)")
+
 
 def t_engines():
     print("- Phase 2: cracking engines")
