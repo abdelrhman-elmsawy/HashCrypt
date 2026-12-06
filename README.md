@@ -298,7 +298,7 @@ The optional Flask dashboard provides:
 - Per-algorithm audit comparisons, including pass outcomes, attempts, average elapsed time, and average hash rate.
 - Gap-filled daily audit activity trend with selectable 7, 30, or 90-day UTC periods.
 - Audit-history search by a partial target hash, with algorithm, recovered/failed, and inclusive UTC date filters.
-- Latest 25 matching audit passes in the dashboard, with a CSV export containing every matching row.
+- Latest 25 matching audit passes in the dashboard, with CSV and JSON exports containing every matching row.
 - CSV spreadsheet-formula protection and private, non-cacheable export responses.
 - Responsive dark workspace layout with manual audit-history refresh and filter reset controls.
 - Accessible progress and status announcements, keyboard-visible focus states, and reduced-motion support.
