@@ -810,7 +810,7 @@ def main(argv=None) -> int:
     p_crack.add_argument("--rules", nargs="+", choices=list(RULES) + ["all"],
                          help="apply bounded dictionary mutations: " + ", ".join(RULES) + ", all")
 
-    p_hashlist = sub.add_parser("hashlist", help="search one wordlist against multiple hashes in one pass")
+    p_hashlist = sub.add_parser("hashlist", help="search a mixed-algorithm hashlist in one shared candidate pass")
     p_hashlist.add_argument("hashlist", help="file containing one hexadecimal hash per line")
     p_hashlist.add_argument("-w", "--wordlist", required=True, help="dictionary wordlist path")
     p_hashlist.add_argument("-a", "--algo", help="default algorithm for unprefixed lines; mixed files use algorithm:hash")
