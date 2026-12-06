@@ -286,7 +286,12 @@ def _probe_block(words, target_hash: str, algorithm: str,
     bump_every = 4096
     since = 0
 
-    for word in words:
+    for index, word in enumerate(words):
+        # Check cancellation frequently enough for short blocks too. The old
+        # 4096-candidate-only check could ignore a stop request for an entire
+        # small multiprocessing task.
+        if index % 128 == 0 and _STOP_HIT():
+            raise SearchAborted()
         candidate = _salted(word, salt, position)
         if algorithm == "ntlm":
             computed = _md4(candidate.encode("utf-16-le", "replace")).hex()
@@ -304,6 +309,8 @@ def _probe_block(words, target_hash: str, algorithm: str,
                 raise SearchAborted()
     if since:
         progress.bump(since)
+    if _STOP_HIT():
+        raise SearchAborted()
     return None
 
 
