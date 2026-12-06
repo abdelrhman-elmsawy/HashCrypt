@@ -4,7 +4,9 @@ Self-test suite for HashCrypt. Run: python3 tests/run_tests.py
 Exercises all 4 phases: identification, engines, storage, and MD4 fallback.
 """
 
+import csv
 import hashlib
+import io
 import os
 import sqlite3
 import sys
@@ -974,6 +976,13 @@ def t_webapp():
           'id="history-stats"' in dashboard_html
           and 'id="hs-success"' in dashboard_html
           and 'fetch("/stats"' in dashboard_html)
+    check("dashboard renders history filters and CSV export controls",
+          'id="history-q"' in dashboard_html
+          and 'id="history-algo"' in dashboard_html
+          and 'id="history-status"' in dashboard_html
+          and 'id="history-from"' in dashboard_html
+          and 'function exportHistory()' in dashboard_html
+          and '"/history/export"' in dashboard_html)
     response = client.get("/status")
     check("initial job state is idle", response.status_code == 200 and response.get_json()["state"] == "idle")
     response = client.get("/status", headers={"Host": "attacker.example"})
@@ -998,7 +1007,7 @@ def t_webapp():
 
     history_db_closed = []
     class FailingHistoryQueryDB:
-        def history(self, limit=25):
+        def history(self, limit=25, **kwargs):
             raise OSError("simulated history query failure")
         def close(self):
             history_db_closed.append(True)
@@ -1481,6 +1490,125 @@ def t_webapp_multi_algorithm_audit():
             webapp._job.update({"state": "idle"})
 
 
+
+def t_webapp_history_filters_and_export():
+    print("- Phase 5: filtered audit history and CSV export")
+    from hashcrypt import webapp
+    if webapp.Flask is None:
+        check("dashboard history filters and export require Flask", False)
+        return
+
+    original_audit_db = webapp.storage.AuditDB
+    with tempfile.TemporaryDirectory() as d:
+        db_path = os.path.join(d, "dashboard-history.db")
+        seed_db = original_audit_db(db_path, store_plaintext=True)
+        for index in range(54):
+            found = index % 2 == 0
+            session_id = seed_db.log_session(storage.AuditRecord(
+                algorithm="md5",
+                target_hash=f"{index:032x}",
+                method="dictionary" if index % 3 else "bruteforce",
+                found=found,
+                plaintext=("=1+1" if index == 0 else f"lab-{index}") if found else None,
+                attempts=index + 1,
+                total_candidates=index + 2,
+                elapsed_sec=0.25,
+                rate_hps=float(index + 1),
+                workers=1,
+                engine="sequential",
+            ))
+            day = (index % 28) + 1
+            seed_db._conn.execute(
+                "UPDATE crack_sessions SET ts_utc = ? WHERE id = ?",
+                (f"2026-11-{day:02d} 12:00:00 UTC", session_id),
+            )
+        seed_db.log_session(storage.AuditRecord(
+            algorithm="sha256", target_hash="f" * 64, method="dictionary",
+            found=False, plaintext=None, attempts=3, total_candidates=3,
+            elapsed_sec=0.5, rate_hps=6.0, workers=1, engine="sequential",
+        ))
+        seed_db._conn.execute(
+            "UPDATE crack_sessions SET ts_utc = ? WHERE hash_algo = 'sha256'",
+            ("2026-11-16 13:00:00 UTC",),
+        )
+        seed_db._conn.commit()
+        seed_db.close()
+
+        webapp.storage.AuditDB = lambda: original_audit_db(db_path)
+        try:
+            client = webapp.app.test_client()
+
+            response = client.get(
+                "/history?algo=md5&status=recovered&from=2026-11-15&to=2026-11-20&limit=100")
+            filtered = response.get_json()
+            check("history filters combine algorithm, result, and UTC date range",
+                  response.status_code == 200
+                  and len(filtered.get("history", [])) == 3
+                  and all(row["hash_algo"] == "md5" and row["found"]
+                          for row in filtered["history"]))
+
+            response = client.get(
+                "/history?algo=md5&q=00000000000000000000000000000001")
+            searched = response.get_json()
+            check("history hash search is case-insensitive and exact-substring based",
+                  response.status_code == 200
+                  and len(searched.get("history", [])) == 1
+                  and searched["history"][0]["target_hash"].endswith("1"))
+
+            response = client.get("/history?algo=md5&q=%25")
+            check("history search treats percent as a literal character",
+                  response.status_code == 200
+                  and response.get_json().get("history") == [])
+
+            response = client.get("/history?algo=md5&status=failed&limit=7")
+            limited = response.get_json()
+            check("history supports failed-only results and a bounded page size",
+                  response.status_code == 200
+                  and len(limited.get("history", [])) == 7
+                  and limited.get("limit") == 7
+                  and all(not row["found"] for row in limited["history"]))
+
+            invalid_cases = [
+                ("/history?status=unknown", "invalid result filter"),
+                ("/history?algo=unknown", "invalid algorithm filter"),
+                ("/history?from=2026-13-01", "invalid date format"),
+                ("/history?from=2026-11-20&to=2026-11-10", "reversed date range"),
+                ("/history?limit=101", "history limit above maximum"),
+                ("/history?q=" + ("x" * 129), "overlong hash search"),
+            ]
+            for path, label in invalid_cases:
+                response = client.get(path)
+                check(f"history rejects {label}", response.status_code == 400)
+
+            response = client.get("/history/export?algo=md5&status=recovered")
+            csv_text = response.get_data(as_text=True)
+            exported = list(csv.DictReader(io.StringIO(csv_text)))
+            check("CSV export includes all matching rows beyond the dashboard page limit",
+                  response.status_code == 200
+                  and response.mimetype == "text/csv"
+                  and len(exported) == 27
+                  and "attachment;" in response.headers.get("Content-Disposition", ""))
+            formula_row = next((row for row in exported if row["id"] == "1"), {})
+            check("CSV export neutralizes spreadsheet formulas in persisted plaintext",
+                  formula_row.get("plaintext") == "'=1+1")
+            check("CSV export is marked private and served without MIME sniffing",
+                  response.headers.get("Cache-Control", "").find("no-store") >= 0
+                  and response.headers.get("X-Content-Type-Options") == "nosniff")
+
+            response = client.get(
+                "/history/export?algo=md5&status=recovered&from=2026-11-15&to=2026-11-20")
+            ranged_export = list(csv.DictReader(io.StringIO(response.get_data(as_text=True))))
+            check("CSV export applies the same date and status filters",
+                  response.status_code == 200 and len(ranged_export) == 3)
+
+            response = client.get(
+                "/history/export", headers={"Host": "attacker.example"})
+            check("CSV export rejects non-loopback Host headers",
+                  response.status_code == 403)
+        finally:
+            webapp.storage.AuditDB = original_audit_db
+
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -1494,6 +1622,7 @@ if __name__ == "__main__":
     t_cli_wordlist_errors()
     t_webapp()
     t_webapp_estimate_and_stats()
+    t_webapp_history_filters_and_export()
     t_webapp_multi_algorithm_audit()
 
     print(f"\n{PASS} passed, {FAIL} failed")
