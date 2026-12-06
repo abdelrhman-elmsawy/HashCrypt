@@ -713,6 +713,52 @@ def t_webapp():
         webapp._job.clear()
         webapp._job.update({"state": "idle"})
 
+    # An audit-store failure must be visible as an error, not a false success.
+    original_resolve = webapp._resolve_wordlist
+    original_loader = cracker.load_wordlist
+    original_dictionary = cracker.crack_dictionary
+    original_audit_db = webapp.storage.AuditDB
+    webapp._resolve_wordlist = lambda path: path or bundled_wordlist
+    cracker.load_wordlist = lambda *args, **kwargs: ["not-a-match"]
+    cracker.crack_dictionary = lambda target, algorithm, words, **kwargs: {
+        "found": False, "plaintext": None, "attempts": len(words),
+        "total_candidates": len(words), "elapsed": 0.01, "rate": 100.0,
+        "workers": 1, "engine": "sequential", "aborted": False,
+    }
+
+    class FailingAuditDB:
+        def __init__(self, *args, **kwargs):
+            raise OSError("simulated audit storage failure")
+
+    webapp.storage.AuditDB = FailingAuditDB
+    webapp._job.clear()
+    webapp._job.update({"state": "idle"})
+    try:
+        target = hashlib.md5(b"dashboard-audit-failure").hexdigest()
+        response = client.post("/crack", data={
+            "hash": target, "wordlist": "audit-failure-test.txt",
+        })
+        deadline = time.time() + 3
+        state = None
+        while time.time() < deadline:
+            state = client.get("/status").get_json()
+            if state.get("state") in ("error", "done", "aborted"):
+                break
+            time.sleep(0.01)
+        check("dashboard surfaces audit database initialization failures",
+              response.status_code == 200 and state is not None
+              and state.get("state") == "error"
+              and "simulated audit storage failure" in state.get("error", ""))
+        check("audit failure does not report a successful completion",
+              state is not None and state.get("state") != "done")
+    finally:
+        webapp._resolve_wordlist = original_resolve
+        cracker.load_wordlist = original_loader
+        cracker.crack_dictionary = original_dictionary
+        webapp.storage.AuditDB = original_audit_db
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
