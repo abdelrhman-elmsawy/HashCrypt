@@ -982,6 +982,65 @@ def t_cli_database_errors():
         check("audit database closes after a write failure", closed == [True])
 
 
+def t_cli_encrypted_audit():
+    print("- Phase 5: encrypted audit plaintext CLI")
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from hashcrypt import cli
+
+    old_passphrase = os.environ.get("HASHCRYPT_ENCRYPTION_PASSPHRASE")
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            wordlist = os.path.join(d, "words.txt")
+            with open(wordlist, "w", encoding="utf-8") as fh:
+                fh.write("wrong-candidate\nsecure-audit-value\n")
+            db_path = os.path.join(d, "encrypted-cli.db")
+            target = cracker.compute_digest("secure-audit-value", "md5")
+            passphrase = "test-only-secure-passphrase"
+            os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"] = passphrase
+            output = StringIO()
+            with redirect_stdout(output):
+                code = cli.cmd_crack(SimpleNamespace(
+                    hash=target, algo="md5", wordlist=wordlist, brute=None,
+                    lengths=(1, 1), threads=1, processes=False, salt=None,
+                    salt_pos="append", db=db_path, no_log=False,
+                    store_plaintext=False, encrypt_plaintext=True,
+                    note="encrypted CLI regression", rules=None))
+            check("CLI encrypt-plaintext option completes a dictionary audit",
+                  code == 0 and "secure-audit-value" in output.getvalue())
+
+            os.environ.pop("HASHCRYPT_ENCRYPTION_PASSPHRASE", None)
+            locked_db = storage.AuditDB(db_path)
+            locked = locked_db.history(limit=None)
+            check("CLI encrypted audit is redacted when the environment key is absent",
+                  len(locked) == 1 and locked[0]["plaintext"] is None
+                  and locked[0]["plaintext_encrypted"] is True)
+            locked_db.close()
+
+            os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"] = passphrase
+            output = StringIO()
+            with redirect_stdout(output):
+                history_code = cli.cmd_history(SimpleNamespace(
+                    db=db_path, limit=10, found_only=False, algo=None,
+                    decrypt_plaintext=True))
+            check("CLI history decrypt-plaintext unlocks an encrypted audit",
+                  history_code == 0 and "secure-audit-value" in output.getvalue())
+
+            os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"] = "incorrect-but-long-passphrase"
+            output = StringIO()
+            with redirect_stdout(output):
+                wrong_code = cli.cmd_history(SimpleNamespace(
+                    db=db_path, limit=10, found_only=False, algo=None,
+                    decrypt_plaintext=True))
+            check("CLI history refuses an incorrect encryption passphrase",
+                  wrong_code == 2 and "incorrect or data is damaged" in output.getvalue())
+    finally:
+        if old_passphrase is None:
+            os.environ.pop("HASHCRYPT_ENCRYPTION_PASSPHRASE", None)
+        else:
+            os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"] = old_passphrase
+
+
 def t_cli_multi_algorithm_audit():
     print("- Phase 5: multi-algorithm CLI audit")
     from hashcrypt import cli
@@ -2439,6 +2498,7 @@ if __name__ == "__main__":
     t_md4_fallback()
     t_storage()
     t_cli_database_errors()
+    t_cli_encrypted_audit()
     t_cli_multi_algorithm_audit()
     t_cli_input_validation()
     t_cli_wordlist_errors()
