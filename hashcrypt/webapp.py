@@ -1023,17 +1023,40 @@ else:
         return _start_crack(request.form)
 
 
-    @app.route("/hashlist", methods=["POST"])
-    def crack_hashlist():
-        """Run one shared candidate pass against single- or mixed-format targets."""
-        algo_input = (request.form.get("algo") or "").strip()
+    def _save_hashlist_checkpoint_from_job():
+        """Persist a hashlist offset and candidate indexes, never plaintext."""
+        with _job_lock:
+            config = _job.get("checkpoint_config")
+            if not isinstance(config, dict):
+                return False
+            offset = int(_job.get("candidate_offset", 0))
+            saved_matches = [
+                {"algorithm": algorithm, "target": target,
+                 "candidate_index": index}
+                for (algorithm, target), index in _job.get("checkpoint_matches", {}).items()
+                if index < offset
+            ]
+        checkpoint.save_checkpoint(_CHECKPOINT_PATH, {
+            "mode": "hashlist", "config": config,
+            "phase": "hashlist", "algorithm_index": 0,
+            "candidate_index": offset,
+            "wordlist_signature": _wordlist_signature(config.get("wordlist")),
+            "hashlist_signature": _wordlist_signature(config.get("hashlist_path")),
+            "matches": saved_matches,
+        })
+        return True
+
+
+    def _start_hashlist_job(form, resume_payload=None):
+        """Start or resume a single-pass hashlist audit."""
+        algo_input = (form.get("algo") or "").strip()
         try:
             fallback = cracker.resolve_algorithm(algo_input) if algo_input else None
         except (ValueError, KeyError):
             return jsonify(error="unsupported default hash algorithm"), 400
 
-        hashlist_input = (request.form.get("hashlist") or "").strip()
-        wordlist_input = (request.form.get("wordlist") or "").strip()
+        hashlist_input = (form.get("hashlist") or "").strip()
+        wordlist_input = (form.get("wordlist") or "").strip()
         if not hashlist_input:
             return jsonify(error="select a hashlist file path"), 400
         hashlist_path = _resolve_wordlist(hashlist_input)
@@ -1043,12 +1066,17 @@ else:
         if wordlist_path is None:
             return jsonify(error="wordlist file is outside the trusted directories or does not exist"), 404
 
-        salt = (request.form.get("salt") or "").strip()
-        salt_pos = (request.form.get("salt_pos") or "append").strip().lower()
+        salt = (form.get("salt") or "").strip()
+        salt_pos = (form.get("salt_pos") or "append").strip().lower()
         if salt_pos not in ("append", "prepend"):
             return jsonify(error="salt position must be append or prepend"), 400
 
-        raw_rules = request.form.getlist("rules") if hasattr(request.form, "getlist") else [request.form.get("rules", "")]
+        if isinstance(form.get("rules"), list):
+            raw_rules = form.get("rules")
+        elif hasattr(form, "getlist"):
+            raw_rules = form.getlist("rules")
+        else:
+            raw_rules = [form.get("rules", "")]
         if len(raw_rules) == 1 and isinstance(raw_rules[0], str) and "," in raw_rules[0]:
             raw_rules = [item.strip() for item in raw_rules[0].split(",") if item.strip()]
         rules = list(dict.fromkeys(rule for rule in raw_rules if rule))
@@ -1090,24 +1118,65 @@ else:
 
         algorithms = sorted({algorithm for algorithm, _ in targets})
         algorithm_label = algorithms[0] if len(algorithms) == 1 else "mixed"
+        start_index = int((resume_payload or {}).get("candidate_index", 0))
+        if not 0 <= start_index <= len(words):
+            return jsonify(error="saved hashlist offset is outside the wordlist"), 409
+
+        checkpoint_matches = {}
+        for record in (resume_payload or {}).get("matches", []):
+            key = (record["algorithm"], record["target"])
+            checkpoint_matches[key] = record["candidate_index"]
+        matched_plaintext = {key: words[index] for key, index in checkpoint_matches.items()}
+        pending_targets = [item for item in targets if item not in matched_plaintext]
+        checkpoint_config = {
+            "mode": "hashlist", "algo": algo_input,
+            "hashlist_path": hashlist_path, "wordlist": wordlist_path,
+            "salt": salt, "salt_pos": salt_pos, "rules": rules,
+            "legacy_salted": legacy_salted,
+        }
         with _job_lock:
             if _job.get("state") in ("starting", "running", "stopping", "paused"):
                 return jsonify(error="a crack job is already active — stop it first"), 409
             _job.clear()
             _job.update({
                 "state": "starting", "mode": "hashlist", "algorithm": algorithm_label,
-                "progress": 0, "total": len(words), "percent": 0.0, "rate": 0.0,
+                "progress": start_index, "candidate_offset": start_index,
+                "total": len(words), "percent": 0.0, "rate": 0.0,
                 "started_at": time.time(), "threads": 1,
                 "wordlist": wordlist_path, "hashlist_path": hashlist_path,
                 "hashlist_targets": len(targets), "rules": rules,
-                "salt": salt, "salt_pos": salt_pos,
-                "found": False, "plaintext": None, "matches": [],
-                "match_count": 0, "attempts": 0, "elapsed": 0.0,
+                "found": bool(matched_plaintext), "plaintext": None, "matches": [],
+                "match_count": len(matched_plaintext), "attempts": start_index, "elapsed": 0.0,
                 "method": "hashlist", "engine": "sequential", "workers": 1,
+                "checkpoint_config": checkpoint_config,
+                "checkpoint_matches": dict(checkpoint_matches),
                 "stop_event": threading.Event(), "pause_event": threading.Event(),
             })
         stop_event = _job["stop_event"]
         pause_event = _job["pause_event"]
+
+        def save_checkpoint(candidate_offset=None):
+            with _job_lock:
+                offset = (_job.get("candidate_offset", start_index)
+                          if candidate_offset is None else candidate_offset)
+                saved_matches = [
+                    {"algorithm": algorithm, "target": target,
+                     "candidate_index": index}
+                    for (algorithm, target), index in _job.get("checkpoint_matches", {}).items()
+                    if index < offset
+                ]
+            checkpoint.save_checkpoint(_CHECKPOINT_PATH, {
+                "mode": "hashlist", "config": checkpoint_config,
+                "phase": "hashlist", "algorithm_index": 0,
+                "candidate_index": int(offset),
+                "wordlist_signature": _wordlist_signature(wordlist_path),
+                "hashlist_signature": _wordlist_signature(hashlist_path),
+                "matches": saved_matches,
+            })
+
+        def match_found(algorithm, target, word, candidate_index):
+            with _job_lock:
+                _job.setdefault("checkpoint_matches", {})[(algorithm, target)] = candidate_index
 
         def runner():
             try:
@@ -1115,19 +1184,34 @@ else:
                     if _job.get("state") != "stopping":
                         _job["state"] = "running"
 
+                last_checkpoint = [time.time()]
+
                 def progress(count, total):
                     with _job_lock:
                         _job["progress"] = count
+                        _job["candidate_offset"] = count
                         _job["total"] = total
                         elapsed = max(time.time() - _job["started_at"], 1e-9)
                         _job["rate"] = count / elapsed
+                    if time.time() - last_checkpoint[0] >= 1.0 or count >= total:
+                        save_checkpoint(count)
+                        last_checkpoint[0] = time.time()
 
                 if legacy_salted:
-                    legacy_result = hashlist.search_hashlist(
-                        [target for _, target in targets], fallback, words,
-                        salt=salt, position=cracker.salt_position_for_algorithm(fallback) or salt_pos,
-                        stop=stop_event, progress_callback=progress,
-                        pause_event=pause_event)
+                    if pending_targets:
+                        legacy_result = hashlist.search_hashlist(
+                            [target for _, target in pending_targets], fallback, words,
+                            salt=salt, position=cracker.salt_position_for_algorithm(fallback) or salt_pos,
+                            stop=stop_event, progress_callback=progress,
+                            pause_event=pause_event, start_index=start_index,
+                            match_callback=match_found)
+                    else:
+                        legacy_result = {
+                            "matches": {}, "unmatched": set(), "attempts": 0,
+                            "total_candidates": len(words), "candidate_offset": start_index,
+                            "elapsed": 0.0, "rate": 0.0, "aborted": False,
+                            "workers": 1, "engine": "sequential",
+                        }
                     result = {
                         **legacy_result,
                         "matches": {(fallback, target): plaintext
@@ -1136,10 +1220,23 @@ else:
                                       for target in legacy_result["unmatched"]},
                     }
                 else:
-                    result = hashlist.search_mixed_hashlist(
-                        targets, words, stop=stop_event, progress_callback=progress,
-                        pause_event=pause_event)
+                    if pending_targets:
+                        result = hashlist.search_mixed_hashlist(
+                            pending_targets, words, stop=stop_event,
+                            progress_callback=progress, pause_event=pause_event,
+                            start_index=start_index, match_callback=match_found)
+                    else:
+                        result = {
+                            "matches": {}, "unmatched": set(), "attempts": 0,
+                            "total_candidates": len(words), "candidate_offset": start_index,
+                            "elapsed": 0.0, "rate": 0.0, "aborted": False,
+                            "workers": 1, "engine": "sequential",
+                        }
 
+                result["matches"] = {**matched_plaintext, **result["matches"]}
+                candidate_offset = result.get(
+                    "candidate_offset", start_index + result.get("attempts", 0))
+                cumulative_attempts = candidate_offset
                 matches = [
                     {"algorithm": algorithm, "hash": target,
                      "plaintext": result["matches"][(algorithm, target)]}
@@ -1154,7 +1251,7 @@ else:
                         db.log_session(storage.AuditRecord(
                             algorithm=algorithm, target_hash=target, method="hashlist",
                             found=plaintext is not None, plaintext=plaintext,
-                            attempts=result["attempts"],
+                            attempts=cumulative_attempts,
                             total_candidates=result["total_candidates"],
                             elapsed_sec=result["elapsed"], rate_hps=result["rate"],
                             workers=1, engine="sequential", wordlist=wordlist_path,
@@ -1163,17 +1260,22 @@ else:
                 finally:
                     db.close()
 
+                if result["aborted"]:
+                    save_checkpoint(candidate_offset)
+                else:
+                    checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
                 with _job_lock:
                     _job["state"] = "aborted" if result["aborted"] else "done"
-                    _job["attempts"] = result["attempts"]
-                    _job["progress"] = result["attempts"]
+                    _job["attempts"] = cumulative_attempts
+                    _job["progress"] = candidate_offset
+                    _job["candidate_offset"] = candidate_offset
                     _job["total"] = result["total_candidates"]
                     _job["elapsed"] = result["elapsed"]
                     _job["rate"] = result["rate"]
                     _job["matches"] = matches
                     _job["match_count"] = len(matches)
                     _job["found"] = bool(matches)
-                    _job["unmatched_count"] = len(result["unmatched"])
+                    _job["unmatched_count"] = max(0, len(targets) - len(matches))
                     _job["method"] = "hashlist"
             except Exception:
                 app.logger.exception("Dashboard hashlist job failed")
@@ -1191,6 +1293,12 @@ else:
                 _job["error"] = "Could not start the hashlist worker. Check the server logs for details."
             return jsonify(error="could not start the hashlist worker"), 503
         return jsonify(state="running", target_count=len(targets), algorithms=algorithms)
+
+    @app.route("/hashlist", methods=["POST"])
+    def crack_hashlist():
+        """Run one shared candidate pass against single- or mixed-format targets."""
+        return _start_hashlist_job(request.form)
+
 
     @app.route("/checkpoint")
     def checkpoint_status():
