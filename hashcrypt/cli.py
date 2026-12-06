@@ -308,6 +308,11 @@ def cmd_crack(args) -> int:
         if isinstance(threads, bool) or not isinstance(threads, int) or not 1 <= threads <= 16:
             raise ValueError("Worker count must be an integer between 1 and 16.")
 
+        max_candidates = getattr(args, "max_candidates", 1_000_000)
+        if (isinstance(max_candidates, bool) or not isinstance(max_candidates, int)
+                or not 1 <= max_candidates <= 10_000_000):
+            raise ValueError("Candidate budget must be an integer between 1 and 10,000,000.")
+
         lengths = args.lengths
         if (not isinstance(lengths, (tuple, list)) or len(lengths) != 2
                 or any(isinstance(v, bool) or not isinstance(v, int) for v in lengths)):
@@ -392,6 +397,33 @@ def cmd_crack(args) -> int:
 
     if not words and not args.brute:
         print(f"{RED}[!] No candidates available — check the bundled wordlist or provide -w WORDLIST / -b CHARSET.{RESET}")
+        return 2
+
+    # Bound the worst-case candidate workload across all planned algorithm passes.
+    dictionary_passes = (
+        ["md5", "ntlm", "md4"] if words and algos is None else
+        ([algos[0]] if words and algos else [])
+    )
+    brute_algorithms = (
+        (algos if algos is not None else
+         (["md5", "ntlm", "md4"] if len(target) == 32
+          else [analysis.crackable or "md5"]))
+        if args.brute else []
+    )
+    dictionary_budget = len(words or []) * len(dictionary_passes)
+    brute_budget = (
+        cracker._keyspace_size(len(args.brute), *args.lengths)
+        * len(brute_algorithms)
+        if args.brute else 0
+    )
+    planned_candidates = dictionary_budget + brute_budget
+    if planned_candidates > max_candidates:
+        print(
+            f"{RED}[!] Planned search exceeds the candidate budget "
+            f"({planned_candidates:,} > {max_candidates:,}). "
+            "Narrow the wordlist/charset/length range or raise --max-candidates "
+            "up to the 10,000,000 hard limit.{RESET}"
+        )
         return 2
 
     stop = threading.Event()
@@ -885,6 +917,8 @@ def main(argv=None) -> int:
                          default=[1, 6], help="brute-force length range (1–8; MIN must not exceed MAX)")
     p_crack.add_argument("-t", "--threads", type=int, default=4,
                          help="worker count: brute-force threads, or process workers with --processes (1–16)")
+    p_crack.add_argument("--max-candidates", type=int, default=1_000_000,
+                         help="maximum planned candidates across all algorithm passes (hard limit: 10,000,000)")
     p_crack.add_argument("-p", "--processes", action="store_true",
                          help="use the multiprocess engine instead of threads")
     p_crack.add_argument("--salt", help="salt string appended/prepended to candidates")
