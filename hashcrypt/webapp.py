@@ -699,9 +699,9 @@ else:
             "exported_at": datetime.now(timezone.utc).isoformat(),
             "count": len(rows),
             "filters": {
-                "query": options.get("q"),
+                "query": options.get("query"),
                 "algorithm": options.get("algo"),
-                "status": options.get("status"),
+                "status": options.get("status") or "all",
                 "from": options.get("date_from"),
                 "to": options.get("date_to"),
             },
