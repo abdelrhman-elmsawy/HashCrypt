@@ -413,9 +413,14 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
             if match.group(1) and int(match.group(1)) > 1_000_000:
                 return False
         elif algorithm == "phpass":
-            alphabet = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-            if len(target_hash) < 4 or target_hash[3] not in alphabet or alphabet.index(target_hash[3]) > 13:
+            handler = _adaptive_handler(algorithm)
+            try:
+                parsed = handler.from_string(target_hash)
+                if int(parsed.rounds) > 13:
+                    return False
+            except (TypeError, ValueError, AttributeError):
                 return False
+            return bool(handler.identify(target_hash))
         try:
             return bool(_adaptive_handler(algorithm).identify(target_hash))
         except (TypeError, ValueError):
