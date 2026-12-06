@@ -11,6 +11,7 @@ All notable HashCrypt changes are documented here.
 - Filter-aware JSON export for complete dashboard audit history, alongside the existing CSV export.
 - Local dashboard benchmark with bounded per-algorithm runtime, loopback/same-origin protections, and no audit persistence.
 - Added SHA-512/224 and SHA-512/256 digest engines, identification candidates, dashboard selection, and test vectors.
+- Added a portable RIPEMD-160 digest engine, CLI/dashboard selection, hashlist support, and standardized test vectors.
 - Bounded dictionary mutation rules (case variants, leetspeak, numeric and year suffixes) with deduplication and a 250,000-candidate cap.
 - Local synthetic per-algorithm benchmark command with bounded duration and no audit persistence.
 - Crash-safe dashboard checkpoints with automatic periodic saves and explicit resume/discard controls after a dashboard restart.
