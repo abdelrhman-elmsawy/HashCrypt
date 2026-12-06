@@ -609,6 +609,21 @@ def t_webapp():
     finally:
         webapp.storage.AuditDB = original_history_db
 
+    class FailingHistoryCloseDB:
+        def history(self, limit=25):
+            return []
+        def close(self):
+            raise OSError("simulated history close failure")
+    webapp.storage.AuditDB = lambda: FailingHistoryCloseDB()
+    try:
+        response = client.get("/history")
+        check("history API returns a controlled error when storage close fails",
+              response.status_code == 503
+              and "simulated history close failure" in
+              response.get_json().get("error", ""))
+    finally:
+        webapp.storage.AuditDB = original_history_db
+
     bundled_wordlist = webapp._resolve_wordlist(None)
     check("dashboard finds packaged demo wordlist",
           bundled_wordlist is not None and os.path.isfile(bundled_wordlist))
