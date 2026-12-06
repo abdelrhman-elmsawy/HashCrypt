@@ -1,0 +1,67 @@
+"""Crash-safe persistence for resumable dashboard search checkpoints.
+
+Checkpoint files contain search configuration and candidate offsets only. They
+never contain recovered plaintext. Writes use a same-directory temporary file
+and atomic replace so an interrupted write cannot corrupt the last checkpoint.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from typing import Any
+
+SCHEMA_VERSION = 1
+
+
+class CheckpointError(ValueError):
+    """Raised when a checkpoint is malformed or incompatible."""
+
+
+def save_checkpoint(path: str, payload: dict[str, Any]) -> None:
+    """Atomically persist a JSON-safe checkpoint payload."""
+    if not isinstance(payload, dict):
+        raise CheckpointError("checkpoint payload must be an object")
+    document = {"schema_version": SCHEMA_VERSION, "payload": payload}
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".hashcrypt-checkpoint-",
+                                     suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as stream:
+            json.dump(document, stream, ensure_ascii=False, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def load_checkpoint(path: str) -> dict[str, Any] | None:
+    """Load a checkpoint, returning None when no checkpoint exists."""
+    try:
+        with open(path, "r", encoding="utf-8") as stream:
+            document = json.load(stream)
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise CheckpointError(f"could not read checkpoint: {exc}") from exc
+    if not isinstance(document, dict) or document.get("schema_version") != SCHEMA_VERSION:
+        raise CheckpointError("unsupported or invalid checkpoint schema")
+    payload = document.get("payload")
+    if not isinstance(payload, dict):
+        raise CheckpointError("checkpoint payload is missing or invalid")
+    return payload
+
+
+def clear_checkpoint(path: str) -> bool:
+    """Remove a checkpoint; return False if it does not exist."""
+    try:
+        os.unlink(path)
+        return True
+    except FileNotFoundError:
+        return False
