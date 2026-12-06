@@ -279,7 +279,11 @@ Hashlist mode accepts `algorithm:hash` lines for mixed MD5, MD4, NTLM, LM, SHA, 
 hashcrypt history
 hashcrypt history --found-only --limit 10
 hashcrypt stats
+hashcrypt export --format csv --output audit.csv
+hashcrypt export --format json --output audit.json
 ```
+
+The `export` command supports `--algo`, `--status`, `--query`, `--from-date`, and `--to-date` filters. Recovered plaintext is excluded by default; use `--include-plaintext` only when the export is intended to contain sensitive values, or `--decrypt-plaintext` to unlock encrypted values interactively.
 
 ### 9. Launch the web dashboard
 
@@ -302,6 +306,7 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser.
 | `hashcrypt crack <HASH>` | Run a dictionary search, brute-force search, or both. |
 | `hashcrypt hashlist FILE -w WORDLIST [--algo ALGO]` | Search a mixed algorithm-qualified target list in one shared dictionary pass; `--algo` is the fallback for bare hashes. |
 | `hashcrypt history` | Display recent audit records. |
+| `hashcrypt export --format csv --output audit.csv` | Export all filtered audit records as CSV or JSON. Plaintext is omitted unless explicitly requested. |
 | `hashcrypt history --decrypt-plaintext` | Prompt for a passphrase and display encrypted recovered plaintext. |
 | `hashcrypt stats` | Display aggregate audit statistics. |
 | `hashcrypt benchmark` | Measure local per-algorithm throughput. |
@@ -368,6 +373,8 @@ The optional Flask dashboard provides:
 - Live status, progress, attempt rate, and estimated time remaining.
 - A Stop control for a running job.
 - Recovered-result display and local audit-history view.
+- Server-authoritative format catalog through `GET /api/formats`; the dashboard uses it to populate algorithm selectors.
+- Clear-all audit history control; it refuses to run while a job is active and clears cached wordlist statistics with the audit rows.
 - Pre-flight brute-force keyspace estimate, including multi-algorithm auto-mode passes, large-search warnings, and a bounded Auto-fit action that selects a range under the 10-million-candidate budget.
 - Automatic local checkpoint saves during active searches, with a Resume saved checkpoint control after restarting the dashboard.
 - Checkpoint validation refuses to resume if the referenced wordlist has been removed or changed.
