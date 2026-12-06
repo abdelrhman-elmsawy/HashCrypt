@@ -1017,7 +1017,10 @@ else:
 
     @app.route("/discard-checkpoint", methods=["POST"])
     def discard_checkpoint():
-        checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
+        with _job_lock:
+            if _job.get("state") in ("starting", "running", "stopping", "paused"):
+                return jsonify(error="cannot discard a checkpoint while an audit is active"), 409
+            checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
         return jsonify(ok=True)
 
     @app.route("/pause", methods=["POST"])
