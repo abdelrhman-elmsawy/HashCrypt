@@ -265,6 +265,8 @@ The optional Flask dashboard provides:
 - Recovered-result display and local audit-history view.
 - Pre-flight brute-force keyspace estimate, including multi-algorithm auto-mode passes and large-search warnings before a job starts.
 - All-time audit-pass totals, recovered count, success rate, and total candidate attempts.
+- Per-algorithm audit comparisons, including pass outcomes, attempts, average elapsed time, and average hash rate.
+- Gap-filled daily audit activity trend with selectable 7, 30, or 90-day UTC periods.
 - Audit-history search by a partial target hash, with algorithm, recovered/failed, and inclusive UTC date filters.
 - Latest 25 matching audit passes in the dashboard, with a CSV export containing every matching row.
 - CSV spreadsheet-formula protection and private, non-cacheable export responses.
