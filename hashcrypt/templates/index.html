@@ -1185,7 +1185,7 @@ function loadHistory() {
         `<td>${fmt(r.id)}</td><td>${escapeHtml(String(r.ts_utc || ""))}</td>` +
         `<td><span class="algo">${escapeHtml(String(r.hash_algo || ""))}</span></td>` +
         `<td class="mono">${escapeHtml(String(r.target_hash || "").slice(0,12))}…</td><td>${badge}</td>` +
-        `<td class="mono">${r.found ? escapeHtml(r.plaintext || "") : "—"}</td>` +
+        `<td class="mono">${r.found ? escapeHtml(r.plaintext || (r.plaintext_encrypted ? "[encrypted]" : "")) : "—"}</td>` +
         `<td>${fmt(r.attempts)}</td><td>${(r.elapsed_sec||0).toFixed(2)}s</td>` +
         `<td>${fmtRate(r.rate_hps)}</td>`;
       tb.appendChild(tr);
