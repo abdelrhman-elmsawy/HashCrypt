@@ -543,7 +543,10 @@ def cmd_stats(args) -> int:
         print(f"{RED}[!] Could not read audit statistics: {e}{RESET}")
         return 2
     finally:
-        db.close()
+        try:
+            db.close()
+        except (OSError, sqlite3.Error) as e:
+            print(f"{YELLOW}[!] Could not close audit database cleanly: {e}{RESET}")
 
 
 # ---------------------------------------------------------------------------
