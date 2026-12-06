@@ -38,6 +38,7 @@ Issues = "https://github.com/abdelrhman-elmsawy/HashCrypt/issues"
 web = ["flask>=2.3"]
 secure = ["cryptography>=42"]
 server = ["waitress>=3.0.2,<4"]
+adaptive = ["passlib[bcrypt]>=1.9.6,<2"]
 
 [project.scripts]
 hashcrypt = "hashcrypt.cli:main"
