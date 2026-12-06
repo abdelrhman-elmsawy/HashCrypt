@@ -1768,6 +1768,31 @@ def t_webapp_history_filters_and_export():
             check("CSV export applies the same date and status filters",
                   response.status_code == 200 and len(ranged_export) == 6)
 
+            response = client.get("/history/export.json?algo=md5&status=recovered")
+            json_export = response.get_json()
+            check("JSON export includes all matching audit rows",
+                  response.status_code == 200
+                  and response.mimetype == "application/json"
+                  and json_export.get("count") == 27
+                  and len(json_export.get("history", [])) == 27
+                  and "attachment;" in response.headers.get("Content-Disposition", ""))
+            json_formula_row = next(
+                (row for row in json_export.get("history", []) if row["id"] == 1), {})
+            check("JSON export preserves original audit text without CSV formula rewriting",
+                  json_formula_row.get("plaintext") == "=1+1")
+            check("JSON export reports normalized active filters",
+                  json_export.get("filters", {}).get("algorithm") == "md5"
+                  and json_export.get("filters", {}).get("status") == "recovered")
+            check("JSON export is marked private and served without MIME sniffing",
+                  response.headers.get("Cache-Control", "").find("no-store") >= 0
+                  and response.headers.get("X-Content-Type-Options") == "nosniff")
+            response = client.get(
+                "/history/export.json?algo=md5&status=recovered&from=2026-11-15&to=2026-11-20")
+            ranged_json = response.get_json()
+            check("JSON export applies the same date and status filters",
+                  response.status_code == 200
+                  and ranged_json.get("count") == 6)
+
             response = client.get(
                 "/history/export", headers={"Host": "attacker.example"})
             check("CSV export rejects non-loopback Host headers",
