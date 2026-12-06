@@ -327,13 +327,11 @@ else:
                             # Do not follow symbolic links supplied by users.
                             if not entry.is_file(follow_symlinks=False):
                                 continue
-                            candidate = Path(entry.path).resolve(strict=True)
-                            if not candidate.is_relative_to(root):
-                                continue
-                        except (OSError, RuntimeError, ValueError):
+                            # The entry is a direct child returned by scandir
+                            # on a canonical trusted root. Do not follow links.
+                            trusted_path = os.path.abspath(entry.path)
+                        except OSError:
                             continue
-
-                        trusted_path = str(candidate)
                         aliases = (
                             entry.path,
                             trusted_path,
