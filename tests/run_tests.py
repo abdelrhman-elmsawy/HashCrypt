@@ -306,7 +306,7 @@ def t_engines():
     with tempfile.TemporaryDirectory() as d:
         wl_path = os.path.join(d, "bounded.txt")
         with open(wl_path, "w", encoding="utf-8") as fh:
-            fh.write("alpha\nbeta\n")
+            fh.write(chr(10).join(["alpha", "beta", "gamma"]) + chr(10))
         check("wordlist loads within configured limits",
               cracker.load_wordlist(wl_path, max_bytes=100, max_entries=2)
               == ["alpha", "beta"])
