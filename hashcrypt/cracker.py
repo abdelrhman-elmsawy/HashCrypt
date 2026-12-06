@@ -15,8 +15,8 @@ The dictionary path compares candidates in `_probe_block`; brute-force uses
 through a `threading.Event` passed as `stop`.
 
 Supported raw digest engines:
-    md4, md5, ntlm, sha1, sha224, sha256, sha384, sha512, sha3_224, sha3_256,
-    sha3_384, sha3_512, blake2b, blake2s
+    md4, md5, ntlm, sha1, ripemd160, sha224, sha256, sha384, sha512,
+    sha512_224, sha512_256, sha3_224, sha3_256, sha3_384, sha3_512, blake2b, blake2s
 
 Offensive-security tooling — use only for authorized auditing and lab work.
 """
