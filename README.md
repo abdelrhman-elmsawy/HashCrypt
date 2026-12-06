@@ -199,7 +199,7 @@ cargo build --release
 
 The executable is `rust/target/release/hashcrypt-rs` (`.exe` on Windows). Run `hashcrypt-rs --help` for the command list or see [the Rust backend guide](rust/README.md).
 
-The Rust CLI uses the same SQLite table layout as Python and honors `HASHCRYPT_DATA_DIR`. The two engines can therefore read the same audit rows when pointed at the same data directory, but Python-compatible AES-GCM plaintext encryption/decryption is not implemented in Rust yet. Use the Python application for adaptive formats, LM, external-salt formats, brute-force, pause/resume/checkpoint recovery, and the full dashboard.
+The Rust CLI uses the same SQLite table layout as Python and honors `HASHCRYPT_DATA_DIR`. The two engines can read and write the same audit rows. Rust also uses the Python-compatible `HCPT v1` AES-256-GCM envelope (PBKDF2-HMAC-SHA256, 600,000 iterations) for explicitly encrypted recovered values; the cross-language encryption/decryption path is covered by CI. Cleartext retention remains opt-in. Use the Python application for adaptive formats, LM, external-salt formats, brute-force, pause/resume/checkpoint recovery, remote authenticated hosting, and the full dashboard.
 
 ## Quick Start
 
