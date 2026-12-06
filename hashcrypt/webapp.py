@@ -150,7 +150,10 @@ else:
                         _job["rate"] = count / dt
 
                 with _job_lock:
-                    _job["state"] = "running"
+                    # A stop request can arrive after the job is registered but
+                    # before this worker thread starts. Preserve that state.
+                    if _job.get("state") != "stopping":
+                        _job["state"] = "running"
                     wl = _job["wordlist"]
                     charset = _job.get("charset") or None
                     lo, hi = _job["minlen"], _job["maxlen"]
