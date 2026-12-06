@@ -3746,6 +3746,7 @@ def t_webapp_hashlist_pause_resume():
         check("dashboard hashlist pause/resume requires Flask", False)
         return
 
+    original_checkpoint_path = webapp._CHECKPOINT_PATH
     original_resolve = webapp._resolve_wordlist
     original_search = hashlist_module.search_mixed_hashlist
     original_audit_db = webapp.storage.AuditDB
@@ -3756,6 +3757,7 @@ def t_webapp_hashlist_pause_resume():
         wordlist_path = os.path.join(directory, "pause-words.txt")
         hashlist_path = os.path.join(directory, "pause-targets.txt")
         db_path = os.path.join(directory, "pause-audit.db")
+        webapp._CHECKPOINT_PATH = os.path.join(directory, "pause-checkpoint.json")
         with open(wordlist_path, "w", encoding="utf-8") as handle:
             handle.write("first\nsecond\nthird\n")
         target = cracker.compute_digest("third", "sha256")
@@ -3784,6 +3786,7 @@ def t_webapp_hashlist_pause_resume():
             launched = response.status_code == 200 and started.wait(2)
             pause_response = client.post("/pause", headers=origin) if launched else None
             paused_status = client.get("/status").get_json() if launched else {}
+            paused_checkpoint = client.get("/checkpoint").get_json() if launched else {}
             resume_response = client.post("/resume", headers=origin) if launched else None
             resumed_status = client.get("/status").get_json() if launched else {}
             release.set()
@@ -3800,6 +3803,8 @@ def t_webapp_hashlist_pause_resume():
                   launched and pause_response is not None
                   and pause_response.status_code == 200
                   and paused_status.get("state") == "paused"
+                  and paused_checkpoint.get("available") is True
+                  and paused_checkpoint.get("phase") == "hashlist"
                   and resume_response is not None
                   and resume_response.status_code == 200
                   and resumed_status.get("state") == "running")
@@ -3809,6 +3814,7 @@ def t_webapp_hashlist_pause_resume():
                   and final_state.get("matches", [{}])[0].get("plaintext") == "third")
         finally:
             release.set()
+            webapp._CHECKPOINT_PATH = original_checkpoint_path
             webapp._resolve_wordlist = original_resolve
             hashlist_module.search_mixed_hashlist = original_search
             webapp.storage.AuditDB = original_audit_db
