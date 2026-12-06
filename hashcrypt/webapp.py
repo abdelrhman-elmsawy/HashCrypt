@@ -182,6 +182,7 @@ else:
                     lo, hi = _job["minlen"], _job["maxlen"]
 
                 result = None
+                pass_results = []
                 # ---- dictionary phase first (if a wordlist is available) ----
                 if wl:
                     # The unauthenticated local dashboard must not load
@@ -204,6 +205,7 @@ else:
                             progress_callback=cb, stop=stop_event)
                         result["algorithm"] = algo
                         result["method"] = "dictionary"
+                        pass_results.append(dict(result))
                         if result["found"] or result.get("aborted"):
                             break
 
@@ -225,30 +227,40 @@ else:
                             progress_callback=cb, stop=stop_event)
                         result["algorithm"] = algo
                         result["method"] = "bruteforce"
+                        pass_results.append(dict(result))
                         if result["found"] or result.get("aborted"):
                             break
 
                 result = result or {"found": False, "attempts": 0, "elapsed": 0.0}
+                session_attempts = sum(int(r.get("attempts", 0) or 0)
+                                        for r in pass_results)
+                session_candidates = sum(int(r.get("total_candidates", 0) or 0)
+                                          for r in pass_results)
+                session_elapsed = sum(float(r.get("elapsed", 0.0) or 0.0)
+                                      for r in pass_results)
+                session_rate = session_attempts / max(session_elapsed, 1e-9)
 
                 # ---- audit log --------------------------------------------------
                 if not result.get("aborted"):
                     db = storage.AuditDB()
                     try:
-                        db.log_session(storage.AuditRecord(
-                            algorithm=result.get("algorithm") or algo_input or "md5",
-                            target_hash=h,
-                            method=result.get("method", "dictionary"),
-                            found=bool(result.get("found")),
-                            plaintext=result.get("plaintext"),
-                            attempts=result.get("attempts", 0),
-                            total_candidates=result.get("total_candidates") or
-                                            _job.get("total", 0),
-                            elapsed_sec=result.get("elapsed") or
-                                        time.time() - _job["started_at"],
-                            rate_hps=result.get("rate") or 0.0,
-                            workers=threads,
-                            engine=result.get("engine", "threading"),
-                            wordlist=wl))
+                        # Keep one audit row per attempted algorithm so every
+                        # pass remains independently attributable.
+                        for pass_result in pass_results:
+                            db.log_session(storage.AuditRecord(
+                                algorithm=pass_result.get("algorithm") or
+                                          algo_input or "unknown",
+                                target_hash=h,
+                                method=pass_result.get("method", "dictionary"),
+                                found=bool(pass_result.get("found")),
+                                plaintext=pass_result.get("plaintext"),
+                                attempts=pass_result.get("attempts", 0),
+                                total_candidates=pass_result.get("total_candidates", 0),
+                                elapsed_sec=pass_result.get("elapsed", 0.0),
+                                rate_hps=pass_result.get("rate", 0.0),
+                                workers=pass_result.get("workers", threads),
+                                engine=pass_result.get("engine", "threading"),
+                                wordlist=wl))
                     finally:
                         db.close()
 
@@ -256,12 +268,14 @@ else:
                     _job["state"] = ("aborted" if result.get("aborted") else "done")
                     _job["found"] = bool(result.get("found"))
                     _job["plaintext"] = result.get("plaintext")
-                    _job["attempts"] = result.get("attempts", 0)
-                    _job["progress"] = _job["attempts"]
-                    _job["elapsed"] = result.get("elapsed") or _job.get("elapsed", 0)
-                    # tiny runs never trigger the coarse callbacks — sync final
-                    # counters from the engine result so cards aren't zeroed
-                    _job["rate"] = (result.get("rate") or 0.0) or _job.get("rate", 0.0)
+                    # Final counters represent every algorithm pass, not only
+                    # the last MD5/NTLM/MD4 attempt in an ambiguous-hash run.
+                    _job["attempts"] = session_attempts
+                    _job["progress"] = session_attempts
+                    _job["total"] = session_candidates
+                    _job["elapsed"] = session_elapsed or _job.get("elapsed", 0)
+                    _job["rate"] = session_rate
+                    _job["pass_count"] = len(pass_results)
                     _job["method"] = result.get("method")
                     _job["engine"] = result.get("engine")
                     _job["algorithm"] = result.get("algorithm") or (algo_input or "auto")
