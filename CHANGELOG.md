@@ -8,6 +8,7 @@ All notable HashCrypt changes are documented here.
 - Hashlist CLI audit logging now explicitly opens and closes SQLite storage instead of treating `AuditDB` as a context manager; added an end-to-end persistence regression test.
 
 ### Added
+- Added regression coverage for PBKDF2 work-factor type/range validation and tampered encrypted-audit KDF metadata.
 - Optional AES-256-GCM encryption for recovered audit plaintext, using per-record random salt/nonce, PBKDF2-HMAC-SHA256 key derivation, and authenticated binding to the algorithm and target hash.
 - CLI passphrase prompts and environment-based dashboard/history unlocking; encrypted entries remain redacted when locked.
 - Backward-compatible SQLite migration adding the encrypted-plaintext column without changing existing audit rows.
