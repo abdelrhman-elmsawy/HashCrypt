@@ -1786,6 +1786,36 @@ def t_benchmark():
 
 
 
+
+def t_mutations():
+    print("- Phase 7: bounded dictionary mutation rules")
+    from hashcrypt.mutations import RULES, mutate_candidates, MAX_CANDIDATES
+    variants = mutate_candidates(["dragon", "dragon"], ["capitalize", "upper", "leetspeak"])
+    check("mutation rules preserve originals and remove duplicates",
+          variants[0] == "dragon" and len(variants) == len(set(variants)))
+    check("capitalize, upper and leetspeak variants are generated",
+          "Dragon" in variants and "DRAGON" in variants and "dr4g0n" in variants)
+    digits = mutate_candidates(["test"], ["append-digits"])
+    check("append-digits generates the 00–99 suffix range",
+          len(digits) == 101 and "test0" in digits and "test99" in digits)
+    years = mutate_candidates(["test"], ["append-years"])
+    check("append-years generates the configured 2000–2030 range",
+          len(years) == 32 and "test2000" in years and "test2030" in years)
+    all_rules = mutate_candidates(["test"], ["all"], max_candidates=5000)
+    check("all expands to every declared rule", all(rule in RULES for rule in RULES)
+          and len(all_rules) > len(digits))
+    for words, rules, limit in [(["x"], ["bad"], 10), (["x"], ["append-digits"], 10),
+                                (["x"], [], MAX_CANDIDATES + 1)]:
+        try:
+            mutate_candidates(words, rules, max_candidates=limit)
+        except ValueError:
+            valid = True
+        else:
+            valid = False
+        check("mutation rejects unknown rules, expansion overflow, and invalid limits", valid)
+
+
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -1803,6 +1833,7 @@ if __name__ == "__main__":
     t_webapp_reports()
     t_webapp_multi_algorithm_audit()
     t_benchmark()
+    t_mutations()
 
     print(f"\n{PASS} passed, {FAIL} failed")
 
