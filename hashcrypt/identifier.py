@@ -159,7 +159,11 @@ def analyze_hash(value: str) -> HashAnalysis:
 
     # choose engine algorithm for the best candidate
     crackable = None
-    if best_name and len(s) in (32, 40, 56, 64, 96, 128):
+    # A digest length alone is not enough: only hexadecimal strings can be
+    # passed to the built-in digest engines. Keep non-hex matches as hints,
+    # but never label them as directly crackable.
+    if (best_name and re.fullmatch(r"[0-9a-fA-F]+", s)
+            and len(s) in (32, 40, 56, 64, 96, 128)):
         for entry in HASH_TABLE:
             if entry["name"] == best_name and entry["algorithm"]:
                 _algo, engine = _pick_engine(entry["algorithm"], s)
