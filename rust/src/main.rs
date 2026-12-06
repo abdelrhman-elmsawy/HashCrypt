@@ -1,0 +1,327 @@
+mod db;
+mod server;
+
+use anyhow::{anyhow, Context, Result};
+use clap::{Parser, Subcommand, ValueEnum};
+use hashcrypt_rs::{
+    digest_hex, identify_hash, parse_hashlist, search_hashlist, HashTarget, FORMATS,
+};
+use rusqlite::Connection;
+use std::fs;
+use std::io::{self, Write};
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Parser)]
+#[command(name = "hashcrypt-rs", version, about = "Native Rust hash engine for HashCrypt")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// List digest algorithms available in the Rust backend.
+    Formats,
+    /// Compute a digest for a value.
+    Hash {
+        #[arg(short, long)]
+        algo: String,
+        value: String,
+    },
+    /// Alias for Hash; useful in scripts and test fixtures.
+    Gen {
+        #[arg(short, long)]
+        algo: String,
+        value: String,
+    },
+    /// Rank possible digest families by digest shape.
+    Identify {
+        value: String,
+    },
+    /// Search one target against a bounded UTF-8 wordlist.
+    Crack {
+        target: String,
+        #[arg(short, long)]
+        algo: String,
+        #[arg(short, long)]
+        wordlist: PathBuf,
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Search algorithm-qualified targets in one candidate pass.
+    Hashlist {
+        #[arg(short, long)]
+        file: PathBuf,
+        #[arg(short, long)]
+        wordlist: PathBuf,
+        #[arg(long)]
+        algo: Option<String>,
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Display recent audit rows from the shared SQLite database.
+    History {
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Show aggregates from the shared SQLite audit database.
+    Stats {
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Export shared audit history to CSV or JSON.
+    Export {
+        #[arg(long, value_enum, default_value_t = ExportFormat::Csv)]
+        format: ExportFormat,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        #[arg(long)]
+        limit: Option<usize>,
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Start a loopback-only Axum API (no remote authentication is configured).
+    Serve {
+        #[arg(long, default_value = "127.0.0.1:5001")]
+        bind: SocketAddr,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ExportFormat {
+    Csv,
+    Json,
+}
+
+fn read_wordlist(path: &Path) -> Result<Vec<String>> {
+    let metadata = fs::metadata(path)
+        .with_context(|| format!("could not read wordlist metadata: {}", path.display()))?;
+    if metadata.len() > 10 * 1024 * 1024 {
+        return Err(anyhow!("wordlist exceeds the 10 MiB size limit"));
+    }
+    let raw = fs::read_to_string(path)
+        .with_context(|| format!("wordlist must be valid UTF-8: {}", path.display()))?;
+    let mut words = Vec::new();
+    for line in raw.lines() {
+        let value = line.trim();
+        if value.is_empty() || value.starts_with('#') {
+            continue;
+        }
+        words.push(value.to_string());
+        if words.len() > 250_000 {
+            return Err(anyhow!("wordlist exceeds the 250,000-entry limit"));
+        }
+    }
+    if words.is_empty() {
+        return Err(anyhow!("wordlist contains no usable candidates"));
+    }
+    Ok(words)
+}
+
+fn open_audit(path: Option<&Path>) -> Result<Connection> {
+    db::open(path)
+}
+
+fn print_formats() {
+    println!("Rust backend formats:");
+    for format in FORMATS {
+        println!("  {format}");
+    }
+    println!("\nNote: adaptive, LM, externally salted and encrypted-plaintext parity are not included yet.");
+}
+
+fn print_history(rows: &[db::AuditRow]) {
+    println!(
+        "{:<6} {:<23} {:<12} {:<9} {:>10}  {}",
+        "ID", "UTC", "ALGORITHM", "RESULT", "ATTEMPTS", "TARGET"
+    );
+    for row in rows {
+        println!(
+            "{:<6} {:<23} {:<12} {:<9} {:>10}  {}",
+            row.id,
+            row.ts_utc,
+            row.hash_algo,
+            if row.found { "recovered" } else { "failed" },
+            row.attempts,
+            row.target_hash
+        );
+    }
+}
+
+fn formula_safe(value: &str) -> String {
+    let probe = value.trim_start_matches(|character: char| {
+        character.is_whitespace() || character.is_control()
+    });
+    if matches!(probe.chars().next(), Some('=' | '+' | '-' | '@')) {
+        format!("'{value}")
+    } else {
+        value.to_string()
+    }
+}
+
+fn export_history(
+    rows: &[db::AuditRow],
+    format: ExportFormat,
+    output: Option<&Path>,
+) -> Result<()> {
+    let rendered = match format {
+        ExportFormat::Json => serde_json::to_string_pretty(rows)? + "\n",
+        ExportFormat::Csv => {
+            let mut writer = csv::Writer::from_writer(Vec::new());
+            writer.write_record([
+                "id", "ts_utc", "hash_algo", "target_hash", "method", "found",
+                "plaintext", "plaintext_encrypted", "attempts", "total_candidates",
+                "elapsed_sec", "rate_hps", "workers", "engine", "wordlist",
+                "salt_used", "user_note",
+            ])?;
+            for row in rows {
+                writer.write_record([
+                    row.id.to_string(),
+                    formula_safe(&row.ts_utc),
+                    formula_safe(&row.hash_algo),
+                    formula_safe(&row.target_hash),
+                    formula_safe(&row.method),
+                    if row.found { "recovered".to_string() } else { "failed".to_string() },
+                    row.plaintext.as_deref().map(formula_safe).unwrap_or_default(),
+                    row.plaintext_encrypted.to_string(),
+                    row.attempts.to_string(),
+                    row.total_candidates.to_string(),
+                    row.elapsed_sec.to_string(),
+                    row.rate_hps.to_string(),
+                    row.workers.to_string(),
+                    formula_safe(&row.engine),
+                    row.wordlist.as_deref().map(formula_safe).unwrap_or_default(),
+                    row.salt_used.as_deref().map(formula_safe).unwrap_or_default(),
+                    row.user_note.as_deref().map(formula_safe).unwrap_or_default(),
+                ])?;
+            }
+            String::from_utf8(writer.into_inner()?)?
+        }
+    };
+
+    if let Some(path) = output {
+        fs::write(path, rendered)
+            .with_context(|| format!("could not write export: {}", path.display()))?;
+    } else {
+        io::stdout().write_all(rendered.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn execute_search(
+    targets: Vec<HashTarget>,
+    wordlist_path: &Path,
+    database_path: Option<&Path>,
+    method: &str,
+) -> Result<()> {
+    let words = read_wordlist(wordlist_path)?;
+    let result = search_hashlist(&targets, &words)?;
+    let wordlist_text = wordlist_path.to_string_lossy().to_string();
+    let connection = open_audit(database_path)?;
+    db::log_wordlist(
+        &connection,
+        &wordlist_text,
+        words.len(),
+        fs::metadata(wordlist_path)?.len(),
+    )?;
+
+    for target in &targets {
+        let recovered = result.matches.iter().any(|item| {
+            item.algorithm == target.algorithm && item.target == target.target
+        });
+        db::log_audit(
+            &connection,
+            &target.algorithm,
+            &target.target,
+            method,
+            recovered,
+            result.attempts,
+            result.total_candidates,
+            result.elapsed_ms as f64 / 1000.0,
+            result.rate_hps,
+            Some(&wordlist_text),
+        )?;
+    }
+
+    for item in &result.matches {
+        println!(
+            "[recovered] {}:{} -> {} (candidate #{})",
+            item.algorithm,
+            item.target,
+            item.candidate,
+            item.candidate_index + 1
+        );
+    }
+    println!(
+        "\n{} target(s), {} recovered, {} candidates checked in {:.3}s ({:.1} candidates/s)",
+        targets.len(),
+        result.matches.len(),
+        result.attempts,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps
+    );
+    Ok(())
+}
+
+async fn run() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Formats => print_formats(),
+        Command::Hash { algo, value } | Command::Gen { algo, value } => {
+            println!("{}", digest_hex(&algo, value.as_bytes())?);
+        }
+        Command::Identify { value } => {
+            println!("{}", serde_json::to_string_pretty(&identify_hash(&value))?);
+        }
+        Command::Crack { target, algo, wordlist, db: db_path } => {
+            let normalized = hashcrypt_rs::normalize_algorithm(&algo)?;
+            let targets = parse_hashlist(&format!("{normalized}:{target}"), None)?;
+            execute_search(targets, &wordlist, db_path.as_deref(), "dictionary")?;
+        }
+        Command::Hashlist { file, wordlist, algo, db: db_path } => {
+            let raw = fs::read_to_string(&file)
+                .with_context(|| format!("could not read hashlist: {}", file.display()))?;
+            if fs::metadata(&file)?.len() > 10 * 1024 * 1024 {
+                return Err(anyhow!("hashlist exceeds the 10 MiB size limit"));
+            }
+            let targets = parse_hashlist(&raw, algo.as_deref())?;
+            execute_search(targets, &wordlist, db_path.as_deref(), "hashlist")?;
+        }
+        Command::History { limit, db: db_path } => {
+            let connection = open_audit(db_path.as_deref())?;
+            print_history(&db::history(&connection, Some(limit))?);
+        }
+        Command::Stats { db: db_path } => {
+            let connection = open_audit(db_path.as_deref())?;
+            println!("{}", serde_json::to_string_pretty(&db::stats(&connection)?)?);
+        }
+        Command::Export { format, output, limit, db: db_path } => {
+            let connection = open_audit(db_path.as_deref())?;
+            let rows = db::history(&connection, limit)?;
+            export_history(&rows, format, output.as_deref())?;
+        }
+        Command::Serve { bind } => {
+            if !bind.ip().is_loopback() {
+                return Err(anyhow!(
+                    "the Rust API currently binds to loopback only; remote authentication is not implemented"
+                ));
+            }
+            let listener = tokio::net::TcpListener::bind(bind).await?;
+            println!("HashCrypt Rust API listening at http://{bind}");
+            axum::serve(listener, server::router()).await?;
+        }
+    }
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    if let Err(error) = run().await {
+        eprintln!("hashcrypt-rs: {error:#}");
+        std::process::exit(2);
+    }
+    Ok(())
+}
