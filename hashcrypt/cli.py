@@ -425,26 +425,30 @@ def cmd_crack(args) -> int:
 
         # ---- audit log ---------------------------------------------------------
         if db is not None:
-            if words:
-                db.log_wordlist(wordlist_path, len(words))
-            db.log_session(storage.AuditRecord(
-                algorithm=(all_found or total_result)["algorithm"],
-                target_hash=target,
-                method=(all_found or total_result)["method"],
-                found=bool(all_found),
-                plaintext=all_found["plaintext"] if all_found else None,
-                attempts=total_result["attempts"],
-                total_candidates=total_result["total_candidates"],
-                elapsed_sec=total_result["elapsed"],
-                rate_hps=total_result["rate"],
-                workers=total_result["workers"],
-                engine=total_result["engine"],
-                wordlist=args.wordlist,
-                salt_used=args.salt,
-                user_note=args.note,
-            ))
-            if all_found:
-                print(f"{DIM}[i] Session saved to {args.db}{RESET}")
+            try:
+                if words:
+                    db.log_wordlist(wordlist_path, len(words))
+                db.log_session(storage.AuditRecord(
+                    algorithm=(all_found or total_result)["algorithm"],
+                    target_hash=target,
+                    method=(all_found or total_result)["method"],
+                    found=bool(all_found),
+                    plaintext=all_found["plaintext"] if all_found else None,
+                    attempts=total_result["attempts"],
+                    total_candidates=total_result["total_candidates"],
+                    elapsed_sec=total_result["elapsed"],
+                    rate_hps=total_result["rate"],
+                    workers=total_result["workers"],
+                    engine=total_result["engine"],
+                    wordlist=args.wordlist,
+                    salt_used=args.salt,
+                    user_note=args.note,
+                ))
+                if all_found:
+                    print(f"{DIM}[i] Session saved to {args.db}{RESET}")
+            except (OSError, sqlite3.Error) as e:
+                print(f"{YELLOW}[!] Audit logging failed ({e}); "
+                      "the scan result is still available but was not fully saved.{RESET}")
         return ret
     except KeyboardInterrupt:
         stop.set()
@@ -452,7 +456,10 @@ def cmd_crack(args) -> int:
         raise
     finally:
         if db is not None:
-            db.close()
+            try:
+                db.close()
+            except (OSError, sqlite3.Error) as e:
+                print(f"{YELLOW}[!] Could not close audit database cleanly: {e}{RESET}")
 
 
 def cmd_history(args) -> int:
