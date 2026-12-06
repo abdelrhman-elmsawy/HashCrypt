@@ -757,16 +757,20 @@ function loadReports() {
 }
 $("report-days").addEventListener("change", loadReports);
 
+let historyStatsRequestId = 0;
 function loadHistoryStats() {
+  const requestId = ++historyStatsRequestId;
   fetch("/stats").then(r => {
     if (!r.ok) throw new Error("statistics unavailable");
     return r.json();
   }).then(s => {
+    if (requestId !== historyStatsRequestId) return;
     $("hs-sessions").textContent = fmt(s.sessions);
     $("hs-recovered").textContent = fmt(s.recovered);
     $("hs-success").textContent = (Number(s.success_rate) || 0).toFixed(1) + "%";
     $("hs-attempts").textContent = fmt(s.total_attempts);
   }).catch(() => {
+    if (requestId !== historyStatsRequestId) return;
     ["hs-sessions", "hs-recovered", "hs-success", "hs-attempts"]
       .forEach(id => { $(id).textContent = "—"; });
   });
