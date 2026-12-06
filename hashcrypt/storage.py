@@ -7,7 +7,7 @@ policy/security reporting.
 
 Tables
 ------
-crack_sessions : one row per crack attempt (success OR failure) — the audit log
+crack_sessions : one row per algorithm/search pass (success OR failure) — audit log
 wordlist_stats : cached statistics about the wordlists used
 """
 
