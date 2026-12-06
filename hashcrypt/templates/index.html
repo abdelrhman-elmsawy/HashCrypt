@@ -381,6 +381,59 @@
   .result .pw { font-size:21px; flex-wrap:wrap; }
   .copy { min-height:28px; border-radius:7px; }
   .history-heading { margin-bottom:13px; }
+  .analytics-panel {
+    margin:0 0 14px; padding:13px;
+    border:1px solid rgba(148,160,179,.14); border-radius:11px;
+    background:rgba(8,12,19,.30);
+  }
+  .analytics-head {
+    display:flex; justify-content:space-between; align-items:center;
+    gap:12px; margin-bottom:12px;
+  }
+  .analytics-head h3 { margin:0; color:#e7ecf4; font-size:11px; letter-spacing:.04em; }
+  .analytics-head p { margin:4px 0 0; color:#8490a4; font-size:9px; }
+  .analytics-head label { color:#8995a9; font-size:9px; display:block; margin:0 0 4px; }
+  .analytics-head select {
+    min-height:32px; padding:5px 8px; border:1px solid #2b3547;
+    border-radius:8px; background:#0d121b; color:#e5eaf2; font:10px var(--mono);
+  }
+  .analytics-grid { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:14px; }
+  .analytics-block { min-width:0; }
+  .analytics-block h4 {
+    margin:0 0 8px; color:#aab4c4; font-size:9px;
+    font-weight:750; letter-spacing:.08em; text-transform:uppercase;
+  }
+  .algo-report-wrap { overflow-x:auto; }
+  .algo-report-table { width:100%; min-width:390px; border-collapse:collapse; font-size:9px; }
+  .algo-report-table th, .algo-report-table td { padding:7px 6px; white-space:nowrap; }
+  .algo-report-table th { color:#8490a4; font-size:8px; }
+  .algo-report-table td { color:#d5dce8; }
+  .algo-report-table .algo-name { color:#f0a17c; font-family:var(--mono); font-weight:700; }
+  .algo-rate-value { display:block; color:#dfe6f0; margin-bottom:4px; font-family:var(--mono); }
+  .algo-rate-track { width:62px; height:4px; border-radius:9px; background:#252e3e; overflow:hidden; }
+  .algo-rate-track span { display:block; height:100%; border-radius:9px; background:#48c99a; }
+  .report-empty { color:#8490a4; font-size:10px; padding:12px 5px; }
+  .trend-legend { display:flex; flex-wrap:wrap; gap:12px; margin:0 0 8px; color:#8995a9; font-size:8px; }
+  .trend-legend span { display:inline-flex; align-items:center; gap:5px; }
+  .trend-legend i { width:7px; height:7px; border-radius:2px; display:inline-block; }
+  .trend-chart {
+    display:flex; align-items:stretch; gap:5px; height:130px;
+    min-width:0; overflow-x:auto; padding:5px 2px 0;
+    border-bottom:1px solid rgba(148,160,179,.14);
+  }
+  .trend-day {
+    flex:0 0 13px; min-width:13px; height:100%;
+    display:flex; flex-direction:column; justify-content:flex-end;
+    align-items:center; gap:5px;
+  }
+  .trend-stack {
+    width:10px; height:106px; display:flex; flex-direction:column-reverse;
+    overflow:hidden; border-radius:3px 3px 0 0; background:rgba(148,160,179,.07);
+  }
+  .trend-failed { width:100%; background:#d58a63; }
+  .trend-recovered { width:100%; background:#48c99a; }
+  .trend-day small { color:#748197; font:7px var(--mono); white-space:nowrap; }
+  .analytics-status { margin:8px 0 0; color:#8490a4; font-size:9px; }
   .history-filters {
     display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
     gap:10px; margin:0 0 8px; padding:12px;
@@ -436,6 +489,8 @@
     .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .history-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .history-heading { align-items:center; }
+    .analytics-grid { grid-template-columns:1fr; gap:14px; }
+    .analytics-head { align-items:flex-start; }
     .history-filters { grid-template-columns:repeat(2,minmax(0,1fr)); padding:10px; gap:9px; }
     .history-actions { justify-content:stretch; }
     .history-actions button { flex:1; }
@@ -586,6 +641,36 @@
         <div class="history-stat"><span>Success rate</span><strong id="hs-success">—</strong></div>
         <div class="history-stat"><span>Total attempts</span><strong id="hs-attempts">—</strong></div>
       </div>
+      <section class="analytics-panel" aria-label="Audit analytics">
+        <div class="analytics-head">
+          <div><h3>Audit analytics</h3><p>Algorithm comparison and daily activity from your local audit log</p></div>
+          <div><label for="report-days">Trend period</label>
+            <select id="report-days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select>
+          </div>
+        </div>
+        <div class="analytics-grid">
+          <div class="analytics-block">
+            <h4>Algorithm comparison · all time</h4>
+            <div class="algo-report-wrap">
+              <table class="algo-report-table">
+                <thead><tr><th>Algorithm</th><th>Passes</th><th>Recovery</th><th>Avg. speed</th></tr></thead>
+                <tbody id="algo-report-rows"></tbody>
+              </table>
+            </div>
+            <p class="report-empty" id="algo-report-empty" hidden>No algorithm data yet.</p>
+          </div>
+          <div class="analytics-block">
+            <h4>Daily audit passes · UTC</h4>
+            <div class="trend-legend">
+              <span><i style="background:#48c99a"></i>Recovered</span>
+              <span><i style="background:#d58a63"></i>Not recovered</span>
+            </div>
+            <div class="trend-chart" id="daily-trend" role="img" aria-label="Daily audit pass trend"></div>
+            <p class="report-empty" id="trend-empty" hidden>No audit activity in this period.</p>
+          </div>
+        </div>
+        <p class="analytics-status" id="analytics-status" role="status">Loading audit analytics…</p>
+      </section>
       <div class="history-filters" aria-label="Audit history filters">
         <div class="history-field">
           <label for="history-q">Hash contains</label>
@@ -989,6 +1074,83 @@ $("history-q").addEventListener("input", () => {
 ["history-algo", "history-status", "history-from", "history-to"]
   .forEach(id => $(id).addEventListener("change", loadHistory));
 
+let reportRequestId = 0;
+function loadReports() {
+  const requestId = ++reportRequestId;
+  const days = $("report-days").value || "30";
+  $("analytics-status").textContent = "Loading audit analytics…";
+  fetch("/reports?days=" + encodeURIComponent(days)).then(r => {
+    if (!r.ok) throw new Error("analytics unavailable");
+    return r.json();
+  }).then(report => {
+    if (requestId !== reportRequestId) return;
+    const rows = $("algo-report-rows");
+    rows.replaceChildren();
+    const algorithms = report.algorithms || [];
+    $("algo-report-empty").hidden = algorithms.length > 0;
+    algorithms.forEach(item => {
+      const tr = document.createElement("tr");
+      const name = document.createElement("td");
+      name.className = "algo-name";
+      name.textContent = item.algorithm;
+      const passes = document.createElement("td");
+      passes.textContent = fmt(item.passes);
+      const rate = document.createElement("td");
+      const rateText = document.createElement("span");
+      rateText.className = "algo-rate-value";
+      rateText.textContent = (Number(item.success_rate) || 0).toFixed(1) + "%";
+      const track = document.createElement("div");
+      track.className = "algo-rate-track";
+      const fill = document.createElement("span");
+      fill.style.width = Math.max(0, Math.min(100, Number(item.success_rate) || 0)) + "%";
+      track.appendChild(fill);
+      rate.append(rateText, track);
+      const speed = document.createElement("td");
+      speed.textContent = fmtRate(item.average_rate);
+      tr.append(name, passes, rate, speed);
+      rows.appendChild(tr);
+    });
+
+    const trend = $("daily-trend");
+    trend.replaceChildren();
+    const daily = report.daily || [];
+    const maxPasses = Math.max(1, ...daily.map(day => Number(day.passes) || 0));
+    daily.forEach(day => {
+      const column = document.createElement("div");
+      column.className = "trend-day";
+      const recovered = Number(day.recovered) || 0;
+      const failed = Number(day.failed) || 0;
+      const passes = Number(day.passes) || 0;
+      column.title = `${day.day}: ${passes} pass(es), ${recovered} recovered, ${failed} not recovered, ${fmt(day.attempts)} attempts`;
+      column.setAttribute("aria-label", column.title);
+      const stack = document.createElement("div");
+      stack.className = "trend-stack";
+      const failPart = document.createElement("div");
+      failPart.className = "trend-failed";
+      failPart.style.height = (failed / maxPasses * 100) + "%";
+      const recoveredPart = document.createElement("div");
+      recoveredPart.className = "trend-recovered";
+      recoveredPart.style.height = (recovered / maxPasses * 100) + "%";
+      stack.append(failPart, recoveredPart);
+      const label = document.createElement("small");
+      label.textContent = day.day.slice(5).replace("-", "/");
+      column.append(stack, label);
+      trend.appendChild(column);
+    });
+    $("trend-empty").hidden = daily.some(day => Number(day.passes) > 0);
+    $("analytics-status").textContent =
+      `Showing ${fmt(algorithms.length)} algorithm(s) · ${fmt(report.days)} UTC days · ${report.from} to ${report.to}`;
+  }).catch(() => {
+    if (requestId !== reportRequestId) return;
+    $("algo-report-rows").replaceChildren();
+    $("daily-trend").replaceChildren();
+    $("algo-report-empty").hidden = false;
+    $("trend-empty").hidden = false;
+    $("analytics-status").textContent = "Audit analytics are currently unavailable.";
+  });
+}
+$("report-days").addEventListener("change", loadReports);
+
 function loadHistoryStats() {
   fetch("/stats").then(r => {
     if (!r.ok) throw new Error("statistics unavailable");
@@ -1046,6 +1208,7 @@ function resetUI() {
   $("bar").className = "progress-bar";
 }
 loadHistory();
+loadReports();
 scheduleEstimate();
 pollStatus();
 </script>
