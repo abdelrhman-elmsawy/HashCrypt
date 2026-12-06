@@ -352,6 +352,7 @@ def cmd_crack(args) -> int:
                   "logging.{RESET}")
 
     total_result = None
+    pass_results = []
     ret = 1
     try:
         # ---- dictionary passes ------------------------------------------------
@@ -370,6 +371,7 @@ def cmd_crack(args) -> int:
                 progress_callback=lp, stop=stop)
             total_result = res
             res["algorithm"], res["method"], res["target"] = algo, "dictionary", target
+            pass_results.append(dict(res))
             lp.finish(res["found"], res["plaintext"], res.get("aborted", False))
             if res.get("aborted"):
                 return 130
@@ -394,12 +396,22 @@ def cmd_crack(args) -> int:
                     position=args.salt_pos, progress_callback=lp, stop=stop)
                 total_result = res
                 res["algorithm"], res["method"], res["target"] = algo, "bruteforce", target
+                pass_results.append(dict(res))
                 lp.finish(res["found"], res["plaintext"], res.get("aborted", False))
                 if res.get("aborted"):
                     return 130
                 if res["found"]:
                     all_found = res
                     break
+
+        # ---- aggregate every attempted algorithm pass -----------------------
+        session_attempts = sum(int(r.get("attempts", 0) or 0)
+                               for r in pass_results)
+        session_candidates = sum(int(r.get("total_candidates", 0) or 0)
+                                  for r in pass_results)
+        session_elapsed = sum(float(r.get("elapsed", 0.0) or 0.0)
+                              for r in pass_results)
+        session_rate = session_attempts / max(session_elapsed, 1e-9)
 
         # ---- report -----------------------------------------------------------
         if all_found:
@@ -408,17 +420,18 @@ def cmd_crack(args) -> int:
             print(f"  {GREEN}PASSWORD{RESET}  {BOLD}{res['plaintext']}{RESET}")
             print(f"  {c_C('ALGORITHM')}  {res['algorithm']}   "
                   f"{c_C('HASH')}  {res['target']}")
-            print(f"  {c_C('ATTEMPTS')}   {res['attempts']:,} / "
-                  f"{res['total_candidates']:,}")
-            print(f"  {c_C('TIME')}      {res['elapsed']:.3f}s  @  "
-                  f"{res['rate']:,.0f} h/s")
+            print(f"  {c_C('ATTEMPTS')}   {session_attempts:,} / "
+                  f"{session_candidates:,} across {len(pass_results)} pass(es)")
+            print(f"  {c_C('TIME')}      {session_elapsed:.3f}s  @  "
+                  f"{session_rate:,.0f} h/s aggregate")
             print(f"  {c_C('ENGINE')}    {res['engine']} × {res['workers']} "
                   f"worker(s) — {res['method']}")
             print(f"{GREEN}{'═' * 74}{RESET}")
         else:
-            print(f"{RED}[!] No match recovered in "
-                  f"{total_result['attempts']:,} attempts "
-                  f"over {total_result['elapsed']:.2f}s.{RESET}")
+            print(f"{RED}[!] No match recovered across {len(pass_results)} "
+                  f"algorithm pass(es): {session_attempts:,} attempts out of "
+                  f"{session_candidates:,} candidates over "
+                  f"{session_elapsed:.2f}s.{RESET}")
             print(f"{DIM}    hints: bigger wordlist? --salt? "
                   f"--algo ntlm? brute-force charset?{RESET}")
         ret = 0 if all_found else 1
@@ -428,22 +441,25 @@ def cmd_crack(args) -> int:
             try:
                 if words:
                     db.log_wordlist(wordlist_path, len(words))
-                db.log_session(storage.AuditRecord(
-                    algorithm=(all_found or total_result)["algorithm"],
-                    target_hash=target,
-                    method=(all_found or total_result)["method"],
-                    found=bool(all_found),
-                    plaintext=all_found["plaintext"] if all_found else None,
-                    attempts=total_result["attempts"],
-                    total_candidates=total_result["total_candidates"],
-                    elapsed_sec=total_result["elapsed"],
-                    rate_hps=total_result["rate"],
-                    workers=total_result["workers"],
-                    engine=total_result["engine"],
-                    wordlist=args.wordlist,
-                    salt_used=args.salt,
-                    user_note=args.note,
-                ))
+                # One row per algorithm/search pass keeps ambiguous-hash
+                # attempts attributable and prevents earlier passes vanishing.
+                for pass_result in pass_results:
+                    db.log_session(storage.AuditRecord(
+                        algorithm=pass_result["algorithm"],
+                        target_hash=target,
+                        method=pass_result["method"],
+                        found=bool(pass_result.get("found")),
+                        plaintext=pass_result.get("plaintext"),
+                        attempts=pass_result.get("attempts", 0),
+                        total_candidates=pass_result.get("total_candidates", 0),
+                        elapsed_sec=pass_result.get("elapsed", 0.0),
+                        rate_hps=pass_result.get("rate", 0.0),
+                        workers=pass_result.get("workers", args.threads),
+                        engine=pass_result.get("engine", "sequential"),
+                        wordlist=args.wordlist,
+                        salt_used=args.salt,
+                        user_note=args.note,
+                    ))
                 if all_found:
                     print(f"{DIM}[i] Session saved to {args.db}{RESET}")
             except (OSError, sqlite3.Error) as e:
