@@ -59,6 +59,26 @@ def t_identifier():
 def t_engines():
     print("- Phase 2: cracking engines")
 
+    with tempfile.TemporaryDirectory() as d:
+        wl_path = os.path.join(d, "bounded.txt")
+        with open(wl_path, "w", encoding="utf-8") as fh:
+            fh.write("alpha\\nbeta\\n")
+        check("wordlist loads within configured limits",
+              cracker.load_wordlist(wl_path, max_bytes=100, max_entries=2)
+              == ["alpha", "beta"])
+        try:
+            cracker.load_wordlist(wl_path, max_bytes=2)
+            byte_limit_rejected = False
+        except ValueError:
+            byte_limit_rejected = True
+        check("wordlist byte limit enforced", byte_limit_rejected)
+        try:
+            cracker.load_wordlist(wl_path, max_entries=1)
+            entry_limit_rejected = False
+        except ValueError:
+            entry_limit_rejected = True
+        check("wordlist entry limit enforced", entry_limit_rejected)
+
     for algo, word in (
         ("md5", "dragon"),
         ("sha256", "letmein"),
