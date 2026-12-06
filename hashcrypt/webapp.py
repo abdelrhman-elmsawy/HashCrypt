@@ -806,6 +806,140 @@ else:
     def crack():
         return _start_crack(request.form)
 
+
+    @app.route("/hashlist", methods=["POST"])
+    def crack_hashlist():
+        """Run one dictionary pass against multiple local hashes."""
+        algo_input = (request.form.get("algo") or "").strip()
+        if not algo_input:
+            return jsonify(error="select one hash algorithm for the hashlist"), 400
+        try:
+            algo = cracker.resolve_algorithm(algo_input)
+        except (ValueError, KeyError):
+            return jsonify(error="unsupported hashlist algorithm"), 400
+        if algo in cracker.ADAPTIVE_ALGOS:
+            return jsonify(error="adaptive formats cannot be mixed in a hashlist; run them as individual targets"), 400
+
+        hashlist_input = (request.form.get("hashlist") or "").strip()
+        wordlist_input = (request.form.get("wordlist") or "").strip()
+        hashlist_path = _resolve_wordlist(hashlist_input)
+        wordlist_path = _resolve_wordlist(wordlist_input)
+        if hashlist_path is None:
+            return jsonify(error="hashlist file is outside the trusted directories or does not exist"), 404
+        if wordlist_path is None:
+            return jsonify(error="wordlist file is outside the trusted directories or does not exist"), 404
+
+        salt = (request.form.get("salt") or "").strip()
+        salt_pos = (request.form.get("salt_pos") or "append").strip().lower()
+        if salt_pos not in ("append", "prepend"):
+            return jsonify(error="salt position must be append or prepend"), 400
+        if algo in cracker.SALTED_ALGORITHMS:
+            if not salt:
+                return jsonify(error="the selected salted format requires a salt value"), 400
+            salt_pos = cracker.salt_position_for_algorithm(algo)
+
+        raw_rules = request.form.getlist("rules") if hasattr(request.form, "getlist") else [request.form.get("rules", "")]
+        if len(raw_rules) == 1 and isinstance(raw_rules[0], str) and "," in raw_rules[0]:
+            raw_rules = [item.strip() for item in raw_rules[0].split(",") if item.strip()]
+        rules = list(dict.fromkeys(rule for rule in raw_rules if rule))
+        unknown_rules = [rule for rule in rules if rule not in mutations.RULES]
+        if unknown_rules:
+            return jsonify(error="unsupported mutation rule(s): " + ", ".join(unknown_rules)), 400
+
+        try:
+            targets = hashlist.load_hashlist(
+                hashlist_path, algo, max_bytes=10 * 1024 * 1024, max_entries=100_000)
+            words = cracker.load_wordlist(
+                wordlist_path, max_bytes=10 * 1024 * 1024, max_entries=250_000)
+            if rules:
+                words = mutations.mutate_candidates(words, rules)
+        except (OSError, ValueError, RuntimeError) as exc:
+            return jsonify(error=str(exc)), 400
+
+        with _job_lock:
+            if _job.get("state") in ("starting", "running", "stopping", "paused"):
+                return jsonify(error="a crack job is already active — stop it first"), 409
+            _job.clear()
+            _job.update({
+                "state": "starting", "mode": "hashlist", "algorithm": algo,
+                "progress": 0, "total": len(words), "percent": 0.0, "rate": 0.0,
+                "started_at": time.time(), "threads": 1,
+                "wordlist": wordlist_path, "hashlist_path": hashlist_path,
+                "hashlist_targets": len(targets), "rules": rules,
+                "salt": salt, "salt_pos": salt_pos,
+                "found": False, "plaintext": None, "matches": [],
+                "match_count": 0, "attempts": 0, "elapsed": 0.0,
+                "method": "hashlist", "engine": "sequential", "workers": 1,
+                "stop_event": threading.Event(), "pause_event": None,
+            })
+        stop_event = _job["stop_event"]
+
+        def runner():
+            try:
+                with _job_lock:
+                    if _job.get("state") != "stopping":
+                        _job["state"] = "running"
+                def progress(count, total):
+                    with _job_lock:
+                        _job["progress"] = count
+                        _job["total"] = total
+                        elapsed = max(time.time() - _job["started_at"], 1e-9)
+                        _job["rate"] = count / elapsed
+
+                result = hashlist.search_hashlist(
+                    targets, algo, words, salt=salt, position=salt_pos,
+                    stop=stop_event, progress_callback=progress)
+                matches = [
+                    {"hash": target, "plaintext": result["matches"][target]}
+                    for target in targets if target in result["matches"]
+                ]
+
+                db = storage.AuditDB()
+                try:
+                    for target in targets:
+                        plaintext = result["matches"].get(target)
+                        db.log_session(storage.AuditRecord(
+                            algorithm=algo, target_hash=target, method="hashlist",
+                            found=plaintext is not None, plaintext=plaintext,
+                            attempts=result["attempts"],
+                            total_candidates=result["total_candidates"],
+                            elapsed_sec=result["elapsed"], rate_hps=result["rate"],
+                            workers=1, engine="sequential", wordlist=wordlist_path,
+                            salt_used=salt,
+                        ))
+                finally:
+                    db.close()
+
+                with _job_lock:
+                    _job["state"] = "aborted" if result["aborted"] else "done"
+                    _job["attempts"] = result["attempts"]
+                    _job["progress"] = result["attempts"]
+                    _job["total"] = result["total_candidates"]
+                    _job["elapsed"] = result["elapsed"]
+                    _job["rate"] = result["rate"]
+                    _job["matches"] = matches
+                    _job["match_count"] = len(matches)
+                    _job["found"] = bool(matches)
+                    _job["unmatched_count"] = len(result["unmatched"])
+                    _job["method"] = "hashlist"
+            except Exception:
+                app.logger.exception("Dashboard hashlist job failed")
+                with _job_lock:
+                    _job["state"] = "error"
+                    _job["error"] = "The hashlist audit failed. Check the server logs for details."
+
+        worker = threading.Thread(target=runner, daemon=True)
+        try:
+            worker.start()
+        except RuntimeError:
+            app.logger.exception("Dashboard hashlist worker failed to start")
+            with _job_lock:
+                _job["state"] = "error"
+                _job["error"] = "Could not start the hashlist worker. Check the server logs for details."
+            return jsonify(error="could not start the hashlist worker"), 503
+        return jsonify(state="running", target_count=len(targets))
+
+
     @app.route("/checkpoint")
     def checkpoint_status():
         try:
@@ -899,6 +1033,12 @@ else:
         else:
             pct = 0.0
         snap["percent"] = round(pct, 1)
+        rate = float(snap.get("rate") or 0.0)
+        remaining = max(0, int(total) - int(snap.get("progress") or 0))
+        snap["eta_seconds"] = (
+            max(0, int(remaining / rate))
+            if state in ("running", "starting") and rate > 0 and remaining else None
+        )
         return jsonify(snap)
 
 
