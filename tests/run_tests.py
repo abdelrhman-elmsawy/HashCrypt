@@ -215,7 +215,7 @@ def t_engines():
     with tempfile.TemporaryDirectory() as d:
         alias_wordlist = os.path.join(d, "alias.txt")
         with open(alias_wordlist, "w", encoding="utf-8") as fh:
-            fh.write("not-the-password\\nsha-alias-check\\n")
+            fh.write("not-the-password\nsha-alias-check\n")
         alias_target = cracker.compute_digest("sha-alias-check", "sha256")
         alias_output = StringIO()
         with redirect_stdout(alias_output):
@@ -227,7 +227,8 @@ def t_engines():
             ))
         check("CLI cracks using the friendly SHA-256 algorithm name",
               alias_code == 0 and "PASSWORD" in alias_output.getvalue()
-              and "sha256" in alias_output.getvalue().lower())
+              and "sha256" in alias_output.getvalue().lower(),
+              repr(alias_output.getvalue()))
 
     with tempfile.TemporaryDirectory() as d:
         wl_path = os.path.join(d, "bounded.txt")
