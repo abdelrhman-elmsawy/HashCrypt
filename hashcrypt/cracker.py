@@ -432,11 +432,21 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
                             hit = fut.result()
                             if hit and not found:
                                 found = hit[1]
+                                # A successful match makes the remaining
+                                # dictionary work unnecessary. Ask all workers
+                                # to stop cooperatively and cancel queued tasks.
+                                mp_stop.set()
+                                for pending_future in pending:
+                                    pending_future.cancel()
+                                pending.clear()
+                                break
+                        if found is not None:
+                            break
                 except SearchAborted:
                     aborted = True
                     mp_stop.set()
-                    for f in futures:
-                        f.cancel()
+                    for future in futures:
+                        future.cancel()
                 attempts = counter.value
         finally:
             # Release the parent-side watcher even when the pool exits normally
