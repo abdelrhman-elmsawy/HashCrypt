@@ -2631,6 +2631,97 @@ def t_hashlist():
               cli_logged)
 
 
+    # Mixed-algorithm files qualify each digest with its own format.
+    mixed_targets = [
+        ("md5", cracker.compute_digest("alpha", "md5")),
+        ("sha256", cracker.compute_digest("gamma", "sha256")),
+        ("ntlm", cracker.compute_digest("beta", "ntlm")),
+        ("sha1", cracker.compute_digest("not-present", "sha1")),
+    ]
+    mixed_path = os.path.join(d, "mixed-targets.txt")
+    with open(mixed_path, "w", encoding="utf-8") as fh:
+        fh.write("# mixed algorithm fixture\\n")
+        for algorithm, target in mixed_targets:
+            fh.write(f"{algorithm}:{target}\\n")
+        fh.write(f"md5:{mixed_targets[0][1].upper()}\\n")
+    from hashcrypt.hashlist import load_mixed_hashlist, search_mixed_hashlist
+    mixed_loaded = load_mixed_hashlist(mixed_path)
+    check("mixed hashlist parses algorithm-qualified targets and deduplicates per algorithm",
+          mixed_loaded == mixed_targets)
+
+    mixed_result = search_mixed_hashlist(mixed_loaded, ["alpha", "beta", "gamma", "delta"])
+    check("mixed hashlist searches multiple digest algorithms in one candidate pass",
+          mixed_result["matches"].get(mixed_targets[0]) == "alpha"
+          and mixed_result["matches"].get(mixed_targets[1]) == "gamma"
+          and mixed_result["matches"].get(mixed_targets[2]) == "beta"
+          and mixed_targets[3] in mixed_result["unmatched"]
+          and mixed_result["attempts"] == 4)
+
+    fallback_path = os.path.join(d, "fallback-targets.txt")
+    with open(fallback_path, "w", encoding="utf-8") as fh:
+        fh.write(mixed_targets[0][1] + "\\n")
+    fallback_loaded = load_mixed_hashlist(fallback_path, default_algorithm="MD5")
+    check("mixed parser preserves legacy bare-hash files with a default algorithm",
+          fallback_loaded == [mixed_targets[0]])
+    try:
+        load_mixed_hashlist(fallback_path)
+        missing_fallback_rejected = False
+    except ValueError:
+        missing_fallback_rejected = True
+    check("mixed parser requires a prefix or explicit fallback for bare hashes",
+          missing_fallback_rejected)
+
+    malformed_path = os.path.join(d, "malformed-mixed.txt")
+    with open(malformed_path, "w", encoding="utf-8") as fh:
+        fh.write("unknown-algorithm:" + mixed_targets[0][1] + "\\n")
+    try:
+        load_mixed_hashlist(malformed_path)
+        unknown_algorithm_rejected = False
+    except ValueError:
+        unknown_algorithm_rejected = True
+    check("mixed parser rejects unknown algorithm prefixes",
+          unknown_algorithm_rejected)
+
+    adaptive_path = os.path.join(d, "adaptive-mixed.txt")
+    with open(adaptive_path, "w", encoding="utf-8") as fh:
+        fh.write("bcrypt:$2b$04$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ab\\n")
+    try:
+        load_mixed_hashlist(adaptive_path)
+        adaptive_mixed_rejected = False
+    except ValueError:
+        adaptive_mixed_rejected = True
+    check("mixed parser keeps adaptive hashes out of the shared fast-hash engine",
+          adaptive_mixed_rejected)
+
+    mixed_cli_path = os.path.join(d, "mixed-cli.txt")
+    with open(mixed_cli_path, "w", encoding="utf-8") as fh:
+        for algorithm, target in mixed_targets[:3]:
+            fh.write(f"{algorithm}:{target}\\n")
+    mixed_db_path = os.path.join(d, "mixed-cli-audit.db")
+    mixed_args = SimpleNamespace(
+        algo=None, hashlist=mixed_cli_path, wordlist=wordlist_path,
+        salt=None, salt_pos="append", no_log=False, db=mixed_db_path,
+        store_plaintext=False, encrypt_plaintext=False,
+        note="mixed hashlist test")
+    mixed_output = StringIO()
+    with redirect_stdout(mixed_output):
+        mixed_cli_code = cli.cmd_hashlist(mixed_args)
+    mixed_db = storage.AuditDB(mixed_db_path)
+    try:
+        mixed_rows = mixed_db.history(limit=None)
+        mixed_algorithms = {row["hash_algo"] for row in mixed_rows}
+        mixed_cli_logged = (
+            mixed_cli_code == 0 and len(mixed_rows) == 3
+            and mixed_algorithms == {"md5", "sha256", "ntlm"}
+            and all(row["attempts"] == 3 for row in mixed_rows)
+            and all(row["method"] == "hashlist" for row in mixed_rows)
+        )
+    finally:
+        mixed_db.close()
+    check("mixed hashlist CLI records each target with its own algorithm",
+          mixed_cli_logged, repr(mixed_output.getvalue()))
+
+
 def t_dictionary_resume_offset():
     print("- Phase 10: dictionary resume offsets")
     resume_words = ["skip-me", "also-skip", "resume-here", "last"]
