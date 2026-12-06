@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 import threading
 import time
@@ -683,6 +684,42 @@ else:
         if failure:
             return failure
         return jsonify(history=[dict(r) for r in rows], limit=options["limit"])
+
+
+    @app.route("/history/export.json")
+    def export_history_json():
+        options, error = _history_options()
+        if error:
+            return jsonify(error=error), 400
+        rows, failure = _history_rows(options)
+        if failure:
+            return failure
+
+        payload = {
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "count": len(rows),
+            "filters": {
+                "query": options.get("q"),
+                "algorithm": options.get("algo"),
+                "status": options.get("status"),
+                "from": options.get("date_from"),
+                "to": options.get("date_to"),
+            },
+            "history": [dict(row) for row in rows],
+        }
+        response = app.response_class(
+            json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            mimetype="application/json",
+            headers={
+                "Content-Disposition": (
+                    'attachment; filename="hashcrypt-audit-' +
+                    datetime.now(timezone.utc).strftime("%Y%m%d") + '.json"'
+                ),
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+        response.cache_control.no_store = True
+        return response
 
 
     @app.route("/history/export")
