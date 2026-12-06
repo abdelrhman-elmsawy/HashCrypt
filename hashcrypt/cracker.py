@@ -761,15 +761,16 @@ def universal_crack(target_hash: str, words: list[str], workers: int = 4,
     candidates = aliases.get(engine_name, [engine_name])
     if len(target_hash) == 32:
         candidates = ["md5", "ntlm", "md4"]  # ambiguous: try all raw 128-bit digest engines
+    last = None
     for algo in candidates:
-        res = crack_dictionary(target_hash, algo, words, workers, use_processes)
-        if res["found"]:
-            res["algorithm"] = algo
-            res["target"] = target_hash
-            res["method"] = "dictionary"
-            return res
-    last = crack_dictionary(target_hash, candidates[0], words, workers, use_processes)
-    last["algorithm"] = candidates[0]
+        last = crack_dictionary(target_hash, algo, words, workers, use_processes)
+        if last["found"]:
+            last["algorithm"] = algo
+            last["target"] = target_hash
+            last["method"] = "dictionary"
+            return last
+    # Return the final attempted algorithm's result; do not repeat the first pass.
+    last["algorithm"] = candidates[-1]
     last["target"] = target_hash
     last["method"] = "dictionary"
     return last
