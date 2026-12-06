@@ -26,6 +26,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from hashcrypt import __version__, cracker, identifier, storage  # noqa: E402
+from hashcrypt.mutations import RULES, mutate_candidates  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Color management
@@ -334,6 +335,11 @@ def cmd_crack(args) -> int:
             words = cracker.load_wordlist(wordlist_path)
             print(f"{c_C('[*] Wordlist')}   : {wordlist_path} "
                   f"({len(words):,} unique entries)")
+            if args.rules:
+                original_count = len(words)
+                words = mutate_candidates(words, args.rules)
+                print(f"{c_C('[*] Mutations')}  : {', '.join(args.rules)} "
+                      f"({len(words) - original_count:,} added; {len(words):,} total)")
         except OSError as e:
             print(f"{RED}[!] Could not read wordlist: {e}{RESET}")
             return 2
@@ -627,6 +633,8 @@ def main(argv=None) -> int:
     p_crack.add_argument("--store-plaintext", action="store_true",
                          help="explicitly store recovered plaintext in the audit database (sensitive)")
     p_crack.add_argument("--note", help="free-text note stored with the audit record")
+    p_crack.add_argument("--rules", nargs="+", choices=list(RULES) + ["all"],
+                         help="apply bounded dictionary mutations: " + ", ".join(RULES) + ", all")
 
     p_hist = sub.add_parser("history", help="review saved audit records")
     p_hist.add_argument("--found-only", action="store_true")
