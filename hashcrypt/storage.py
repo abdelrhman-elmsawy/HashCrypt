@@ -20,8 +20,39 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-DEFAULT_DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "data", "audit_log.db")
+def _default_data_dir(package_file: str | None = None) -> str:
+    """Return a writable per-user data directory for installed deployments."""
+    override = os.environ.get("HASHCRYPT_DATA_DIR")
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+        if base:
+            return os.path.join(base, "HashCrypt")
+    elif sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~"), "Library",
+                            "Application Support", "HashCrypt")
+
+    base = os.environ.get("XDG_DATA_HOME")
+    if base:
+        return os.path.join(os.path.expanduser(base), "hashcrypt")
+    return os.path.join(os.path.expanduser("~"), ".local", "share", "hashcrypt")
+
+
+def _default_db_path(package_file: str | None = None) -> str:
+    """Preserve an existing checkout database, otherwise use user data."""
+    source_file = package_file or __file__
+    legacy = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(source_file))),
+        "data", "audit_log.db"
+    )
+    if os.path.isfile(legacy):
+        return legacy
+    return os.path.join(_default_data_dir(source_file), "audit_log.db")
+
+
+DEFAULT_DB = _default_db_path()
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS crack_sessions (
@@ -78,7 +109,7 @@ class AuditRecord:
 
 
 class AuditDB:
-    """Thin SQLite wrapper. Databases live in ./data by default."""
+    """Thin SQLite wrapper. Databases live in the per-user data directory by default."""
 
     def __init__(self, path: str = DEFAULT_DB, store_plaintext: bool = False):
         self.path = path
