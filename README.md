@@ -293,7 +293,7 @@ The audit data includes fields such as:
 - Worker count, execution engine, and wordlist path.
 - Optional salt and user note.
 
-The database is created automatically when a session is logged. Recovered plaintext is kept in memory for the active session but is omitted from the audit database by default. To explicitly opt in for a controlled lab, pass `--store-plaintext` to `hashcrypt crack`; treat that database as sensitive. Existing database rows are not retroactively modified. The database is intentionally excluded from version control.
+The database is created automatically when an audit pass is logged. In auto mode, a single user-requested run may produce one audit row for each algorithm/search pass. Recovered plaintext is kept in memory during the active run but is omitted from the audit database by default. To explicitly opt in for a controlled lab, pass `--store-plaintext` to `hashcrypt crack`; treat that database as sensitive. Existing database rows are not retroactively modified. The database is intentionally excluded from version control.
 
 ## Project Structure
 
