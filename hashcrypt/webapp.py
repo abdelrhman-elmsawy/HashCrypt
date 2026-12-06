@@ -58,9 +58,9 @@ else:
         return None
 
     def _resolve_wordlist(path: str | None) -> str | None:
-        """Fall back to the bundled demo wordlist when none is supplied."""
-        if path and os.path.isfile(path):
-            return path
+        """Use an explicit wordlist as-is; otherwise fall back to the bundled demo."""
+        if path:
+            return path if os.path.isfile(path) else None
         bundled = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                "wordlists", "common_passwords.txt")
         return bundled if os.path.isfile(bundled) else None
