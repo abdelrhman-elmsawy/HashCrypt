@@ -41,7 +41,12 @@ def _default_data_dir() -> str:
 
 
 def _default_db_path(package_file: str | None = None) -> str:
-    """Preserve an existing checkout database, otherwise use user data."""
+    """Honor an explicit data directory, preserve legacy data, then use user data."""
+    override = os.environ.get("HASHCRYPT_DATA_DIR")
+    if override:
+        return os.path.join(
+            os.path.abspath(os.path.expanduser(override)), "audit_log.db")
+
     source_file = package_file or __file__
     legacy = os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(source_file))),
