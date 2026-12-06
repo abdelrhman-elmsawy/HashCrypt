@@ -34,9 +34,16 @@ def main() -> int:
     if not executable.is_file():
         raise SystemExit(f"bundled executable was not created: {executable}")
 
+    child_env = os.environ.copy()
+    # The CLI banner includes Unicode symbols. Keep the redirected Windows
+    # subprocess streams UTF-8 instead of inheriting a legacy console code page.
+    child_env["PYTHONIOENCODING"] = "utf-8"
+    child_env["PYTHONUTF8"] = "1"
+
     version = subprocess.run(
         [str(executable), "--version"],
-        check=False, capture_output=True, text=True, timeout=30,
+        check=False, capture_output=True, text=True, encoding="utf-8",
+        errors="replace", timeout=30, env=child_env,
     )
     if version.returncode != 0 or "2.2.1" not in version.stdout + version.stderr:
         raise SystemExit(
@@ -47,7 +54,8 @@ def main() -> int:
     target = hashlib.md5(b"hashcrypt-release-smoke-test").hexdigest()
     identify = subprocess.run(
         [str(executable), "--no-color", "identify", target],
-        check=False, capture_output=True, text=True, timeout=30,
+        check=False, capture_output=True, text=True, encoding="utf-8",
+        errors="replace", timeout=30, env=child_env,
     )
     if identify.returncode != 0 or "MD5" not in identify.stdout.upper():
         raise SystemExit(
@@ -60,7 +68,7 @@ def main() -> int:
         port = listener.getsockname()[1]
 
     with tempfile.TemporaryDirectory(prefix="hashcrypt-bundle-smoke-") as data_dir:
-        env = os.environ.copy()
+        env = child_env.copy()
         env["HASHCRYPT_DATA_DIR"] = data_dir
         env["HASHCRYPT_PUBLIC_ACCESS"] = "0"
         env.pop("HASHCRYPT_WEB_USERNAME", None)
