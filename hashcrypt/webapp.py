@@ -33,12 +33,6 @@ else:
 
     app = Flask(__name__)
 
-    # Render terminates public TLS before forwarding requests to this WSGI app.
-    # Trust only the single proxy hop configured by the deployment blueprint.
-    if os.environ.get("HASHCRYPT_TRUST_PROXY", "").strip() == "1":
-        from werkzeug.middleware.proxy_fix import ProxyFix
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
-
     # ---- in-memory job state (single job at a time keeps the demo simple) ----
     _job_lock = threading.Lock()
     _job: dict[str, Any] = {"state": "idle"}
