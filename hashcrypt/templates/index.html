@@ -320,11 +320,23 @@ $("hash").addEventListener("input", () => {
         if (j.error) return;
         const box = $("idbox");
         box.style.display = "block";
-        box.innerHTML = `<span class="best">${j.best || "unknown"}</span>` +
-          ` length: ${j.length} · ${j.charset}<div class="cands">` +
-          j.candidates.slice(0,4).map(c =>
-            `${c.name} <span style="opacity:.6">${Math.round(c.confidence*100)}%</span>`
-          ).join(" · ") + "</div>";
+        box.replaceChildren();
+        const best = document.createElement("span");
+        best.className = "best";
+        best.textContent = j.best || "unknown";
+        box.append(best, document.createTextNode(
+          ` length: ${j.length} · ${j.charset}`));
+        const candidates = document.createElement("div");
+        candidates.className = "cands";
+        j.candidates.slice(0,4).forEach((candidate, index) => {
+          if (index) candidates.append(document.createTextNode(" · "));
+          candidates.append(document.createTextNode(String(candidate.name || "")));
+          const confidence = document.createElement("span");
+          confidence.style.opacity = ".6";
+          confidence.textContent = ` ${Math.round(candidate.confidence*100)}%`;
+          candidates.append(confidence);
+        });
+        box.append(candidates);
       }).catch(() => {});
   }, 350);
 });
