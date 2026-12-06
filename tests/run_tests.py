@@ -790,6 +790,9 @@ def t_webapp():
     webapp._job.update({"state": "idle"})
     response = client.get("/")
     check("dashboard page loads", response.status_code == 200)
+    check("dashboard explains heuristic identification scores",
+          "Scores are heuristic rankings, not probabilities."
+          in response.get_data(as_text=True))
     response = client.get("/status")
     check("initial job state is idle", response.status_code == 200 and response.get_json()["state"] == "idle")
     response = client.get("/status", headers={"Host": "attacker.example"})
