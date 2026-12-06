@@ -5,6 +5,7 @@ All notable HashCrypt changes are documented here.
 ## Unreleased
 
 ### Added
+- Bounded dictionary mutation rules (case variants, leetspeak, numeric and year suffixes) with deduplication and a 250,000-candidate cap.
 - Local synthetic per-algorithm benchmark command with bounded duration and no audit persistence.
 
 ## 2.2.0 — 2026-12-06
