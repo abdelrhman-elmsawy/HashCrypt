@@ -67,13 +67,13 @@ STRUCTURAL_MARKERS: list[tuple[str, str, float]] = [
                                         "MD5 crypt (APR1, Apache)",                0.99),
     (r"^\$argon2(id|i|d)\$(?:v=\d+\$)?m=\d+,t=\d+,p=\d+\$[^$]+\$[^$]+$",
                                         "Argon2 (id|i|d)",                         0.99),
-    (r"^\$pbkdf2(-sha\d+)?\$",        "PBKDF2",                                  0.99),
-    (r"^\$scram\$",                   "SCRAM",                                   0.95),
+    (r"^\$pbkdf2(-sha\d+)?\$.+$",    "PBKDF2",                                  0.99),
+    (r"^\$scram\$.+$",               "SCRAM",                                   0.95),
     (r"^\$NT\$[0-9a-f]{32}$",         "NTLM (hashcat $NT$ form)",                0.99),
     (r"^\$lm\$[0-9a-f]{32}$",         "LAN Manager (LM)",                        0.99),
     (r"^[0-9a-f]{32}:[0-9a-f]{32}$",  "NTLM pair (NtHash:DcHash / DCC2)",        0.95),
-    (r"^\$mysql[0-9a-z]*\$",          "MySQL hash",                              0.99),
-    (r"^\$blowfish\$",                "Blowfish/Eggdrop",                        0.99),
+    (r"^\$mysql[0-9a-z]*\$.+$",      "MySQL hash",                              0.99),
+    (r"^\$blowfish\$.+$",            "Blowfish/Eggdrop",                        0.99),
 ]
 
 _MYSQL_OLD_RE = re.compile(r"^[0-9a-fA-F]{16}$")
