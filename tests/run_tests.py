@@ -136,6 +136,16 @@ def t_engines():
     check("pre-cancelled multiprocessing dictionary aborts",
           mp_res["aborted"] and mp_res["attempts"] == 0)
 
+    mp_stop = __import__("multiprocessing").Event()
+    watcher_stop = threading.Event()
+    watcher = threading.Thread(
+        target=cracker._watch_stop, args=(watcher_stop, mp_stop), daemon=True)
+    watcher.start()
+    mp_stop.set()
+    watcher.join(timeout=1.0)
+    check("multiprocessing stop watcher exits when job ends",
+          not watcher.is_alive())
+
     # Unified crack() with auto-identification + fallback chain
     res = cracker.universal_crack(
         cracker.compute_digest("hello123", "ntlm"),
