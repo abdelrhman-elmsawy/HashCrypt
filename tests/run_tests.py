@@ -898,15 +898,41 @@ def t_cli_wordlist_errors():
         from io import StringIO
         md4_target = cracker.compute_digest("b", "md4")
         output = StringIO()
-        with redirect_stdout(output):
-            md4_code = cli.cmd_crack(SimpleNamespace(
-                hash=md4_target, algo=None, wordlist=wordlist_path,
-                brute="abc", lengths=(1, 1), threads=2, processes=False,
-                salt=None, salt_pos="append", no_log=True, note=None,
-            ))
+        audit_rows = []
+        original_audit_db = cli.storage.AuditDB
+
+        class CapturingAuditDB:
+            def __init__(self, *args, **kwargs):
+                pass
+            def log_wordlist(self, *args, **kwargs):
+                pass
+            def log_session(self, record):
+                audit_rows.append(record)
+            def close(self):
+                pass
+
+        cli.storage.AuditDB = CapturingAuditDB
+        try:
+            with redirect_stdout(output):
+                md4_code = cli.cmd_crack(SimpleNamespace(
+                    hash=md4_target, algo=None, wordlist=wordlist_path,
+                    brute="abc", lengths=(1, 1), threads=2, processes=False,
+                    salt=None, salt_pos="append", no_log=False,
+                    store_plaintext=False, db="unused.db", note=None,
+                ))
+        finally:
+            cli.storage.AuditDB = original_audit_db
         check("CLI auto brute-force falls back to raw MD4",
               md4_code == 0 and "PASSWORD" in output.getvalue()
               and "md4" in output.getvalue())
+        check("CLI aggregates all ambiguous-algorithm pass statistics",
+              "across 6 pass(es)" in output.getvalue())
+        check("CLI audit retains all six algorithm pass records",
+              len(audit_rows) == 6
+              and [row.algorithm for row in audit_rows] ==
+                  ["md5", "ntlm", "md4", "md5", "ntlm", "md4"]
+              and sum(bool(row.found) for row in audit_rows) == 1
+              and audit_rows[-1].found)
 
 
 def t_webapp():
