@@ -818,16 +818,12 @@ else:
 
     @app.route("/hashlist", methods=["POST"])
     def crack_hashlist():
-        """Run one dictionary pass against multiple local hashes."""
+        """Run one shared candidate pass against single- or mixed-format targets."""
         algo_input = (request.form.get("algo") or "").strip()
-        if not algo_input:
-            return jsonify(error="select one hash algorithm for the hashlist"), 400
         try:
-            algo = cracker.resolve_algorithm(algo_input)
+            fallback = cracker.resolve_algorithm(algo_input) if algo_input else None
         except (ValueError, KeyError):
-            return jsonify(error="unsupported hashlist algorithm"), 400
-        if algo in cracker.ADAPTIVE_ALGOS:
-            return jsonify(error="adaptive formats cannot be mixed in a hashlist; run them as individual targets"), 400
+            return jsonify(error="unsupported default hash algorithm"), 400
 
         hashlist_input = (request.form.get("hashlist") or "").strip()
         wordlist_input = (request.form.get("wordlist") or "").strip()
@@ -844,12 +840,6 @@ else:
         salt_pos = (request.form.get("salt_pos") or "append").strip().lower()
         if salt_pos not in ("append", "prepend"):
             return jsonify(error="salt position must be append or prepend"), 400
-        if algo in cracker.SALTED_ALGORITHMS:
-            if not salt:
-                return jsonify(error="the selected salted format requires a salt value"), 400
-            salt_pos = cracker.salt_position_for_algorithm(algo)
-        elif algo in cracker.SLOW_ALGOS and salt:
-            return jsonify(error="LM and adaptive formats do not accept an external salt"), 400
 
         raw_rules = request.form.getlist("rules") if hasattr(request.form, "getlist") else [request.form.get("rules", "")]
         if len(raw_rules) == 1 and isinstance(raw_rules[0], str) and "," in raw_rules[0]:
@@ -859,26 +849,46 @@ else:
         if unknown_rules:
             return jsonify(error="unsupported mutation rule(s): " + ", ".join(unknown_rules)), 400
 
+        legacy_salted = bool(salt or (fallback in cracker.SALTED_ALGORITHMS if fallback else False))
         try:
-            targets = hashlist.load_hashlist(
-                hashlist_path, algo, max_bytes=10 * 1024 * 1024, max_entries=100_000)
+            if legacy_salted:
+                if fallback is None:
+                    raise ValueError("select --algo when using an external salt")
+                if fallback in cracker.ADAPTIVE_ALGOS:
+                    raise ValueError("adaptive hashes must be audited one target at a time")
+                if fallback in cracker.SALTED_ALGORITHMS and not salt:
+                    raise ValueError("the selected salted format requires a salt value")
+                if fallback in cracker.SLOW_ALGOS and salt:
+                    raise ValueError("LM and adaptive formats do not accept an external salt")
+                legacy_targets = hashlist.load_hashlist(
+                    hashlist_path, fallback, max_bytes=10 * 1024 * 1024,
+                    max_entries=100_000)
+                targets = [(fallback, target) for target in legacy_targets]
+            else:
+                targets = hashlist.load_mixed_hashlist(
+                    hashlist_path, default_algorithm=fallback,
+                    max_bytes=10 * 1024 * 1024, max_entries=100_000)
+
             words = cracker.load_wordlist(
                 wordlist_path, max_bytes=10 * 1024 * 1024, max_entries=250_000)
             if rules:
                 words = mutations.mutate_candidates(words, rules)
-            if algo in cracker.SLOW_ALGOS and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
-                raise ValueError(
-                    f"LM and adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
-                )
+            if any(algo in cracker.SLOW_ALGOS for algo, _ in targets):
+                if len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+                    raise ValueError(
+                        f"LM hashlist searches are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
+                    )
         except (OSError, ValueError, RuntimeError) as exc:
             return jsonify(error=str(exc)), 400
 
+        algorithms = sorted({algorithm for algorithm, _ in targets})
+        algorithm_label = algorithms[0] if len(algorithms) == 1 else "mixed"
         with _job_lock:
             if _job.get("state") in ("starting", "running", "stopping", "paused"):
                 return jsonify(error="a crack job is already active — stop it first"), 409
             _job.clear()
             _job.update({
-                "state": "starting", "mode": "hashlist", "algorithm": algo,
+                "state": "starting", "mode": "hashlist", "algorithm": algorithm_label,
                 "progress": 0, "total": len(words), "percent": 0.0, "rate": 0.0,
                 "started_at": time.time(), "threads": 1,
                 "wordlist": wordlist_path, "hashlist_path": hashlist_path,
@@ -896,6 +906,7 @@ else:
                 with _job_lock:
                     if _job.get("state") != "stopping":
                         _job["state"] = "running"
+
                 def progress(count, total):
                     with _job_lock:
                         _job["progress"] = count
@@ -903,26 +914,41 @@ else:
                         elapsed = max(time.time() - _job["started_at"], 1e-9)
                         _job["rate"] = count / elapsed
 
-                result = hashlist.search_hashlist(
-                    targets, algo, words, salt=salt, position=salt_pos,
-                    stop=stop_event, progress_callback=progress)
+                if legacy_salted:
+                    legacy_result = hashlist.search_hashlist(
+                        [target for _, target in targets], fallback, words,
+                        salt=salt, position=cracker.salt_position_for_algorithm(fallback) or salt_pos,
+                        stop=stop_event, progress_callback=progress)
+                    result = {
+                        **legacy_result,
+                        "matches": {(fallback, target): plaintext
+                                    for target, plaintext in legacy_result["matches"].items()},
+                        "unmatched": {(fallback, target)
+                                      for target in legacy_result["unmatched"]},
+                    }
+                else:
+                    result = hashlist.search_mixed_hashlist(
+                        targets, words, stop=stop_event, progress_callback=progress)
+
                 matches = [
-                    {"hash": target, "plaintext": result["matches"][target]}
-                    for target in targets if target in result["matches"]
+                    {"algorithm": algorithm, "hash": target,
+                     "plaintext": result["matches"][(algorithm, target)]}
+                    for algorithm, target in targets
+                    if (algorithm, target) in result["matches"]
                 ]
 
                 db = storage.AuditDB()
                 try:
-                    for target in targets:
-                        plaintext = result["matches"].get(target)
+                    for algorithm, target in targets:
+                        plaintext = result["matches"].get((algorithm, target))
                         db.log_session(storage.AuditRecord(
-                            algorithm=algo, target_hash=target, method="hashlist",
+                            algorithm=algorithm, target_hash=target, method="hashlist",
                             found=plaintext is not None, plaintext=plaintext,
                             attempts=result["attempts"],
                             total_candidates=result["total_candidates"],
                             elapsed_sec=result["elapsed"], rate_hps=result["rate"],
                             workers=1, engine="sequential", wordlist=wordlist_path,
-                            salt_used=salt,
+                            salt_used=salt or None,
                         ))
                 finally:
                     db.close()
@@ -954,8 +980,7 @@ else:
                 _job["state"] = "error"
                 _job["error"] = "Could not start the hashlist worker. Check the server logs for details."
             return jsonify(error="could not start the hashlist worker"), 503
-        return jsonify(state="running", target_count=len(targets))
-
+        return jsonify(state="running", target_count=len(targets), algorithms=algorithms)
 
     @app.route("/checkpoint")
     def checkpoint_status():
