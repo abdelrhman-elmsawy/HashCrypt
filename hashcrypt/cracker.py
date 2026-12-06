@@ -123,7 +123,7 @@ FRIENDLY_NAMES: dict[str, str] = {
 
 
 def supported_algorithms() -> list[str]:
-    return sorted(set(HASHLIB_ALGOS) | {"ntlm"} | ADAPTIVE_ALGOS)
+    return sorted(set(HASHLIB_ALGOS) | {"ntlm", "lm"} | ADAPTIVE_ALGOS)
 
 
 def resolve_algorithm(name: str) -> str:
@@ -171,7 +171,7 @@ def resolve_algorithm(name: str) -> str:
     }
 
     key = aliases.get(compact)
-    if key is None or (key not in HASHLIB_ALGOS and key not in ADAPTIVE_ALGOS and key != "ntlm"):
+    if key is None or (key not in HASHLIB_ALGOS and key not in ADAPTIVE_ALGOS and key not in {"ntlm", "lm"}):
         raise ValueError(f"unsupported algorithm: {name!r}. "
                          f"Supported: {', '.join(supported_algorithms())}")
     return key
