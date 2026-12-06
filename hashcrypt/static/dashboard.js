@@ -223,8 +223,7 @@ function submitHash(ev) {
   else body.set("hash", $("hash").value.trim());
   Array.from($("rules").selectedOptions).forEach(option => body.append("rules", option.value));
   // Serialize job creation with pause, resume, stop and checkpoint actions.
-  sessionActionInFlight = true;
-  setSessionActionControlsDisabled(true);
+  beginSessionAction();
   $("go").disabled = true;
   $("result").className = "result";
   $("result").replaceChildren();
@@ -252,14 +251,19 @@ function submitHash(ev) {
 }
 
 let sessionActionInFlight = false;
+let statusRequestVersion = 0;
+function beginSessionAction() {
+  sessionActionInFlight = true;
+  statusRequestVersion += 1;
+  setSessionActionControlsDisabled(true);
+}
 function setSessionActionControlsDisabled(disabled) {
   ["pausebtn", "resumebtn", "stopbtn", "resume-saved-btn", "discard-saved-btn"]
     .forEach(id => { $(id).disabled = disabled; });
 }
 async function postSessionAction(endpoint, successMessage, fallbackMessage) {
   if (sessionActionInFlight) return;
-  sessionActionInFlight = true;
-  setSessionActionControlsDisabled(true);
+  beginSessionAction();
   try {
     const response = await fetch(endpoint, {method:"POST"});
     let payload;
@@ -307,8 +311,7 @@ async function checkSavedCheckpoint() {
 }
 async function resumeSavedCheckpoint() {
   if (sessionActionInFlight) return;
-  sessionActionInFlight = true;
-  setSessionActionControlsDisabled(true);
+  beginSessionAction();
   const startWasDisabled = $("go").disabled;
   $("go").disabled = true;
   let resumed = false;
@@ -338,8 +341,7 @@ async function resumeSavedCheckpoint() {
 }
 async function discardSavedCheckpoint() {
   if (sessionActionInFlight) return;
-  sessionActionInFlight = true;
-  setSessionActionControlsDisabled(true);
+  beginSessionAction();
   try {
     const response = await fetch("/discard-checkpoint", {method:"POST"});
     let result;
@@ -368,12 +370,15 @@ function pollStatus() {
   refreshStatus();
 }
 function refreshStatus() {
-  if (statusRequestInFlight) return;
+  if (statusRequestInFlight || sessionActionInFlight) return;
   statusRequestInFlight = true;
+  const requestVersion = statusRequestVersion;
   fetch("/status").then(r => {
     if (!r.ok) throw new Error("status request failed");
     return r.json();
   }).then(j => {
+    // Drop status snapshots that were requested before a session action began.
+    if (requestVersion !== statusRequestVersion || sessionActionInFlight) return;
     pollNetworkErrorShown = false;
     $("pct").textContent = (j.percent || 0).toFixed(1);
     $("bar").style.width = (j.percent || 0) + "%";
