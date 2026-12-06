@@ -616,6 +616,8 @@
 
         <div class="row">
           <button class="btn-primary" id="go" type="submit"><span aria-hidden="true">▶</span> Start audit</button>
+          <button class="btn-stop" id="pausebtn" type="button" disabled onclick="requestPause()">Ⅱ Pause</button>
+          <button class="btn-stop" id="resumebtn" type="button" disabled onclick="requestResume()">▶ Resume</button>
           <button class="btn-stop" id="stopbtn" type="button" disabled
                   onclick="requestStop()"><span aria-hidden="true">■</span> Stop</button>
         </div>
@@ -879,6 +881,7 @@ function submitHash(ev) {
     maxlen: $("maxlen").value,
   });
   $("go").disabled = true; $("stopbtn").disabled = false;
+  $("pausebtn").disabled = false; $("resumebtn").disabled = true;
   $("result").className = "result";
   $("result").replaceChildren();
   $("histempty").textContent = "";
@@ -897,6 +900,21 @@ function submitHash(ev) {
       resetUI();
     });
   return false;
+}
+
+function requestPause() {
+  fetch("/pause", {method:"POST"}).then(async r => {
+    const j = await r.json();
+    if (!r.ok || j.error) throw new Error(j.error || "pause request failed");
+    toast("Audit paused");
+  }).catch(err => toast(err.message || "could not pause audit"));
+}
+function requestResume() {
+  fetch("/resume", {method:"POST"}).then(async r => {
+    const j = await r.json();
+    if (!r.ok || j.error) throw new Error(j.error || "resume request failed");
+    toast("Audit resumed", true);
+  }).catch(err => toast(err.message || "could not resume audit"));
 }
 
 function requestStop() {
@@ -932,11 +950,14 @@ function refreshStatus() {
     $("bar").style.width = (j.percent || 0) + "%";
     $("bar").className = "progress-bar" +
       ((j.state === "running" || j.state === "starting") ? " busy" : "");
+    $("pausebtn").disabled = j.state !== "running";
+    $("resumebtn").disabled = j.state !== "paused";
+    $("stopbtn").disabled = !["running", "starting", "paused"].includes(j.state);
     $("st-state").textContent = j.state;
     $("st-state").setAttribute("data-state", j.state);
     $("session-label").textContent = ({
       idle: "READY", starting: "STARTING", running: "RUNNING",
-      stopping: "STOPPING", done: "COMPLETED", aborted: "STOPPED", error: "ERROR"
+      stopping: "STOPPING", paused: "PAUSED", done: "COMPLETED", aborted: "STOPPED", error: "ERROR"
     })[j.state] || String(j.state).toUpperCase();
     $("st-algo").textContent = j.algorithm || "—";
     $("progress-shell").setAttribute("aria-valuenow", String(j.percent || 0));
@@ -948,23 +969,26 @@ function refreshStatus() {
     $("st-method").textContent = j.method || "—";
     $("jobstate").style.display =
       (j.state === "running" || j.state === "starting" ||
-       j.state === "stopping") ? "" : "none";
+       j.state === "stopping" || j.state === "paused") ? "" : "none";
     if (j.state === "stopping") $("jobstate").textContent = "STOPPING";
     else if (j.state === "starting") $("jobstate").textContent = "STARTING";
     else if (j.state === "running") $("jobstate").textContent = "RUNNING";
+    else if (j.state === "paused") $("jobstate").textContent = "PAUSED";
 
     // The initial dashboard state is idle, not a completed search.
     if (j.state === "idle") {
       jobDone = true;
       clearInterval(pollTimer); pollTimer = null;
       $("go").disabled = false; $("stopbtn").disabled = true;
+      $("pausebtn").disabled = true; $("resumebtn").disabled = true;
       return;
     }
     if (jobDone) return;
-    if (j.state === "running" || j.state === "starting" || j.state === "stopping") return;
+    if (j.state === "running" || j.state === "starting" || j.state === "stopping" || j.state === "paused") return;
     jobDone = true;
     clearInterval(pollTimer); pollTimer = null;
     $("go").disabled = false; $("stopbtn").disabled = true;
+    $("pausebtn").disabled = true; $("resumebtn").disabled = true;
     $("bar").className = "progress-bar";
     const box = $("result");
     if (j.state === "aborted") {
