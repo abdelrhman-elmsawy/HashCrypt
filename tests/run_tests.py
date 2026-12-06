@@ -1181,13 +1181,14 @@ def t_webapp():
         webapp._job.update({"state": "idle"})
 
     # Auto-mode must aggregate all attempted MD5/NTLM/MD4 passes and
-    # preserve a separate audit row for each algorithm.
+    # preserve a separate audit row for each algorithm. The fixture matches
+    # raw MD4 only, so the test verifies the complete fallback chain.
     original_resolve = webapp._resolve_wordlist
     original_loader = cracker.load_wordlist
     original_audit_db = webapp.storage.AuditDB
     aggregated_audit_rows = []
     webapp._resolve_wordlist = lambda path: path
-    cracker.load_wordlist = lambda *args, **kwargs: ["not-a-match"]
+    cracker.load_wordlist = lambda *args, **kwargs: ["b"]
 
     class CapturingDashboardAuditDB:
         def __init__(self, *args, **kwargs):
