@@ -1,0 +1,218 @@
+use anyhow::{Context, Result};
+use chrono::Utc;
+use rusqlite::{params, Connection};
+use serde::Serialize;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS crack_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts_utc TEXT NOT NULL,
+    hash_algo TEXT NOT NULL,
+    target_hash TEXT NOT NULL,
+    method TEXT NOT NULL,
+    found INTEGER NOT NULL,
+    plaintext TEXT,
+    plaintext_encrypted BLOB,
+    attempts INTEGER NOT NULL,
+    total_candidates INTEGER NOT NULL,
+    elapsed_sec REAL NOT NULL,
+    rate_hps REAL NOT NULL,
+    workers INTEGER NOT NULL,
+    engine TEXT NOT NULL,
+    wordlist TEXT,
+    salt_used TEXT,
+    user_note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_target ON crack_sessions(target_hash);
+CREATE INDEX IF NOT EXISTS idx_sessions_ts ON crack_sessions(ts_utc);
+CREATE INDEX IF NOT EXISTS idx_sessions_algo_found_ts
+    ON crack_sessions(hash_algo, found, ts_utc);
+CREATE TABLE IF NOT EXISTS wordlist_stats (
+    path TEXT PRIMARY KEY,
+    entries INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,
+    last_used TEXT NOT NULL
+);
+"#;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AuditRow {
+    pub id: i64,
+    pub ts_utc: String,
+    pub hash_algo: String,
+    pub target_hash: String,
+    pub method: String,
+    pub found: bool,
+    pub plaintext: Option<String>,
+    pub plaintext_encrypted: bool,
+    pub attempts: i64,
+    pub total_candidates: i64,
+    pub elapsed_sec: f64,
+    pub rate_hps: f64,
+    pub workers: i64,
+    pub engine: String,
+    pub wordlist: Option<String>,
+    pub salt_used: Option<String>,
+    pub user_note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AuditStats {
+    pub sessions: i64,
+    pub recovered: i64,
+    pub attempts: i64,
+    pub average_elapsed: f64,
+    pub best_rate: f64,
+    pub wordlists_tracked: i64,
+}
+
+pub fn default_db_path() -> PathBuf {
+    if let Some(dir) = env::var_os("HASHCRYPT_DATA_DIR") {
+        return PathBuf::from(dir).join("audit_log.db");
+    }
+    if cfg!(target_os = "windows") {
+        if let Some(dir) = env::var_os("LOCALAPPDATA").or_else(|| env::var_os("APPDATA")) {
+            return PathBuf::from(dir).join("HashCrypt").join("audit_log.db");
+        }
+    } else if cfg!(target_os = "macos") {
+        if let Some(home) = env::var_os("HOME") {
+            return PathBuf::from(home).join("Library/Application Support/HashCrypt/audit_log.db");
+        }
+    }
+    if let Some(dir) = env::var_os("XDG_DATA_HOME") {
+        return PathBuf::from(dir).join("hashcrypt/audit_log.db");
+    }
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".local/share/hashcrypt/audit_log.db")
+}
+
+pub fn open(path: Option<&Path>) -> Result<Connection> {
+    let path = path.map(Path::to_path_buf).unwrap_or_else(default_db_path);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("could not create database directory {}", parent.display()))?;
+    }
+    let connection = Connection::open(&path)
+        .with_context(|| format!("could not open audit database {}", path.display()))?;
+    connection.pragma_update(None, "journal_mode", "WAL")?;
+    connection.pragma_update(None, "foreign_keys", "ON")?;
+    connection.execute_batch(SCHEMA)?;
+    Ok(connection)
+}
+
+pub fn log_wordlist(connection: &Connection, path: &str, entries: usize, bytes: u64) -> Result<()> {
+    let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+    connection.execute(
+        r#"INSERT INTO wordlist_stats(path, entries, bytes, last_used)
+           VALUES (?1, ?2, ?3, ?4)
+           ON CONFLICT(path) DO UPDATE SET entries=excluded.entries,
+           bytes=excluded.bytes, last_used=excluded.last_used"#,
+        params![path, entries as i64, bytes as i64, now],
+    )?;
+    Ok(())
+}
+
+pub fn log_audit(
+    connection: &Connection,
+    algorithm: &str,
+    target: &str,
+    method: &str,
+    found: bool,
+    attempts: usize,
+    total_candidates: usize,
+    elapsed_sec: f64,
+    rate_hps: f64,
+    wordlist: Option<&str>,
+) -> Result<()> {
+    let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+    // Plaintext retention and encrypted retention remain opt-in in the Python
+    // implementation. The Rust engine intentionally writes neither by default.
+    connection.execute(
+        r#"INSERT INTO crack_sessions
+           (ts_utc, hash_algo, target_hash, method, found, plaintext,
+            plaintext_encrypted, attempts, total_candidates, elapsed_sec,
+            rate_hps, workers, engine, wordlist, salt_used, user_note)
+           VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, ?6, ?7, ?8, ?9, 1, 'sequential', ?10, NULL, NULL)"#,
+        params![
+            now, algorithm, target, method, if found { 1 } else { 0 },
+            attempts as i64, total_candidates as i64, elapsed_sec,
+            rate_hps, wordlist,
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn history(connection: &Connection, limit: Option<usize>) -> Result<Vec<AuditRow>> {
+    let mut statement = connection.prepare(
+        r#"SELECT id, ts_utc, hash_algo, target_hash, method, found,
+                  plaintext, (plaintext_encrypted IS NOT NULL),
+                  attempts, total_candidates, elapsed_sec, rate_hps,
+                  workers, engine, wordlist, salt_used, user_note
+           FROM crack_sessions ORDER BY id DESC LIMIT COALESCE(?1, -1)"#,
+    )?;
+    let rows = statement.query_map(params![limit.map(|n| n as i64)], |row| {
+        Ok(AuditRow {
+            id: row.get(0)?,
+            ts_utc: row.get(1)?,
+            hash_algo: row.get(2)?,
+            target_hash: row.get(3)?,
+            method: row.get(4)?,
+            found: row.get::<_, i64>(5)? != 0,
+            plaintext: row.get(6)?,
+            plaintext_encrypted: row.get::<_, i64>(7)? != 0,
+            attempts: row.get(8)?,
+            total_candidates: row.get(9)?,
+            elapsed_sec: row.get(10)?,
+            rate_hps: row.get(11)?,
+            workers: row.get(12)?,
+            engine: row.get(13)?,
+            wordlist: row.get(14)?,
+            salt_used: row.get(15)?,
+            user_note: row.get(16)?,
+        })
+    })?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+}
+
+pub fn stats(connection: &Connection) -> Result<AuditStats> {
+    let (sessions, recovered, attempts, average_elapsed, best_rate): (i64, i64, i64, f64, f64) =
+        connection.query_row(
+            r#"SELECT COUNT(*), COALESCE(SUM(found), 0),
+                      COALESCE(SUM(attempts), 0), COALESCE(AVG(elapsed_sec), 0),
+                      COALESCE(MAX(rate_hps), 0) FROM crack_sessions"#,
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )?;
+    let wordlists_tracked: i64 = connection.query_row(
+        "SELECT COUNT(*) FROM wordlist_stats", [], |row| row.get(0),
+    )?;
+    Ok(AuditStats {
+        sessions, recovered, attempts, average_elapsed, best_rate, wordlists_tracked,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn python_schema_can_be_opened_and_read() {
+        let directory = tempdir().unwrap();
+        let db_path = directory.path().join("audit_log.db");
+        let connection = open(Some(&db_path)).unwrap();
+        log_wordlist(&connection, "fixture.txt", 2, 10).unwrap();
+        log_audit(&connection, "md5", "0cc175b9c0f1b6a831c399e269772661",
+                  "dictionary", true, 1, 2, 0.01, 100.0, Some("fixture.txt")).unwrap();
+        let rows = history(&connection, Some(10)).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].found);
+        assert_eq!(rows[0].plaintext, None);
+        assert_eq!(stats(&connection).unwrap().wordlists_tracked, 1);
+    }
+}
