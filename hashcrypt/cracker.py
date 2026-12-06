@@ -510,6 +510,7 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
         "workers": worker_count,
         "engine": engine,
         "total_candidates": total,
+        "candidate_offset": start_index + attempts,
         "aborted": aborted,
     }
 
