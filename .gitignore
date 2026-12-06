@@ -9,6 +9,9 @@ dist/
 venv/
 
 # Runtime artifacts
+*.db
+*.db-shm
+*.db-wal
 data/audit_log.db
 *.log
 
