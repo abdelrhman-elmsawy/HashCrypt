@@ -1351,7 +1351,7 @@ def t_webapp():
           and "<script>" not in dashboard_html)
     check("dashboard explains heuristic identification scores",
           "Scores are heuristic rankings, not probabilities."
-          in dashboard_html)
+          in dashboard_js)
     check("dashboard renders the refreshed workspace heading",
           "Hash auditing workspace" in dashboard_html
           and "LOCAL WORKSPACE" in dashboard_html)
