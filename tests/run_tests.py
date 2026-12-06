@@ -307,6 +307,12 @@ def t_webapp():
     check("dashboard page loads", response.status_code == 200)
     response = client.get("/status")
     check("initial job state is idle", response.status_code == 200 and response.get_json()["state"] == "idle")
+    response = client.get("/status", headers={"Host": "attacker.example"})
+    check("dashboard rejects non-loopback Host on status reads",
+          response.status_code == 403)
+    response = client.get("/history", headers={"Host": "attacker.example"})
+    check("dashboard rejects non-loopback Host on history reads",
+          response.status_code == 403)
     bundled_wordlist = webapp._resolve_wordlist(None)
     check("dashboard finds packaged demo wordlist",
           bundled_wordlist is not None and os.path.isfile(bundled_wordlist))
