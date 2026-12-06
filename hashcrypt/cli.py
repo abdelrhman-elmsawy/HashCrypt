@@ -14,7 +14,9 @@ Run `hashcrypt --help` or `hashcrypt crack --help` for full option lists.
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
+import json
 import os
 import re
 import sqlite3
@@ -654,6 +656,95 @@ def cmd_history(args) -> int:
     return 0
 
 
+def cmd_export(args) -> int:
+    """Export filtered audit records as CSV or JSON.
+
+    Plaintext is omitted unless the operator explicitly opts in. Encrypted
+    values are decrypted only when --decrypt-plaintext is requested.
+    """
+    db = None
+    try:
+        passphrase = (_prompt_encryption_passphrase(confirm=False)
+                      if getattr(args, "decrypt_plaintext", False) else None)
+        db = storage.AuditDB(
+            args.db, encryption_passphrase=passphrase)
+        rows = db.history(
+            limit=None,
+            algo=getattr(args, "algo", None),
+            status=(None if args.status == "all" else args.status),
+            query=getattr(args, "query", None),
+            date_from=getattr(args, "date_from", None),
+            date_to=getattr(args, "date_to", None),
+        )
+        include_plaintext = (
+            getattr(args, "include_plaintext", False)
+            or getattr(args, "decrypt_plaintext", False)
+        )
+        if not include_plaintext:
+            rows = [{key: value for key, value in row.items()
+                     if key != "plaintext"} for row in rows]
+
+        if args.format == "json":
+            from datetime import datetime, timezone
+            payload = {
+                "exported_at": datetime.now(timezone.utc).isoformat(),
+                "count": len(rows),
+                "filters": {
+                    "algorithm": args.algo,
+                    "status": args.status,
+                    "query": args.query,
+                    "from": args.date_from,
+                    "to": args.date_to,
+                },
+                "history": rows,
+            }
+            rendered = json.dumps(payload, ensure_ascii=False, indent=2, default=str) + "\n"
+        else:
+            from io import StringIO
+            fields = [
+                "id", "ts_utc", "hash_algo", "target_hash", "found",
+                *(["plaintext"] if include_plaintext else []),
+                "plaintext_encrypted", "method", "attempts",
+                "total_candidates", "elapsed_sec", "rate_hps", "workers",
+                "engine", "wordlist", "salt_used", "user_note",
+            ]
+            buffer = StringIO(newline="")
+            writer = csv.DictWriter(buffer, fieldnames=fields, extrasaction="ignore")
+            writer.writeheader()
+            for row in rows:
+                record = dict(row)
+                record["found"] = "recovered" if record.get("found") else "failed"
+                for key, value in record.items():
+                    if not isinstance(value, str):
+                        continue
+                    probe = value.lstrip()
+                    while probe and (ord(probe[0]) < 32 or ord(probe[0]) == 127):
+                        probe = probe[1:]
+                    if probe[:1] in {"=", "+", "-", "@"}:
+                        record[key] = "'" + value
+                writer.writerow(record)
+            rendered = buffer.getvalue()
+
+        if args.output == "-":
+            sys.stdout.write(rendered)
+            if rendered and not rendered.endswith("\n"):
+                sys.stdout.write("\n")
+        else:
+            with open(args.output, "w", encoding="utf-8", newline="") as stream:
+                stream.write(rendered)
+        return 0
+    except (OSError, sqlite3.Error, storage.AuditEncryptionError, ValueError) as exc:
+        print(f"{RED}[!] Could not export audit history: {exc}{RESET}", file=sys.stderr)
+        return 2
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except (OSError, sqlite3.Error) as exc:
+                print(f"{YELLOW}[!] Could not close audit database cleanly: {exc}{RESET}",
+                      file=sys.stderr)
+
+
 def cmd_stats(args) -> int:
     """Aggregate audit statistics across the complete audit database."""
     if not os.path.exists(args.db):
@@ -833,6 +924,21 @@ def main(argv=None) -> int:
     p_hist.add_argument("--decrypt-plaintext", action="store_true",
                         help="prompt for a passphrase to unlock encrypted audit plaintext")
 
+    p_export = sub.add_parser("export", help="export filtered audit history as CSV or JSON")
+    p_export.add_argument("--format", choices=["csv", "json"], default="csv")
+    p_export.add_argument("--output", default="-",
+                          help="output file path, or - for standard output")
+    p_export.add_argument("--algo", help="filter by canonical algorithm name")
+    p_export.add_argument("--status", choices=["all", "recovered", "failed"], default="all")
+    p_export.add_argument("--query", help="case-insensitive substring filter for target hashes")
+    p_export.add_argument("--from-date", dest="date_from", help="inclusive UTC date (YYYY-MM-DD)")
+    p_export.add_argument("--to-date", dest="date_to", help="inclusive UTC date (YYYY-MM-DD)")
+    p_export.add_argument("--include-plaintext", action="store_true",
+                          help="include plaintext already stored in the audit database")
+    p_export.add_argument("--decrypt-plaintext", action="store_true",
+                          help="prompt to decrypt encrypted plaintext and include it in the export")
+    p_export.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
+
     p_stats = sub.add_parser("stats", help="aggregate audit-pass statistics")
     p_stats.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
 
@@ -847,7 +953,7 @@ def main(argv=None) -> int:
     p_web.add_argument("--port", type=int, default=5000)
 
     # accept `--no-color` either before or after the sub-command
-    for _p in (p_id, p_gen, p_crack, p_hashlist, p_hist, p_stats, p_benchmark, p_web):
+    for _p in (p_id, p_gen, p_crack, p_hashlist, p_hist, p_export, p_stats, p_benchmark, p_web):
         _p.add_argument("--no-color", action="store_true", default=argparse.SUPPRESS,
                         help=argparse.SUPPRESS)
 
@@ -858,7 +964,8 @@ def main(argv=None) -> int:
                           ("GREEN", "RED", "YELLOW", "CYAN", "BLUE", "MAGENTA",
                            "DIM", "BOLD", "RESET")})
 
-    print(_banner())
+    if args.cmd != "export":
+        print(_banner())
 
     try:
         if args.cmd == "identify":
@@ -867,6 +974,8 @@ def main(argv=None) -> int:
             return cmd_gen(args)
         if args.cmd == "history":
             return cmd_history(args)
+        if args.cmd == "export":
+            return cmd_export(args)
         if args.cmd == "stats":
             return cmd_stats(args)
         if args.cmd == "benchmark":
