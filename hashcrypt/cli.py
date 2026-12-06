@@ -289,7 +289,7 @@ def cmd_crack(args) -> int:
         if args.algo:
             algos = [cracker.resolve_algorithm(args.algo)]
         elif analysis.crackable and len(target) == 32:
-            algos = None        # MD5/NTLM ambiguous — try both
+            algos = None        # MD5/NTLM/MD4 ambiguous — try all compatible engines
         elif analysis.crackable:
             algos = [analysis.crackable]
         else:
@@ -532,7 +532,7 @@ def main(argv=None) -> int:
     p_crack.add_argument("hash")
     p_crack.add_argument("-w", "--wordlist", help="path to a dictionary wordlist")
     p_crack.add_argument("-a", "--algo",
-                         help="force algorithm (md5, ntlm, sha1, sha256, sha512, ...)")
+                         help="force algorithm (md5, md4, ntlm, sha1, sha256, sha512, ...)")
     p_crack.add_argument("-b", "--brute",
                          help="brute-force charset, e.g. '0123456789'")
     p_crack.add_argument("-l", "--lengths", nargs=2, type=int, metavar=("MIN", "MAX"),
