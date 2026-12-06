@@ -54,7 +54,8 @@ def search_hashlist(targets: list[str], algorithm: str, words: list[str],
                     salt: str = "", position: str = "append",
                     stop: threading.Event | None = None, progress_callback=None,
                     pause_event: threading.Event | None = None,
-                    start_index: int = 0) -> dict:
+                    start_index: int = 0,
+                    match_callback=None) -> dict:
     """Compare each candidate once against all remaining targets.
 
     Pause is cooperative and checked before every candidate. start_index and
@@ -93,6 +94,8 @@ def search_hashlist(targets: list[str], algorithm: str, words: list[str],
         for target in matched:
             matches[target] = word
             remaining.remove(target)
+            if match_callback:
+                match_callback(algorithm, target, word, index)
         if progress_callback and (candidate_offset % 256 == 0 or candidate_offset == total):
             progress_callback(candidate_offset, total)
         if not remaining:
@@ -184,7 +187,8 @@ def search_mixed_hashlist(targets: list[tuple[str, str]], words: list[str],
                           stop: threading.Event | None = None,
                           progress_callback=None,
                           pause_event: threading.Event | None = None,
-                          start_index: int = 0) -> dict:
+                          start_index: int = 0,
+                          match_callback=None) -> dict:
     """Compare candidates against multiple fast formats with pause/resume offsets.
 
     Attempt accounting is candidate-based: testing one word against several
@@ -236,6 +240,8 @@ def search_mixed_hashlist(targets: list[tuple[str, str]], words: list[str],
             for target in matched:
                 matches[(algorithm, target)] = word
                 active.discard(target)
+                if match_callback:
+                    match_callback(algorithm, target, word, index)
         if progress_callback and (candidate_offset % 256 == 0 or candidate_offset == total):
             progress_callback(candidate_offset, total)
         if not any(remaining_by_algorithm.values()):
