@@ -762,7 +762,7 @@ else:
 
         fields = [
             "id", "ts_utc", "hash_algo", "target_hash", "found", "plaintext",
-            "method", "attempts", "total_candidates", "elapsed_sec", "rate_hps",
+            "plaintext_encrypted", "method", "attempts", "total_candidates", "elapsed_sec", "rate_hps",
             "workers", "engine", "wordlist", "salt_used", "user_note",
         ]
         output = io.StringIO(newline="")
