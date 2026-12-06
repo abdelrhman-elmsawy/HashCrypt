@@ -276,7 +276,8 @@ else:
                             _job["algorithm"] = algo
                         result = cracker.crack_dictionary(
                             h, algo, words, workers=threads,
-                            progress_callback=cb, stop=stop_event,\n                            pause_event=_job["pause_event"])
+                            progress_callback=cb, stop=stop_event,
+                            pause_event=_job["pause_event"])
                         result["algorithm"] = algo
                         result["method"] = "dictionary"
                         pass_results.append(dict(result))
@@ -292,7 +293,8 @@ else:
                             _job["total"] = cracker._keyspace_size(len(charset), lo, hi)
                         result = cracker.crack_bruteforce(
                             h, algo, charset, lo, hi, workers=threads,
-                            progress_callback=cb, stop=stop_event,\n                            pause_event=_job["pause_event"])
+                            progress_callback=cb, stop=stop_event,
+                            pause_event=_job["pause_event"])
                         result["algorithm"] = algo
                         result["method"] = "bruteforce"
                         pass_results.append(dict(result))
