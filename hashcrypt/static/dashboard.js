@@ -252,10 +252,15 @@ function submitHash(ev) {
 
 let sessionActionInFlight = false;
 let statusRequestVersion = 0;
+let checkpointStatusRequestVersion = 0;
 function beginSessionAction() {
   sessionActionInFlight = true;
   statusRequestVersion += 1;
   setSessionActionControlsDisabled(true);
+}
+function beginCheckpointAction() {
+  checkpointStatusRequestVersion += 1;
+  beginSessionAction();
 }
 function setSessionActionControlsDisabled(disabled) {
   ["pausebtn", "resumebtn", "stopbtn", "resume-saved-btn", "discard-saved-btn"]
@@ -297,21 +302,27 @@ function requestStop() {
 
 
 async function checkSavedCheckpoint() {
+  const requestVersion = ++checkpointStatusRequestVersion;
   try {
     const response = await fetch("/checkpoint");
-    const state = await response.json();
+    let state;
+    try { state = await response.json(); }
+    catch (_) { throw new Error("dashboard returned an invalid checkpoint response"); }
+    // Only the most recent checkpoint lookup may update the saved-job controls.
+    if (requestVersion !== checkpointStatusRequestVersion) return;
     $("saved-checkpoint-row").hidden = !response.ok || !state.available;
     if (state.available) {
       $("resume-saved-btn").textContent =
         "Resume saved " + state.phase + " checkpoint · " + fmt(state.candidate_index) + " checked";
     }
   } catch (_) {
+    if (requestVersion !== checkpointStatusRequestVersion) return;
     $("saved-checkpoint-row").hidden = true;
   }
 }
 async function resumeSavedCheckpoint() {
   if (sessionActionInFlight) return;
-  beginSessionAction();
+  beginCheckpointAction();
   const startWasDisabled = $("go").disabled;
   $("go").disabled = true;
   let resumed = false;
@@ -341,7 +352,7 @@ async function resumeSavedCheckpoint() {
 }
 async function discardSavedCheckpoint() {
   if (sessionActionInFlight) return;
-  beginSessionAction();
+  beginCheckpointAction();
   try {
     const response = await fetch("/discard-checkpoint", {method:"POST"});
     let result;
