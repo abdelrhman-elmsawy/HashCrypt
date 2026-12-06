@@ -9,6 +9,9 @@ dist/
 venv/
 
 # Runtime artifacts
+.env
+.env.*
+!.env.example
 *.db
 *.db-shm
 *.db-wal
