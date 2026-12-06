@@ -445,7 +445,8 @@ else:
         if algo_input:
             return [algo_input]
         if len(h) == 32:
-            return ["md5", "ntlm", "md4", "lm"]
+            # Keep automatic mode on fast raw digests. LM remains explicitly selectable.
+            return ["md5", "ntlm", "md4"]
         return [analysis.crackable]
 
 
@@ -847,6 +848,8 @@ else:
             if not salt:
                 return jsonify(error="the selected salted format requires a salt value"), 400
             salt_pos = cracker.salt_position_for_algorithm(algo)
+        elif algo in cracker.SLOW_ALGOS and salt:
+            return jsonify(error="LM and adaptive formats do not accept an external salt"), 400
 
         raw_rules = request.form.getlist("rules") if hasattr(request.form, "getlist") else [request.form.get("rules", "")]
         if len(raw_rules) == 1 and isinstance(raw_rules[0], str) and "," in raw_rules[0]:
@@ -863,6 +866,10 @@ else:
                 wordlist_path, max_bytes=10 * 1024 * 1024, max_entries=250_000)
             if rules:
                 words = mutations.mutate_candidates(words, rules)
+            if algo in cracker.SLOW_ALGOS and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+                raise ValueError(
+                    f"LM and adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
+                )
         except (OSError, ValueError, RuntimeError) as exc:
             return jsonify(error=str(exc)), 400
 
