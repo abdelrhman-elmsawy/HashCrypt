@@ -347,7 +347,7 @@ The GitHub Actions workflow is configured to test the supported Python matrix (3
 
 - Only test hashes you own or are authorized to assess.
 - Keep wordlists and audit databases out of public repositories unless you have verified that they contain no sensitive or restricted data.
-- The audit database can store recovered plaintext values. Protect it with appropriate filesystem permissions and delete it securely when it is no longer required.
+- Recovered plaintext is kept in memory during the active session and is not written to the audit database unless `--store-plaintext` is explicitly enabled. Treat any database created with that option as sensitive.
 - The web dashboard has no authentication or authorization layer. Use it locally only.
 - Do not use HashCrypt as a password-storage system. For application password storage, use a dedicated password-hashing scheme such as Argon2id, scrypt, or bcrypt with appropriate parameters.
 
@@ -358,4 +358,4 @@ This project is distributed under the MIT License. See [LICENSE](LICENSE) for th
 
 ## Project provenance and attribution
 
-This repository is a continued development of the original HashCrypt project by Muadh Mohamed. The original MIT license and copyright notice are retained in `LICENSE`. This repository preserves the original project's attribution; subsequent changes are maintained in this fork.
+This repository continues development of the original HashCrypt project with permission. The current copyright notice is maintained in `LICENSE`, and subsequent development and maintenance of this repository are led by Abdelrhman Elmsawy.
