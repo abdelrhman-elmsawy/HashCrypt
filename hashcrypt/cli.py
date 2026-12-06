@@ -304,8 +304,8 @@ def cmd_crack(args) -> int:
             words = cracker.load_wordlist(args.wordlist)
             print(f"{c_C('[*] Wordlist')}   : {args.wordlist} "
                   f"({len(words):,} unique entries)")
-        except FileNotFoundError as e:
-            print(f"{RED}[!] {e}{RESET}")
+        except OSError as e:
+            print(f"{RED}[!] Could not read wordlist: {e}{RESET}")
             return 2
 
     if not words and not args.brute:
