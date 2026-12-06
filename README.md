@@ -60,8 +60,13 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Manual light/dark dashboard theme with remembered local preference.
 - Windows one-click dashboard launcher ([Start-HashCrypt.bat](Start-HashCrypt.bat)) included in the portable ZIP.
 - Cooperative cancellation using `Ctrl+C` in the CLI or the Stop control in the dashboard.
-- Dashboard pause/resume while the process remains open, plus crash-safe local checkpoints that can be resumed after restarting the dashboard.
-- Persistent dashboard checkpoints record configuration and candidate offsets only; recovered plaintext is not stored in the checkpoint.
+- Cooperative pause/resume for both single-target and multi-target hashlist dashboard jobs.
+- Crash-safe dashboard checkpoints can restore single-target dictionary/brute-force jobs and mixed-format hashlist jobs after restarting the dashboard.
+- Hashlist checkpoints verify source-file signatures and recovered candidate indexes on restore; they never store recovered plaintext.
+- Dashboard upload controls save bounded UTF-8 wordlists and hashlists in private local storage, with 10 MiB per-file and 100 MiB total caps.
+- Server-authoritative hash-format catalog, clear-all audit history, and a packaged Dashboard changelog page.
+- CLI CSV/JSON history export with algorithm, status, target substring, and UTC date filters; recovered plaintext remains excluded unless explicitly opted in.
+- Configurable planned-candidate budget for CLI and Dashboard searches: default 1,000,000, hard maximum 10,000,000.
 - Exact brute-force checkpoint offsets use the dashboard's single-worker execution path to preserve a contiguous, verifiable candidate prefix.
 - Optional Flask dashboard for submitting jobs and viewing their status.
 - Optional password-protected, single-operator remote mode for self-managed hosting.
