@@ -94,3 +94,136 @@ def search_hashlist(targets: list[str], algorithm: str, words: list[str],
         "workers": 1,
         "engine": "sequential",
     }
+
+
+def load_mixed_hashlist(path: str, default_algorithm: str | None = None,
+                        max_bytes: int = MAX_HASHLIST_BYTES,
+                        max_entries: int = MAX_HASHES) -> list[tuple[str, str]]:
+    """Load unique algorithm-qualified targets for a mixed one-pass audit.
+
+    Lines use algorithm:hex_digest. Bare digests require a default algorithm.
+    Adaptive and externally salted formats remain single-format workflows.
+    """
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"hashlist not found: {path}")
+    if os.path.getsize(path) > max_bytes:
+        raise ValueError(f"hashlist exceeds the {max_bytes}-byte size limit")
+
+    fallback = cracker.resolve_algorithm(default_algorithm) if default_algorithm else None
+    targets: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    with open(path, "r", encoding="utf-8", errors="replace") as stream:
+        for line_no, raw in enumerate(stream, 1):
+            value = raw.strip()
+            if not value or value.startswith("#"):
+                continue
+            if ":" in value:
+                name, digest = value.split(":", 1)
+                try:
+                    algorithm = cracker.resolve_algorithm(name.strip())
+                except (ValueError, KeyError) as exc:
+                    raise ValueError(
+                        f"unsupported algorithm prefix at line {line_no}: {name!r}"
+                    ) from exc
+                digest = digest.strip()
+            else:
+                if fallback is None:
+                    raise ValueError(
+                        f"hash at line {line_no} has no algorithm prefix; "
+                        "use algorithm:hash or provide --algo"
+                    )
+                algorithm, digest = fallback, value
+
+            if algorithm in cracker.ADAPTIVE_ALGOS:
+                raise ValueError(
+                    f"adaptive format {algorithm} at line {line_no} is not supported "
+                    "in mixed hashlists; audit it as a single target"
+                )
+            if algorithm in cracker.SALTED_ALGORITHMS:
+                raise ValueError(
+                    f"salted format {algorithm} at line {line_no} is not supported "
+                    "in mixed hashlists; use a single-algorithm salted hashlist"
+                )
+            if not cracker.validate_hash_target(digest, algorithm):
+                raise ValueError(
+                    f"invalid {algorithm} hash at line {line_no}: target format or length is invalid"
+                )
+
+            target = (algorithm, digest.lower())
+            if target not in seen:
+                if len(targets) >= max_entries:
+                    raise ValueError(f"hashlist exceeds the {max_entries}-entry limit")
+                seen.add(target)
+                targets.append(target)
+
+    if not targets:
+        raise ValueError("hashlist contains no valid targets")
+    return targets
+
+
+def search_mixed_hashlist(targets: list[tuple[str, str]], words: list[str],
+                          stop: threading.Event | None = None,
+                          progress_callback=None) -> dict:
+    """Compare each candidate once against targets from multiple fast formats.
+
+    Attempt accounting is candidate-based: testing one word against several
+    algorithms still counts as one candidate pass.
+    """
+    remaining_by_algorithm: dict[str, set[str]] = {}
+    normalized_targets: list[tuple[str, str]] = []
+    for algorithm, target in targets:
+        algorithm = cracker.resolve_algorithm(algorithm)
+        if algorithm in cracker.ADAPTIVE_ALGOS or algorithm in cracker.SALTED_ALGORITHMS:
+            raise ValueError(f"{algorithm} is not supported in mixed hashlists")
+        if not cracker.validate_hash_target(target, algorithm):
+            raise ValueError(f"invalid {algorithm} target")
+        key = (algorithm, target.lower())
+        normalized_targets.append(key)
+        remaining_by_algorithm.setdefault(algorithm, set()).add(target.lower())
+    if not normalized_targets:
+        raise ValueError("hashlist contains no valid targets")
+
+    matches: dict[tuple[str, str], str] = {}
+    started = time.perf_counter()
+    attempts = 0
+    total = len(words)
+
+    for word in words:
+        if stop is not None and stop.is_set():
+            break
+        attempts += 1
+        for algorithm, active in remaining_by_algorithm.items():
+            if not active:
+                continue
+            digest = cracker.compute_digest(word, algorithm)
+            if algorithm == "lm":
+                matched = [target for target in active if digest.startswith(target)]
+            else:
+                matched = [digest] if digest in active else []
+            for target in matched:
+                matches[(algorithm, target)] = word
+                active.discard(target)
+        if not any(remaining_by_algorithm.values()):
+            break
+        if progress_callback and (attempts % 256 == 0 or attempts == total):
+            progress_callback(attempts, total)
+
+    if progress_callback:
+        progress_callback(attempts, total)
+    remaining = {
+        (algorithm, target)
+        for algorithm, hashes in remaining_by_algorithm.items()
+        for target in hashes
+    }
+    elapsed = max(time.perf_counter() - started, 1e-9)
+    return {
+        "matches": matches,
+        "unmatched": remaining,
+        "attempts": attempts,
+        "total_candidates": total,
+        "elapsed": elapsed,
+        "rate": attempts / elapsed,
+        "aborted": bool(stop is not None and stop.is_set() and remaining),
+        "workers": 1,
+        "engine": "sequential",
+    }
