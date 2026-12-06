@@ -521,7 +521,13 @@ def t_cli_database_errors():
                 closed.append(True)
 
         original_audit_db = cli.storage.AuditDB
+        original_crack_dictionary = cli.cracker.crack_dictionary
         cli.storage.AuditDB = FailingSessionAuditDB
+        cli.cracker.crack_dictionary = lambda *args, **kwargs: {
+            "found": True, "plaintext": "demo", "attempts": 1,
+            "total_candidates": 1, "elapsed": 0.01, "rate": 100.0,
+            "workers": 1, "engine": "sequential", "aborted": False,
+        }
         try:
             output = StringIO()
             with redirect_stdout(output):
@@ -534,9 +540,11 @@ def t_cli_database_errors():
                 ))
         finally:
             cli.storage.AuditDB = original_audit_db
+            cli.cracker.crack_dictionary = original_crack_dictionary
         check("scan result survives audit write failure",
               crack_code == 0 and "PASSWORD" in output.getvalue()
-              and "Audit logging failed" in output.getvalue())
+              and "Audit logging failed" in output.getvalue(),
+              repr(output.getvalue()))
         check("audit database closes after a write failure", closed == [True])
 
 
