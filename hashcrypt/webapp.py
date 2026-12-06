@@ -534,7 +534,7 @@ else:
             record = dict(row)
             record["found"] = "recovered" if record.get("found") else "failed"
             for key, value in record.items():
-                if isinstance(value, str) and value.lstrip(" \\t\\r\\n")[:1] in {"=", "+", "-", "@"}:
+                if isinstance(value, str) and value.lstrip(" " + chr(9) + chr(10) + chr(13))[:1] in {"=", "+", "-", "@"}:
                     # Prevent spreadsheet formula execution in exported text fields.
                     record[key] = "'" + value
             writer.writerow(record)
