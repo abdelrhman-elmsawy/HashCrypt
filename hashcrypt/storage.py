@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS crack_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_target ON crack_sessions(target_hash);
 CREATE INDEX IF NOT EXISTS idx_sessions_ts     ON crack_sessions(ts_utc);
+CREATE INDEX IF NOT EXISTS idx_sessions_algo_found_ts
+    ON crack_sessions(hash_algo, found, ts_utc);
 
 CREATE TABLE IF NOT EXISTS wordlist_stats (
     path        TEXT PRIMARY KEY,
@@ -193,11 +195,13 @@ class AuditDB:
             clauses.append("instr(lower(target_hash), lower(?)) > 0")
             params.append(query)
         if date_from:
-            clauses.append("substr(ts_utc, 1, 10) >= ?")
-            params.append(date_from)
+            lower_date = datetime.strptime(date_from, "%Y-%m-%d").date()
+            clauses.append("ts_utc >= ?")
+            params.append(lower_date.isoformat() + " 00:00:00 UTC")
         if date_to:
-            clauses.append("substr(ts_utc, 1, 10) <= ?")
-            params.append(date_to)
+            upper_date = datetime.strptime(date_to, "%Y-%m-%d").date() + timedelta(days=1)
+            clauses.append("ts_utc < ?")
+            params.append(upper_date.isoformat() + " 00:00:00 UTC")
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY id DESC"
@@ -247,10 +251,11 @@ class AuditDB:
                       SUM(found) AS recovered,
                       SUM(attempts) AS attempts
                FROM crack_sessions
-               WHERE substr(ts_utc, 1, 10) BETWEEN ? AND ?
+               WHERE ts_utc >= ? AND ts_utc < ?
                GROUP BY substr(ts_utc, 1, 10)
                ORDER BY day ASC""",
-            (start_text, end_text),
+            (start_text + " 00:00:00 UTC",
+             (today + timedelta(days=1)).isoformat() + " 00:00:00 UTC"),
         ).fetchall()
         daily_by_date = {row["day"]: dict(row) for row in daily_rows}
 
