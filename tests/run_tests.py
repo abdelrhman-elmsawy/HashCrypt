@@ -127,6 +127,15 @@ def t_engines():
     check("thread stop callback restored",
           cracker._STOP_HIT is previous_stop)
 
+    mp_stopped = threading.Event()
+    mp_stopped.set()
+    mp_res = cracker.crack_dictionary(
+        cracker.compute_digest("never", "md5"), "md5", ["a", "b", "c"],
+        workers=2, use_processes=True, stop=mp_stopped
+    )
+    check("pre-cancelled multiprocessing dictionary aborts",
+          mp_res["aborted"] and mp_res["attempts"] == 0)
+
     # Unified crack() with auto-identification + fallback chain
     res = cracker.universal_crack(
         cracker.compute_digest("hello123", "ntlm"),
