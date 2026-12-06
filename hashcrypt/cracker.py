@@ -318,7 +318,7 @@ def _probe_block(words, target_hash: str, algorithm: str,
         # small multiprocessing task.
         if index % 128 == 0:
             while pause_event is not None and pause_event.is_set() and not _STOP_HIT():
-                pause_event.wait(0.1)
+                time.sleep(0.1)
             if _STOP_HIT():
                 raise SearchAborted()
         candidate = _salted(word, salt, position)
@@ -724,7 +724,7 @@ def _probe_brute_slice(n, start, end, charset, target_hash, algorithm,
     for idx in range(start, end):
         if (idx - start) % 128 == 0:
             while pause_event is not None and pause_event.is_set() and not _STOP_HIT():
-                pause_event.wait(0.1)
+                time.sleep(0.1)
             if _STOP_HIT():
                 raise SearchAborted()
         word = _word_at_index(idx, charset, n)
