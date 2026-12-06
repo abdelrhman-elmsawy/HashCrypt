@@ -579,6 +579,19 @@ def t_webapp():
     response = client.get("/history", headers={"Host": "attacker.example"})
     check("dashboard rejects non-loopback Host on history reads",
           response.status_code == 403)
+    original_history_db = webapp.storage.AuditDB
+    class FailingHistoryDB:
+        def __init__(self, *args, **kwargs):
+            raise OSError("simulated history database failure")
+    webapp.storage.AuditDB = FailingHistoryDB
+    try:
+        response = client.get("/history")
+        check("history API returns a controlled error when storage is unavailable",
+              response.status_code == 503
+              and "simulated history database failure" in
+              response.get_json().get("error", ""))
+    finally:
+        webapp.storage.AuditDB = original_history_db
     bundled_wordlist = webapp._resolve_wordlist(None)
     check("dashboard finds packaged demo wordlist",
           bundled_wordlist is not None and os.path.isfile(bundled_wordlist))
