@@ -43,4 +43,4 @@ hashcrypt = "hashcrypt.cli:main"
 packages = ["hashcrypt"]
 
 [tool.setuptools.package-data]
-hashcrypt = ["templates/*.html"]
+hashcrypt = ["templates/*.html", "data/*.txt"]
