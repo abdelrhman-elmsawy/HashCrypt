@@ -1,7 +1,6 @@
 """One-pass dictionary search for multiple authorized audit hashes."""
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import threading
@@ -22,10 +21,9 @@ def load_hashlist(path: str, algorithm: str, max_bytes: int = MAX_HASHLIST_BYTES
         raise FileNotFoundError(f"hashlist not found: {path}")
     if os.path.getsize(path) > max_bytes:
         raise ValueError(f"hashlist exceeds the {max_bytes}-byte size limit")
-    if algorithm in ("md4", "md5", "ntlm"):
-        expected = 32
-    else:
-        expected = hashlib.new(cracker.HASHLIB_ALGOS[algorithm]).digest_size * 2
+    # Use the same digest implementation as the search engine so formats
+    # with portable fallback implementations work on every supported OS.
+    expected = len(cracker.compute_digest("", algorithm))
     targets, seen = [], set()
     with open(path, "r", encoding="utf-8", errors="replace") as stream:
         for line_no, raw in enumerate(stream, 1):
