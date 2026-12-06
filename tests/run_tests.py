@@ -330,6 +330,12 @@ def t_webapp():
         headers={"Origin": "https://attacker.example", "Host": "localhost"}
     )
     check("dashboard rejects cross-origin POSTs", response.status_code == 403)
+    response = client.post(
+        "/identify", json={"hash": hashlib.md5(b"demo").hexdigest()},
+        headers={"Origin": "http://attacker.example", "Host": "attacker.example"}
+    )
+    check("dashboard rejects matching non-loopback Host and Origin",
+          response.status_code == 403)
     response = client.post("/identify", data="not-json", content_type="text/plain")
     check("identify handles non-JSON input", response.status_code == 400)
     response = client.post("/identify", json=["not", "an", "object"])
