@@ -356,23 +356,27 @@ def cmd_crack(args) -> int:
 
         # ---- brute-force pass -------------------------------------------------
         if not all_found and args.brute:
-            algo = algos[0] if algos else analysis.crackable or "md5"
+            brute_algos = (algos if algos is not None else
+                           (["md5", "ntlm", "md4"] if len(target) == 32
+                            else [analysis.crackable or "md5"]))
             keyspace = cracker._keyspace_size(len(args.brute), *args.lengths)
-            label = f"brute/{cracker.FRIENDLY_NAMES[algo]}"
             print(f"{c_C('[*] Brute-force keyspace')}  : {keyspace:,} candidates "
                   f"({len(args.brute)}^len {args.lengths[0]}..{args.lengths[1]})")
-            lp = LiveProgress(keyspace, cracker.FRIENDLY_NAMES[algo], label)
-            res = cracker.crack_bruteforce(
-                target, algo, args.brute, *args.lengths, workers=args.threads,
-                use_processes=args.processes, salt=args.salt or "",
-                position=args.salt_pos, progress_callback=lp, stop=stop)
-            total_result = res
-            res["algorithm"], res["method"], res["target"] = algo, "bruteforce", target
-            lp.finish(res["found"], res["plaintext"], res.get("aborted", False))
-            if res.get("aborted"):
-                return 130
-            if res["found"]:
-                all_found = res
+            for algo in brute_algos:
+                label = f"brute/{cracker.FRIENDLY_NAMES[algo]}"
+                lp = LiveProgress(keyspace, cracker.FRIENDLY_NAMES[algo], label)
+                res = cracker.crack_bruteforce(
+                    target, algo, args.brute, *args.lengths, workers=args.threads,
+                    use_processes=args.processes, salt=args.salt or "",
+                    position=args.salt_pos, progress_callback=lp, stop=stop)
+                total_result = res
+                res["algorithm"], res["method"], res["target"] = algo, "bruteforce", target
+                lp.finish(res["found"], res["plaintext"], res.get("aborted", False))
+                if res.get("aborted"):
+                    return 130
+                if res["found"]:
+                    all_found = res
+                    break
 
         # ---- report -----------------------------------------------------------
         if all_found:
