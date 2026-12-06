@@ -647,7 +647,7 @@ html[data-theme="light"] .result.bad{background:#fef2f2;border-color:#fecaca}
         <label for="algo">Hash algorithm <span class="optional">AUTO BY DEFAULT</span></label>
         <input id="algo" type="text" spellcheck="false" list="algos"
                placeholder="Leave blank to identify automatically" autocomplete="off">
-        <div class="field-help">For ambiguous 32-character hex hashes, auto mode checks MD5, NTLM, raw MD4, and full-length LM. Salted formats must be selected explicitly.</div>
+        <div class="field-help">For ambiguous 32-character hex hashes, auto mode checks MD5, NTLM, and raw MD4. Select LM explicitly when appropriate. Salted formats must be selected explicitly.</div>
         <datalist id="algos">
           <option>md5</option><option>md4</option><option>ntlm</option><option>lm</option><option>sha1</option>
           <option>sha224</option><option>sha256</option><option>sha384</option>
@@ -1064,7 +1064,7 @@ function autoFit() {
   }
   const charset = $("charset").value.trim() || "abcdefghijklmnopqrstuvwxyz0123456789";
   $("charset").value = charset;
-  const algorithmCount = !algorithm && hash.length === 32 ? 4 : 1;
+  const algorithmCount = !algorithm && hash.length === 32 ? 3 : 1;
   const limit = 10000000;
   let total = 0, maxLength = 0;
   for (let length = 1; length <= 8; length++) {
