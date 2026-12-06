@@ -2271,6 +2271,14 @@ def t_checkpoint_storage():
         except CheckpointError:
             rejected = True
         check("checkpoint reports corrupt JSON without silently resetting", rejected)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(" " * (1024 * 1024 + 1))
+        try:
+            load_checkpoint(path)
+            rejected = False
+        except CheckpointError:
+            rejected = True
+        check("checkpoint rejects oversized files before JSON parsing", rejected)
 
 
 
@@ -2309,6 +2317,7 @@ def t_webapp_checkpoint_api():
         tampered_cases = [
             ("boolean candidate offset", {"candidate_index": True}),
             ("negative candidate offset", {"candidate_index": -1}),
+            ("candidate offset beyond wordlist", {"candidate_index": 99}),
             ("boolean algorithm offset", {"algorithm_index": False}),
             ("out-of-range algorithm offset", {"algorithm_index": 99}),
             ("invalid thread count", {"config": {"threads": True}}),
