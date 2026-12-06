@@ -115,7 +115,7 @@ jobs:
           tmp="$(mktemp -d)"
           db="$tmp/shared-audit.db"
           wordlist="$tmp/interop-words.txt"
-          printf 'password\\n' > "$wordlist"
+          printf 'password\n' > "$wordlist"
           export HASHCRYPT_INTEROP_DB="$db"
           python - <<'PY'
           import os
