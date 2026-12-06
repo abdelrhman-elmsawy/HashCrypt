@@ -61,7 +61,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 
 ### Built-in candidate-search engine
 
-The built-in engine supports the following digest algorithms:
+The built-in engine supports the following digest algorithms. SHA-512/224 and SHA-512/256 are distinct standardized SHA-512 variants, not truncated outputs of ordinary SHA-512.
 
 | Family | Supported algorithms |
 |---|---|
@@ -69,7 +69,7 @@ The built-in engine supports the following digest algorithms:
 | MD4 | Raw MD4 digest |
 | Windows credentials | NTLM |
 | SHA-1 | SHA-1 |
-| SHA-2 | SHA-224, SHA-256, SHA-384, SHA-512 |
+| SHA-2 | SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224, SHA-512/256 |
 | SHA-3 | SHA3-224, SHA3-256, SHA3-384, SHA3-512 |
 | BLAKE2 | BLAKE2b, BLAKE2s |
 
