@@ -1,0 +1,119 @@
+# Changelog
+
+All notable HashCrypt changes are documented here.
+
+## Unreleased
+
+### Added
+- Mixed-algorithm Hashlist parsing with algorithm-qualified lines (algorithm:hash), optional fallback algorithm for legacy bare-hash files, and per-target algorithm metadata in CLI, Dashboard results, and SQLite history.
+- Shared candidate-pass accounting across algorithms, including optimized LM full/half-hash lookup.
+- Regression coverage for mixed MD5, SHA-256, NTLM, unmatched targets, duplicate entries, parser validation, CLI persistence, and Dashboard execution.
+
+### Improved
+- Make portable-bundle smoke tests read the version from package metadata and verify the dashboard health, CSS, and JavaScript endpoints.
+- Improve light-theme contrast for analytics, reports, security notes, filters, navigation hover states, and copy controls; keep disabled controls legible.
+- Stack audit controls and brute-force inputs cleanly on narrow 320–480px viewports, and make benchmark and analytics controls fill the available mobile width.
+- Make algorithm-comparison and benchmark tables keyboard-focusable scroll regions, with touch-friendly horizontal scrolling on narrow screens.
+- Fetch global audit summary statistics only on initial load and after an audit completes, rather than on every History filter change.
+- Ignore stale audit-summary responses so older requests cannot overwrite newer dashboard metrics.
+- Pause dashboard status polling while the tab is hidden, then refresh immediately when the dashboard becomes visible again.
+- Serialize dashboard audit creation, pause/resume/stop controls, and saved-checkpoint actions to prevent overlapping state changes.
+- Ignore stale live-status and checkpoint-availability responses after newer actions, and keep new audits locked while a restored session is active.
+- Reconcile rejected audit submissions against the authoritative server state instead of resetting a still-active session.
+
+### Fixed
+- Require the Windows launcher health check to identify a HashCrypt response before reusing the default local dashboard port.
+- Transition paused dashboard audits to stopping when a stop request is received, keeping the live session state aligned with the stop signal.
+- Prevent saved-checkpoint controls from reappearing after an older availability request returns.
+- Reject checkpoint deletion while an audit is starting, running, stopping, or paused.
+
+### Tests
+- Verify the local dashboard health endpoint returns HTTP 200 with a JSON `status: ok` response.
+- Added a backend regression for stopping an audit while it is paused.
+- Verify dictionary and brute-force workers exit immediately when cancelled during a paused wait.
+- Added light-theme regression checks for analytics/filter contrast, visible disabled controls, refresh-button styling, and keyboard focus.
+- Added a dashboard regression check for compact 320–360px and 480px layouts, including action buttons, brute-force inputs, and history filters.
+- Added a dashboard regression check for labeled, keyboard-accessible analytics table scroll regions and touch-scrolling support.
+- Added dashboard regressions for independent History summary refresh, stale summary responses, visibility-aware polling, stale status/checkpoint responses, active-session control locking, rejected submissions, and checkpoint deletion during active audits.
+
+### Limits
+- Mixed mode intentionally excludes externally salted and adaptive bcrypt/sha512crypt/phpass targets; existing single-algorithm salted hashlist support remains available.
+- LM mixed-hashlist runs retain the existing 128-candidate cap.
+
+## 2.3.0 — 2026-12-06
+
+### Added
+- One-pass Hashlist mode in the Dashboard for multiple targets sharing one hash format.
+- Eight explicit salted MD5/SHA-1/SHA-256/SHA-512 formats with fixed password+salt or salt+password ordering.
+- Optional Passlib-backed bcrypt, sha512crypt and phpass verification, plus LM 16-character half-hash and 32-character full-hash support.
+- Dashboard ETA, a bounded Auto-fit action, salt/mutation inputs, and a remembered light/dark theme.
+- `Start-HashCrypt.bat` for one-click Windows Dashboard startup; included in the Windows portable archive.
+
+### Security and limits
+- Adaptive and LM searches are capped at 128 candidates per run.
+- bcrypt cost is capped at 12, sha512crypt rounds at 1,000,000, and phpass cost at 12.
+- Dashboard Hashlist and wordlist inputs use the existing server-built trusted-file index.
+- Adaptive hashes embed their salts; external salt input is rejected for adaptive/LM formats.
+- Rust and GPU backends are not part of this release; the candidate engine remains Python.
+
+### Tests
+- Added salted-format test vectors, adaptive verification/work-factor tests, LM half-hash tests, and Dashboard Hashlist/mutation/salted-flow coverage.
+
+## 2.2.2 — 2026-12-06
+
+### Fixed
+- Stage portable releases as drafts, upload Windows and Linux archives plus SHA-256 checksums, and publish only after all assets are attached. This avoids attempts to modify a published immutable release.
+- Supersede the empty immutable `v2.2.1` release with `v2.2.2`, which carries the complete portable downloads.
+
+## 2.2.1 — 2026-12-06
+
+### Security
+- Resolved all 13 CodeQL code-scanning alerts by restricting dashboard wordlist selection to server-indexed trusted files, hiding internal exception details from API responses, and granting CI jobs only the repository read permission they need.
+- Added cross-platform path-normalization coverage for trusted wordlists on Windows and Linux.
+
+### Fixed
+- Added a protected remote dashboard mode with HTTP Basic Authentication, exact hostname allowlist, HTTPS-only same-origin mutations, and non-cacheable responses.
+- Hashlist CLI audit logging now explicitly opens and closes SQLite storage instead of treating AuditDB as a context manager; added an end-to-end persistence regression test.
+
+### Added
+- Added Windows x64 and Linux x86_64 one-file release packaging, including automated CLI/dashboard smoke tests and SHA-256 checksums for published release assets.
+- Added regression coverage for PBKDF2 work-factor type/range validation and tampered encrypted-audit KDF metadata.
+- Optional AES-256-GCM encryption for recovered audit plaintext, using per-record random salt/nonce, PBKDF2-HMAC-SHA256 key derivation, and authenticated binding to the algorithm and target hash.
+- CLI passphrase prompts and environment-based dashboard/history unlocking; encrypted entries remain redacted when locked.
+- Backward-compatible SQLite migration adding the encrypted-plaintext column without changing existing audit rows.
+- Filter-aware JSON export for complete dashboard audit history, alongside the existing CSV export.
+- Local dashboard benchmark with bounded per-algorithm runtime, loopback/same-origin protections, and no audit persistence.
+- Added SHA-512/224 and SHA-512/256 digest engines, identification candidates, dashboard selection, and test vectors.
+- Added a portable RIPEMD-160 digest engine, CLI/dashboard selection, hashlist support, and standardized test vectors.
+- Bounded dictionary mutation rules (case variants, leetspeak, numeric and year suffixes) with deduplication and a 250,000-candidate cap.
+- Local synthetic per-algorithm benchmark command with bounded duration and no audit persistence.
+- Crash-safe dashboard checkpoints with automatic periodic saves and explicit resume/discard controls after a dashboard restart.
+- Exact dictionary and brute-force candidate offsets; dashboard brute-force checkpoints use one worker to guarantee contiguous progress.
+- Wordlist fingerprint validation prevents resuming a checkpoint against a changed or missing wordlist.
+- Checkpoint restart/resume lifecycle tests for dictionary and brute-force dashboard jobs.
+
+## 2.2.0 — 2026-12-06
+
+### Added
+- Pre-flight brute-force keyspace estimates with explicit multi-algorithm pass counts and workload warnings.
+- All-time audit summary metrics in the local dashboard.
+- Audit-history search by partial target hash, algorithm, result, and inclusive UTC date range.
+- CSV export for all rows matching the active history filters, with spreadsheet-formula neutralization and non-cacheable responses.
+- Per-algorithm audit comparisons covering recovered and failed passes, attempts, average elapsed time, and average hash rate.
+- Daily audit activity trends with selectable 7-, 30-, and 90-day UTC periods, including zero-activity dates.
+
+### Improved
+- SQLite indexes and range-based timestamp queries for more efficient audit-history filtering and daily reporting.
+- Audit-pass aggregation across ambiguous MD5, NTLM, and raw MD4 auto-mode runs.
+- Dashboard result summaries and audit-history wording to distinguish individual algorithm passes from a user-requested run.
+
+### Verified
+- Self-test suite across Python 3.9, 3.10, 3.11, 3.12, and 3.13.
+- Windows compatibility checks on Python 3.9 and 3.13.
+- Source and wheel distribution builds, installed-wheel smoke checks, dashboard JavaScript syntax, and CLI smoke tests.
+
+### Security and use
+- HashCrypt remains intended for authorized coursework, controlled labs, and security assessments.
+- The unauthenticated web dashboard is restricted to loopback access; it is not a public-facing service.
+- Recovered plaintext remains excluded from audit storage unless the operator explicitly opts in.
+- The project remains classified as Beta; this release does not claim production certification.
