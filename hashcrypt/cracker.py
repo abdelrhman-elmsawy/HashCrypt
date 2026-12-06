@@ -83,7 +83,8 @@ SALTED_ALGORITHMS = {
     "sha512_pass_salt": ("sha512", "append"),
     "sha512_salt_pass": ("sha512", "prepend"),
 }
-ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass", "lm"}
+ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"}
+SLOW_ALGOS = ADAPTIVE_ALGOS | {"lm"}
 MAX_ADAPTIVE_CANDIDATES = 1000
 _ADAPTIVE_HANDLERS: dict = {}
 
@@ -410,11 +411,11 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
 
 def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
     """Compare a candidate with a raw digest or Passlib adaptive verifier."""
+    if algorithm == "lm":
+        full_digest = _adaptive_handler("lm").hash(candidate).lower()
+        return full_digest[:len(target_hash)] == target_hash.lower()
     if algorithm in ADAPTIVE_ALGOS:
         handler = _adaptive_handler(algorithm)
-        if algorithm == "lm":
-            full_digest = handler.hash(candidate).lower()
-            return full_digest[:len(target_hash)] == target_hash.lower()
         try:
             return bool(handler.verify(candidate, target_hash))
         except (TypeError, ValueError):
@@ -424,9 +425,9 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
 
 def compute_digest(word: str, algorithm: str) -> str:
     """Hash one plaintext candidate with the requested raw or salted format."""
+    if algorithm == "lm":
+        return _adaptive_handler("lm").hash(word).lower()
     if algorithm in ADAPTIVE_ALGOS:
-        if algorithm == "lm":
-            return _adaptive_handler("lm").hash(word).lower()
         raise ValueError(
             f"{algorithm} uses an encoded adaptive target; use verify_candidate()"
         )
@@ -615,7 +616,7 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
     if algorithm not in ADAPTIVE_ALGOS:
         target_hash = target_hash.lower()
     total = len(words)
-    if algorithm in ADAPTIVE_ALGOS and total - start_index > MAX_ADAPTIVE_CANDIDATES:
+    if algorithm in SLOW_ALGOS and total - start_index > MAX_ADAPTIVE_CANDIDATES:
         raise ValueError(
             f"{algorithm} is intentionally limited to {MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
         )
@@ -805,7 +806,7 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
     if base < 1:
         raise ValueError("charset is empty")
     total = _keyspace_size(base, min_len, max_len)
-    if algorithm in ADAPTIVE_ALGOS and total - start_index > MAX_ADAPTIVE_CANDIDATES:
+    if algorithm in SLOW_ALGOS and total - start_index > MAX_ADAPTIVE_CANDIDATES:
         raise ValueError(
             f"{algorithm} is intentionally limited to {MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
         )
