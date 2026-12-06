@@ -1,33 +1,36 @@
-# HashCrypt 2.2.2
+# HashCrypt 2.3.0
 
-HashCrypt 2.2.2 is the portable release for Windows x64 and Linux x86_64.
+HashCrypt 2.3.0 is a feature release for Windows x64 and Linux x86_64.
 
 ## Downloads
 
-- **Windows x64:** `hashcrypt-2.2.2-windows-x64.zip` — portable `hashcrypt.exe`, local dashboard, demo wordlist, README, and license.
-- **Linux x86_64:** `hashcrypt-2.2.2-linux-x86_64.tar.gz` — portable `hashcrypt` executable, local dashboard, demo wordlist, README, and license.
+- **Windows x64:** `hashcrypt-2.3.0-windows-x64.zip` — portable `hashcrypt.exe`, `Start-HashCrypt.bat`, local dashboard, demo wordlist, README, and license.
+- **Linux x86_64:** `hashcrypt-2.3.0-linux-x86_64.tar.gz` — portable `hashcrypt` executable, local dashboard, demo wordlist, README, and license.
 - **SHA-256:** `SHA256SUMS.txt` verifies both archives.
 
-## Included
+## New features
 
-- Hash identification and authorized dictionary/brute-force audit workflows.
-- CLI and local Flask dashboard.
-- SQLite audit history and crash-safe local checkpoints.
-- Optional encrypted audit plaintext support.
-- Multiprocessing support in the packaged executables.
+- One-pass Hashlist mode is now available in the local Dashboard as well as the CLI.
+- Eight explicit salted fast-hash formats cover MD5, SHA-1, SHA-256, and SHA-512 using password+salt or salt+password order.
+- Optional Passlib-backed bcrypt, sha512crypt, and phpass verification, plus LM full and half hashes.
+- Work-factor validation rejects excessive bcrypt, sha512crypt, and phpass costs. Slow formats are limited to 128 candidates per run.
+- Dashboard ETA, bounded brute-force Auto-fit, mutation rule selection, and a remembered light/dark theme.
+- Windows one-click startup: double-click `Start-HashCrypt.bat` to launch the local Dashboard and browser.
 
 ## Security and quality
 
-- Resolved all 13 CodeQL code-scanning alerts reported during the 2.2.2 release preparation.
-- CI tests pass across Python 3.9–3.13, including Windows compatibility jobs.
-- Packaged builds are smoke-tested for version output, hash identification, multiprocessing, and local dashboard startup.
+- The Dashboard keeps wordlist and hashlist file access inside server-indexed trusted directories.
+- Audit plaintext remains excluded unless explicitly enabled; hashlist entries are recorded as individual audit rows.
+- CI tests cover salted, LM, adaptive and hashlist paths across Python 3.9–3.13 and Windows compatibility jobs.
+- Portable builds are smoke-tested for version output, identification, multiprocessing, and local Dashboard startup.
 
 ## Important notes
 
 - These are portable console applications, not native desktop GUI installers.
 - Windows x64 executable is not code-signed; Windows SmartScreen may show an unknown-publisher warning.
 - Linux executable is built on Ubuntu 22.04 and targets x86_64 systems with compatible glibc.
-- The dashboard in each application binds to localhost by default. GitHub Pages is a separate static download website and does not run the Python backend.
+- The Dashboard in each application binds to localhost by default. GitHub Pages is a separate static download website and does not run the Python backend.
+- This release includes the Python candidate-search backend; a Rust backend and GPU acceleration are not included.
 - Recovered plaintext is not retained in audit history by default.
 
 Use HashCrypt only for coursework, controlled labs, and security assessments you own or are explicitly authorized to perform.
