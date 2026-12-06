@@ -653,7 +653,7 @@
             <h4>Algorithm comparison · all time</h4>
             <div class="algo-report-wrap">
               <table class="algo-report-table">
-                <thead><tr><th>Algorithm</th><th>Passes</th><th>Recovery</th><th>Avg. speed</th></tr></thead>
+                <thead><tr><th>Algorithm</th><th>Passes</th><th>Recovered / Failed</th><th>Recovery</th><th>Attempts</th><th>Avg. time</th><th>Avg. speed</th></tr></thead>
                 <tbody id="algo-report-rows"></tbody>
               </table>
             </div>
@@ -1095,6 +1095,8 @@ function loadReports() {
       name.textContent = item.algorithm;
       const passes = document.createElement("td");
       passes.textContent = fmt(item.passes);
+      const outcomes = document.createElement("td");
+      outcomes.textContent = `${fmt(item.recovered)} / ${fmt(item.failed)}`;
       const rate = document.createElement("td");
       const rateText = document.createElement("span");
       rateText.className = "algo-rate-value";
@@ -1105,9 +1107,13 @@ function loadReports() {
       fill.style.width = Math.max(0, Math.min(100, Number(item.success_rate) || 0)) + "%";
       track.appendChild(fill);
       rate.append(rateText, track);
+      const attempts = document.createElement("td");
+      attempts.textContent = fmt(item.attempts);
+      const elapsed = document.createElement("td");
+      elapsed.textContent = (Number(item.average_elapsed) || 0).toFixed(3) + "s";
       const speed = document.createElement("td");
       speed.textContent = fmtRate(item.average_rate);
-      tr.append(name, passes, rate, speed);
+      tr.append(name, passes, outcomes, rate, attempts, elapsed, speed);
       rows.appendChild(tr);
     });
 
