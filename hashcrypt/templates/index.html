@@ -341,6 +341,7 @@ function submitHash(ev) {
   });
   $("go").disabled = true; $("stopbtn").disabled = false;
   $("result").className = "result";
+  $("result").replaceChildren();
   $("histempty").textContent = "";
   fetch("/crack", {method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"}, body})
