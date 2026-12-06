@@ -86,7 +86,7 @@ The identifier recognizes additional formats and markers, including bcrypt, Unix
 
 ```powershell
 git clone https://github.com/abdelrhman-elmsawy/HashCrypt.git
-cd Hash-Cracker
+cd HashCrypt
 
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -103,7 +103,7 @@ python -m pip install -e ".[web]"
 
 ```bash
 git clone https://github.com/abdelrhman-elmsawy/HashCrypt.git
-cd Hash-Cracker
+cd HashCrypt
 
 python3 -m venv .venv
 source .venv/bin/activate
