@@ -824,6 +824,40 @@ def t_storage():
                 wrong_db.close()
             check("incorrect passphrase cannot decrypt authenticated audit data",
                   wrong_passphrase_rejected)
+
+            # KDF work factors are attacker-controlled envelope metadata.
+            # Reject malformed/out-of-policy values before running PBKDF2.
+            invalid_work_factors = (
+                0, 1, 99_999, 2_000_001, -1, True, False, 100_000.0, "600000",
+            )
+            for work_factor in invalid_work_factors:
+                try:
+                    storage._derive_encryption_key(
+                        passphrase, b"\\x00" * 16, work_factor)
+                    rejected_work_factor = False
+                except storage.AuditEncryptionError:
+                    rejected_work_factor = True
+                check(
+                    f"encrypted audit rejects invalid KDF work factor {work_factor!r}",
+                    rejected_work_factor,
+                )
+
+            # Changing only the embedded iteration count must not trigger an
+            # expensive derivation; it must fail at the envelope validation.
+            tampered_iterations = bytearray(raw_ciphertext)
+            iteration_offset = len(storage._ENCRYPTION_MAGIC) + 16
+            tampered_iterations[iteration_offset:iteration_offset + 4] = (
+                (2_000_001).to_bytes(4, "big"))
+            try:
+                storage._decrypt_plaintext(
+                    bytes(tampered_iterations), passphrase, "sha256", "c" * 64)
+                tampered_work_factor_rejected = False
+            except storage.AuditEncryptionError:
+                tampered_work_factor_rejected = True
+            check(
+                "encrypted audit rejects tampered KDF metadata before derivation",
+                tampered_work_factor_rejected,
+            )
         else:
             check("encrypted audit storage is an optional secure extra",
                   True)
