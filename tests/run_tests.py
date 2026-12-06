@@ -763,7 +763,7 @@ def t_cli_database_errors():
 
         wordlist_path = os.path.join(d, "known-word.txt")
         with open(wordlist_path, "w", encoding="utf-8") as fh:
-            fh.write("demo\\n")
+            fh.write("demo\n")
 
         closed = []
         class FailingSessionAuditDB:
@@ -904,7 +904,7 @@ def t_cli_wordlist_errors():
     with tempfile.TemporaryDirectory() as d:
         wordlist_path = os.path.join(d, "small.txt")
         with open(wordlist_path, "w", encoding="utf-8") as fh:
-            fh.write("not-a-match\\n")
+            fh.write("not-a-match\n")
         from contextlib import redirect_stdout
         from io import StringIO
         md4_target = cracker.compute_digest("b", "md4")
@@ -1824,8 +1824,8 @@ def t_hashlist():
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "targets.txt")
         with open(path, "w", encoding="utf-8") as fh:
-            fh.write("# authorized lab targets\\n" + targets[0] + "\\n" +
-                     targets[0].upper() + "\\n" + targets[1] + "\\n")
+            fh.write("# authorized lab targets\n" + targets[0] + "\n" +
+                     targets[0].upper() + "\n" + targets[1] + "\n")
         loaded = load_hashlist(path, "sha256")
         check("hashlist loader ignores comments and deduplicates targets",
               loaded == targets)
@@ -1844,7 +1844,7 @@ def t_hashlist():
         check("hashlist search supports prefix salts", salted[0] in salt_result["matches"])
         try:
             with open(path, "w", encoding="utf-8") as fh:
-                fh.write("not-a-hash\\n")
+                fh.write("not-a-hash\n")
             load_hashlist(path, "sha256")
             invalid_rejected = False
         except ValueError:
