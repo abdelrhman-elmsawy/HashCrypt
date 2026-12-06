@@ -278,6 +278,8 @@ By default, HashCrypt stores its SQLite audit database in a per-user data direct
 
 Set `HASHCRYPT_DATA_DIR` to use a custom directory. An existing checkout database at `data/audit_log.db` is kept as the active database for backward compatibility; it is not automatically moved or copied. You can also select a database explicitly with the CLI `--db PATH` option.
 
+When an ambiguous 32-character hexadecimal hash is tested against multiple compatible algorithms, each completed algorithm pass is stored as its own audit row. CLI and dashboard summaries aggregate attempts, candidate counts, and elapsed time across all passes in that run.
+
 The audit data includes fields such as:
 
 - Timestamp, algorithm, target hash, and search method.
