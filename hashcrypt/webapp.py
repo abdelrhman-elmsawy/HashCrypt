@@ -1432,6 +1432,16 @@ else:
             ), 503
         if payload is None:
             return jsonify(available=False)
+        if payload.get("mode") == "hashlist":
+            valid, reason = _valid_dashboard_hashlist_checkpoint(payload)
+            if not valid:
+                return jsonify(available=False, error=reason), 409
+            return jsonify(
+                available=True, phase="hashlist",
+                candidate_index=payload.get("candidate_index", 0),
+                algorithm_index=0,
+                algorithm=payload.get("config", {}).get("algo") or "mixed",
+            )
         valid, reason = _valid_dashboard_checkpoint(payload)
         if not valid:
             return jsonify(available=False, error=reason), 409
@@ -1449,6 +1459,11 @@ else:
             return jsonify(error="saved checkpoint could not be loaded"), 503
         if payload is None:
             return jsonify(error="no saved checkpoint is available"), 404
+        if payload.get("mode") == "hashlist":
+            valid, reason = _valid_dashboard_hashlist_checkpoint(payload)
+            if not valid:
+                return jsonify(error=reason), 409
+            return _start_hashlist_job(payload["config"], payload)
         valid, reason = _valid_dashboard_checkpoint(payload)
         if not valid:
             return jsonify(error=reason), 409
@@ -1472,6 +1487,13 @@ else:
                 return jsonify(error="pause is unavailable for this job"), 409
             event.set()
             _job["state"] = "paused"
+            save_hashlist = _job.get("mode") == "hashlist"
+        if save_hashlist:
+            try:
+                _save_hashlist_checkpoint_from_job()
+            except checkpoint.CheckpointError:
+                app.logger.exception("Unable to persist paused hashlist checkpoint")
+                return jsonify(error="paused hashlist could not be saved"), 503
         return jsonify(ok=True, state="paused")
 
 
