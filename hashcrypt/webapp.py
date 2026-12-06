@@ -32,26 +32,34 @@ else:
     _job_lock = threading.Lock()
     _job: dict[str, Any] = {"state": "idle"}
 
+    def _request_host_is_loopback() -> bool:
+        """Accept requests only when their Host header names a loopback host."""
+        from urllib.parse import urlsplit
+        try:
+            hostname = urlsplit("//" + request.host).hostname
+        except ValueError:
+            return False
+        return hostname in {"127.0.0.1", "localhost", "::1"}
+
     def _same_origin_request() -> bool:
         """Reject cross-origin browser POSTs to the unauthenticated localhost UI.
 
-        Requests without an Origin header remain available for CLI/API clients;
-        browsers send Origin on cross-origin POSTs, which prevents drive-by job
-        submission from an unrelated website.
+        Requests without an Origin header remain available for CLI/API clients.
+        Host validation is performed separately for every route, including GETs,
+        to prevent DNS-rebinding access to local dashboard data.
         """
         origin = request.headers.get("Origin")
         if not origin:
             return True
         from urllib.parse import urlsplit
-        parsed = urlsplit(origin)
-        request_host = urlsplit("//" + request.host)
-        # Compare origins only after confirming the Host header itself names
-        # a loopback interface. Otherwise DNS-rebinding hostnames could match
-        # their own Origin while resolving to the local dashboard.
-        loopback_hosts = {"127.0.0.1", "localhost", "::1"}
+        try:
+            parsed = urlsplit(origin)
+            request_host = urlsplit("//" + request.host)
+        except ValueError:
+            return False
         return (
-            request_host.hostname in loopback_hosts
-            and parsed.hostname in loopback_hosts
+            request_host.hostname in {"127.0.0.1", "localhost", "::1"}
+            and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
             and parsed.scheme == request.scheme
             and parsed.netloc.lower() == request.host.lower()
             and parsed.username is None
@@ -59,7 +67,9 @@ else:
         )
 
     @app.before_request
-    def _protect_browser_posts():
+    def _protect_local_dashboard():
+        if not _request_host_is_loopback():
+            return jsonify(error="dashboard requests must use a loopback Host"), 403
         if request.method == "POST" and not _same_origin_request():
             return jsonify(error="cross-origin requests are not allowed"), 403
         return None
