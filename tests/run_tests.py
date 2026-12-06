@@ -793,6 +793,43 @@ def t_cli_database_errors():
         check("audit database closes after a write failure", closed == [True])
 
 
+def t_cli_multi_algorithm_audit():
+    print("- Phase 5: multi-algorithm CLI audit")
+    from hashcrypt import cli
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    with tempfile.TemporaryDirectory() as d:
+        wordlist_path = os.path.join(d, "small-wordlist.txt")
+        with open(wordlist_path, "w", encoding="utf-8") as fh:
+            fh.write("alpha\nbeta\ngamma\n")
+        db_path = os.path.join(d, "audit.db")
+        target = hashlib.md5(b"not-in-this-wordlist").hexdigest()
+        output = StringIO()
+        with redirect_stdout(output):
+            code = cli.cmd_crack(SimpleNamespace(
+                hash=target, algo=None, wordlist=wordlist_path,
+                brute=None, lengths=(1, 1), threads=1, processes=False,
+                salt=None, salt_pos="append", no_log=False,
+                store_plaintext=False, db=db_path, note=None,
+            ))
+
+        db = storage.AuditDB(db_path)
+        try:
+            rows = db.history(limit=10)
+            algorithms = {row["hash_algo"] for row in rows}
+            attempts = sum(row["attempts"] for row in rows)
+            check("CLI summary counts all ambiguous 32-hex algorithm passes",
+                  code == 1 and "9 attempts out of 9 candidates" in output.getvalue(),
+                  repr(output.getvalue()))
+            check("CLI audit stores one row for each attempted algorithm",
+                  len(rows) == 3 and algorithms == {"md5", "ntlm", "md4"}
+                  and attempts == 9
+                  and all(not row["found"] for row in rows))
+        finally:
+            db.close()
+
+
 def t_cli_input_validation():
     print("- Phase 5: CLI input validation")
     from hashcrypt import cli
@@ -1147,6 +1184,74 @@ def t_webapp():
         webapp._job.clear()
         webapp._job.update({"state": "idle"})
 
+def t_webapp_multi_algorithm_audit():
+    print("- Phase 5: multi-algorithm dashboard audit")
+    from hashcrypt import webapp
+    if webapp.Flask is None:
+        check("dashboard multi-algorithm audit requires Flask", False)
+        return
+
+    original_resolve = webapp._resolve_wordlist
+    original_loader = cracker.load_wordlist
+    original_dictionary = cracker.crack_dictionary
+    original_audit_db = webapp.storage.AuditDB
+
+    with tempfile.TemporaryDirectory() as d:
+        db_path = os.path.join(d, "dashboard-audit.db")
+        webapp._resolve_wordlist = lambda path: path or "fixture-wordlist.txt"
+        cracker.load_wordlist = lambda *args, **kwargs: ["alpha", "beta", "gamma"]
+
+        def no_match_dictionary(target_hash, algorithm, words, **kwargs):
+            return {
+                "found": False, "plaintext": None,
+                "attempts": len(words), "total_candidates": len(words),
+                "elapsed": 0.01, "rate": len(words) / 0.01,
+                "workers": 1, "engine": "sequential", "aborted": False,
+            }
+
+        cracker.crack_dictionary = no_match_dictionary
+        webapp.storage.AuditDB = lambda: original_audit_db(db_path)
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+        try:
+            client = webapp.app.test_client()
+            target = hashlib.md5(b"not-in-this-wordlist").hexdigest()
+            response = client.post("/crack", data={
+                "hash": target, "wordlist": "fixture-wordlist.txt",
+            })
+            deadline = time.time() + 3
+            state = None
+            while time.time() < deadline:
+                state = client.get("/status").get_json()
+                if state.get("state") in ("done", "error", "aborted"):
+                    break
+                time.sleep(0.01)
+
+            check("dashboard summary aggregates all ambiguous-hash passes",
+                  response.status_code == 200 and state is not None
+                  and state.get("state") == "done"
+                  and state.get("attempts") == 9
+                  and state.get("total") == 9
+                  and state.get("pass_count") == 3)
+            db = original_audit_db(db_path)
+            try:
+                rows = db.history(limit=10)
+                check("dashboard audit stores every attempted algorithm",
+                      len(rows) == 3
+                      and {row["hash_algo"] for row in rows}
+                          == {"md5", "ntlm", "md4"}
+                      and sum(row["attempts"] for row in rows) == 9)
+            finally:
+                db.close()
+        finally:
+            webapp._resolve_wordlist = original_resolve
+            cracker.load_wordlist = original_loader
+            cracker.crack_dictionary = original_dictionary
+            webapp.storage.AuditDB = original_audit_db
+            webapp._job.clear()
+            webapp._job.update({"state": "idle"})
+
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -1155,9 +1260,11 @@ if __name__ == "__main__":
     t_md4_fallback()
     t_storage()
     t_cli_database_errors()
+    t_cli_multi_algorithm_audit()
     t_cli_input_validation()
     t_cli_wordlist_errors()
     t_webapp()
+    t_webapp_multi_algorithm_audit()
 
     print(f"\n{PASS} passed, {FAIL} failed")
 
