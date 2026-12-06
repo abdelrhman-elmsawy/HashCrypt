@@ -86,6 +86,19 @@ jobs:
           Copy-Item $jsPath "$env:RUNNER_TEMP/hashcrypt-dashboard.js"
           node --check "$env:RUNNER_TEMP/hashcrypt-dashboard.js"
 
+  rust:
+    name: Rust crate tests
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Compile and run Rust tests
+        working-directory: rust
+        run: cargo test --all-targets --locked
+
   distributions:
     name: Build release distributions
     needs: tests
