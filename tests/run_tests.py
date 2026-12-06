@@ -1393,6 +1393,13 @@ def t_webapp():
     dashboard_js = dashboard_js_response.get_data(as_text=True)
     dashboard_js = dashboard_js.replace("\r\n", "\n")
     check("dashboard page loads", response.status_code == 200)
+    changelog_response = client.get("/changelog")
+    changelog_html = changelog_response.get_data(as_text=True)
+    check("changelog page renders packaged release history",
+          changelog_response.status_code == 200
+          and "Changelog" in changelog_html
+          and "2.3.0" in changelog_html
+          and "View source changelog" in changelog_html)
     check("dashboard styles and behavior load from packaged static assets",
           dashboard_css_response.status_code == 200
           and dashboard_js_response.status_code == 200
