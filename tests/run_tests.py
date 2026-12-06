@@ -457,6 +457,8 @@ def t_cli_wordlist_errors():
         wordlist_path = os.path.join(d, "small.txt")
         with open(wordlist_path, "w", encoding="utf-8") as fh:
             fh.write("not-a-match\\n")
+        from contextlib import redirect_stdout
+        from io import StringIO
         md4_target = cracker.compute_digest("b", "md4")
         output = StringIO()
         with redirect_stdout(output):
