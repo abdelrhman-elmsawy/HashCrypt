@@ -3581,7 +3581,8 @@ def t_dashboard_input_uploads():
                   response.status_code == 200 and wordlist_result.get("ok") is True
                   and wordlist_result.get("entries") == 3
                   and resolved_wordlist is not None
-                  and cracker.load_wordlist(resolved_wordlist) == ["alpha", "beta", "gamma"])
+                  and cracker.load_wordlist(resolved_wordlist) == ["alpha", "beta", "gamma"],
+                  f"status={response.status_code}, body={response.get_data(as_text=True)!r}")
 
             if resolved_wordlist and os.name == "posix":
                 permissions = os.stat(resolved_wordlist).st_mode & 0o777
@@ -3611,7 +3612,8 @@ def t_dashboard_input_uploads():
             check("hashlist upload preserves mixed algorithm targets",
                   response.status_code == 200 and hashlist_result.get("ok") is True
                   and hashlist_result.get("entries") == 2
-                  and parsed_targets == [("md5", md5_target), ("sha256", sha_target)])
+                  and parsed_targets == [("md5", md5_target), ("sha256", sha_target)],
+                  f"status={response.status_code}, body={response.get_data(as_text=True)!r}")
 
             response = client.post(
                 "/upload/wordlist",
@@ -3621,7 +3623,8 @@ def t_dashboard_input_uploads():
             )
             check("upload rejects non-UTF-8 input",
                   response.status_code == 400
-                  and "UTF-8" in response.get_json().get("error", ""))
+                  and "UTF-8" in response.get_json().get("error", ""),
+                  f"status={response.status_code}, body={response.get_data(as_text=True)!r}")
 
             response = client.post(
                 "/upload/wordlist",
@@ -3630,7 +3633,8 @@ def t_dashboard_input_uploads():
                 content_type="multipart/form-data",
             )
             check("upload rejects empty input",
-                  response.status_code == 400)
+                  response.status_code == 400,
+                  f"status={response.status_code}, body={response.get_data(as_text=True)!r}")
 
             response = client.post(
                 "/upload/hashlist",
@@ -3639,7 +3643,8 @@ def t_dashboard_input_uploads():
                 content_type="multipart/form-data",
             )
             check("upload rejects files with no usable entries",
-                  response.status_code == 400)
+                  response.status_code == 400,
+                  f"status={response.status_code}, body={response.get_data(as_text=True)!r}")
 
             response = client.post(
                 "/upload/wordlist",
@@ -3648,7 +3653,8 @@ def t_dashboard_input_uploads():
                 content_type="multipart/form-data",
             )
             check("upload enforces the 10 MiB per-file limit",
-                  response.status_code == 413)
+                  response.status_code == 413,
+                  f"status={response.status_code}, body={response.get_data(as_text=True)!r}")
 
             response = client.post(
                 "/upload/wordlist",
