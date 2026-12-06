@@ -3550,6 +3550,120 @@ def t_cli_candidate_budget():
         check("CLI enforces the ten-million hard candidate budget",
               hard_limit == 2 and "10,000,000" in output.getvalue())
 
+
+def t_dashboard_input_uploads():
+    print("- Phase 5: private Dashboard wordlist and hashlist uploads")
+    from io import BytesIO
+    from hashcrypt import webapp, hashlist as hashlist_module
+    if webapp.Flask is None:
+        check("dashboard file uploads require Flask", True)
+        return
+
+    original_data_dir = os.environ.get("HASHCRYPT_DATA_DIR")
+    with tempfile.TemporaryDirectory() as directory:
+        os.environ["HASHCRYPT_DATA_DIR"] = os.path.join(directory, "app-data")
+        client = webapp.app.test_client()
+        origin = {"Origin": "http://127.0.0.1"}
+        try:
+            wordlist_payload = b"alpha\nbeta\ngamma\n"
+            response = client.post(
+                "/upload/wordlist",
+                data={"file": (BytesIO(wordlist_payload), "my-words.txt")},
+                headers=origin,
+                content_type="multipart/form-data",
+            )
+            wordlist_result = response.get_json() or {}
+            resolved_wordlist = (
+                webapp._resolve_wordlist(wordlist_result.get("filename"))
+                if wordlist_result.get("filename") else None
+            )
+            check("wordlist upload stores a validated file in trusted app data",
+                  response.status_code == 200 and wordlist_result.get("ok") is True
+                  and wordlist_result.get("entries") == 3
+                  and resolved_wordlist is not None
+                  and cracker.load_wordlist(resolved_wordlist) == ["alpha", "beta", "gamma"])
+
+            if resolved_wordlist and os.name == "posix":
+                permissions = os.stat(resolved_wordlist).st_mode & 0o777
+                check("uploaded wordlists are owner-readable only",
+                      permissions == 0o600)
+
+            md5_target = hashlib.md5(b"alpha").hexdigest()
+            sha_target = hashlib.sha256(b"gamma").hexdigest()
+            hashlist_payload = (
+                f"md5:{md5_target}\nsha256:{sha_target}\n".encode("ascii")
+            )
+            response = client.post(
+                "/upload/hashlist",
+                data={"file": (BytesIO(hashlist_payload), "targets.txt")},
+                headers=origin,
+                content_type="multipart/form-data",
+            )
+            hashlist_result = response.get_json() or {}
+            resolved_hashlist = (
+                webapp._resolve_wordlist(hashlist_result.get("filename"))
+                if hashlist_result.get("filename") else None
+            )
+            parsed_targets = (
+                hashlist_module.load_mixed_hashlist(resolved_hashlist)
+                if resolved_hashlist else []
+            )
+            check("hashlist upload preserves mixed algorithm targets",
+                  response.status_code == 200 and hashlist_result.get("ok") is True
+                  and hashlist_result.get("entries") == 2
+                  and parsed_targets == [("md5", md5_target), ("sha256", sha_target)])
+
+            response = client.post(
+                "/upload/wordlist",
+                data={"file": (BytesIO(b"bad-\xff-text"), "invalid.txt")},
+                headers=origin,
+                content_type="multipart/form-data",
+            )
+            check("upload rejects non-UTF-8 input",
+                  response.status_code == 400
+                  and "UTF-8" in response.get_json().get("error", ""))
+
+            response = client.post(
+                "/upload/wordlist",
+                data={"file": (BytesIO(b""), "empty.txt")},
+                headers=origin,
+                content_type="multipart/form-data",
+            )
+            check("upload rejects empty input",
+                  response.status_code == 400)
+
+            response = client.post(
+                "/upload/hashlist",
+                data={"file": (BytesIO(b"# only a comment\n"), "empty-hashes.txt")},
+                headers=origin,
+                content_type="multipart/form-data",
+            )
+            check("upload rejects files with no usable entries",
+                  response.status_code == 400)
+
+            response = client.post(
+                "/upload/wordlist",
+                data={"file": (BytesIO(b"a" * (10 * 1024 * 1024 + 1)), "large.txt")},
+                headers=origin,
+                content_type="multipart/form-data",
+            )
+            check("upload enforces the 10 MiB per-file limit",
+                  response.status_code == 413)
+
+            response = client.post(
+                "/upload/wordlist",
+                data={"file": (BytesIO(b"alpha\n"), "cross-origin.txt")},
+                headers={"Origin": "http://attacker.example"},
+                content_type="multipart/form-data",
+            )
+            check("upload rejects cross-origin mutations",
+                  response.status_code == 403)
+        finally:
+            if original_data_dir is None:
+                os.environ.pop("HASHCRYPT_DATA_DIR", None)
+            else:
+                os.environ["HASHCRYPT_DATA_DIR"] = original_data_dir
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -3562,6 +3676,7 @@ if __name__ == "__main__":
     t_cli_candidate_budget()
     t_export_and_clear_history()
     t_dashboard_formats_and_clear_history()
+    t_dashboard_input_uploads()
     t_cli_encrypted_audit()
     t_cli_multi_algorithm_audit()
     t_cli_input_validation()
