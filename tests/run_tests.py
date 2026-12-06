@@ -1756,6 +1756,36 @@ def t_webapp_history_filters_and_export():
             webapp.storage.AuditDB = original_audit_db
 
 
+
+def t_benchmark():
+    print("- Phase 6: local algorithm benchmark")
+    from hashcrypt.benchmark import run_benchmark
+    results = run_benchmark(["md5", "sha256", "MD5"], seconds=0.01)
+    check("benchmark normalizes and de-duplicates selected algorithms",
+          len(results) == 2
+          and [row["algorithm"] for row in results] == ["md5", "sha256"])
+    check("benchmark returns positive measurements",
+          all(row["candidates"] > 0 and row["elapsed"] > 0 and row["rate"] > 0
+              for row in results))
+    for duration in (0, -1, 60.1, True, "1"):
+        try:
+            run_benchmark(["md5"], seconds=duration)
+        except ValueError:
+            valid = True
+        else:
+            valid = False
+        check(f"benchmark rejects invalid duration {duration!r}", valid)
+    for selected in ([], ["not-an-algorithm"]):
+        try:
+            run_benchmark(selected, seconds=0.01)
+        except ValueError:
+            valid = True
+        else:
+            valid = False
+        check(f"benchmark rejects invalid selection {selected!r}", valid)
+
+
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -1772,6 +1802,7 @@ if __name__ == "__main__":
     t_webapp_history_filters_and_export()
     t_webapp_reports()
     t_webapp_multi_algorithm_audit()
+    t_benchmark()
 
     print(f"\n{PASS} passed, {FAIL} failed")
 
