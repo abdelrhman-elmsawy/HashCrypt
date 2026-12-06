@@ -47,11 +47,11 @@ def save_checkpoint(path: str, payload: dict[str, Any]) -> None:
 def load_checkpoint(path: str) -> dict[str, Any] | None:
     """Load a checkpoint, returning None when no checkpoint exists."""
     try:
-        with open(path, "r", encoding="utf-8") as stream:
+        with open(path, "rb") as stream:
             raw = stream.read(MAX_CHECKPOINT_BYTES + 1)
-        if len(raw.encode("utf-8")) > MAX_CHECKPOINT_BYTES:
+        if len(raw) > MAX_CHECKPOINT_BYTES:
             raise CheckpointError("checkpoint exceeds the maximum supported size")
-        document = json.loads(raw)
+        document = json.loads(raw.decode("utf-8"))
     except FileNotFoundError:
         return None
     except CheckpointError:
