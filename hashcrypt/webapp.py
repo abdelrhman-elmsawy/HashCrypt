@@ -733,7 +733,11 @@ else:
             threads = int(form.get("threads", 4) or 4)
             min_len = int(form.get("minlen", 1) or 1)
             max_len = int(form.get("maxlen", 6) or 6)
-            candidate_budget = int(form.get("max_candidates", 1_000_000))
+            budget_default = (
+                10_000_000 if resume_payload and "max_candidates" not in form
+                else 1_000_000
+            )
+            candidate_budget = int(form.get("max_candidates", budget_default))
         except (TypeError, ValueError):
             return jsonify(error="threads, candidate lengths, and candidate budget must be integers"), 400
         if not 1 <= candidate_budget <= 10_000_000:
