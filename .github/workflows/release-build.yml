@@ -10,6 +10,7 @@ on:
       - "packaging/**"
       - "README-RELEASE.md"
       - "RELEASE-NOTES.md"
+      - "Start-HashCrypt.bat"
       - "LICENSE"
       - ".github/workflows/release-build.yml"
   workflow_dispatch:
@@ -38,10 +39,10 @@ jobs:
       - name: Install application and freezer
         run: |
           python -m pip install --upgrade pip
-          python -m pip install ".[web,secure]" "pyinstaller==6.22.3"
+          python -m pip install ".[web,secure,adaptive]" "pyinstaller==6.22.3"
       - name: Build Windows executable
         run: |
-          python -m PyInstaller --clean --noconfirm --onefile --console --name hashcrypt --hidden-import hashcrypt.webapp --collect-all hashcrypt --collect-all flask --collect-all cryptography hashcrypt/__main__.py
+          python -m PyInstaller --clean --noconfirm --onefile --console --name hashcrypt --hidden-import hashcrypt.webapp --collect-all hashcrypt --collect-all flask --collect-all cryptography --collect-all passlib --collect-all bcrypt hashcrypt/__main__.py
       - name: Test packaged CLI and dashboard
         run: python packaging/smoke_test_bundle.py dist/hashcrypt.exe
       - name: Create portable ZIP archive
@@ -50,6 +51,7 @@ jobs:
           $folder = "release\hashcrypt-$env:VERSION-windows-x64"
           New-Item -ItemType Directory -Force $folder | Out-Null
           Copy-Item dist\hashcrypt.exe "$folder\hashcrypt.exe"
+          Copy-Item Start-HashCrypt.bat "$folder\Start-HashCrypt.bat"
           Copy-Item README-RELEASE.md "$folder\README.txt"
           Copy-Item LICENSE "$folder\LICENSE"
           Compress-Archive -Path "$folder\*" -DestinationPath "dist\hashcrypt-$env:VERSION-windows-x64.zip" -Force
@@ -83,10 +85,10 @@ jobs:
       - name: Install application and freezer
         run: |
           python -m pip install --upgrade pip
-          python -m pip install ".[web,secure]" "pyinstaller==6.22.3"
+          python -m pip install ".[web,secure,adaptive]" "pyinstaller==6.22.3"
       - name: Build Linux executable
         run: |
-          python -m PyInstaller --clean --noconfirm --onefile --console --name hashcrypt --hidden-import hashcrypt.webapp --collect-all hashcrypt --collect-all flask --collect-all cryptography hashcrypt/__main__.py
+          python -m PyInstaller --clean --noconfirm --onefile --console --name hashcrypt --hidden-import hashcrypt.webapp --collect-all hashcrypt --collect-all flask --collect-all cryptography --collect-all passlib --collect-all bcrypt hashcrypt/__main__.py
           chmod +x dist/hashcrypt
       - name: Test packaged CLI and dashboard
         run: python packaging/smoke_test_bundle.py dist/hashcrypt
