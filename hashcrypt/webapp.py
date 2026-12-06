@@ -446,6 +446,59 @@ else:
         )
 
 
+    @app.route("/changelog")
+    def changelog():
+        """Render the packaged project changelog in the local dashboard shell."""
+        changelog_path = Path(__file__).resolve().parent / "data" / "changelog.md"
+        try:
+            raw = changelog_path.read_text(encoding="utf-8")
+        except OSError:
+            fallback = Path(__file__).resolve().parent.parent / "CHANGELOG.md"
+            try:
+                raw = fallback.read_text(encoding="utf-8")
+            except OSError:
+                raw = ""
+
+        entries = []
+        release = None
+        section = None
+        for raw_line in raw.splitlines():
+            line = raw_line.strip()
+            if line.startswith("# "):
+                continue
+            if line.startswith("## "):
+                release = {
+                    "title": line[3:].strip(),
+                    "intro": [],
+                    "sections": [],
+                }
+                entries.append(release)
+                section = None
+            elif line.startswith("### "):
+                if release is None:
+                    release = {"title": "Project history", "intro": [], "sections": []}
+                    entries.append(release)
+                section = {"title": line[4:].strip(), "items": []}
+                release["sections"].append(section)
+            elif line.startswith("- "):
+                if release is None:
+                    release = {"title": "Project history", "intro": [], "sections": []}
+                    entries.append(release)
+                if section is None:
+                    release["intro"].append(line[2:].strip())
+                else:
+                    section["items"].append(line[2:].strip())
+            elif line and release is not None:
+                if section is None:
+                    release["intro"].append(line)
+                else:
+                    section["items"].append(line)
+
+        return render_template(
+            "changelog.html", version=__version__, entries=entries,
+        )
+
+
     def _algorithm_candidates(h: str, algo_input: str | None, analysis) -> list[str]:
         """Return the ordered algorithms used by auto mode or an explicit choice."""
         if algo_input:
