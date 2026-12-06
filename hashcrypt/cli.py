@@ -582,7 +582,7 @@ def main(argv=None) -> int:
     p_crack.add_argument("-l", "--lengths", nargs=2, type=int, metavar=("MIN", "MAX"),
                          default=[1, 6], help="brute-force length range (1–8; MIN must not exceed MAX)")
     p_crack.add_argument("-t", "--threads", type=int, default=4,
-                         help="worker threads/processes (1–16)")
+                         help="worker count: brute-force threads, or process workers with --processes (1–16)")
     p_crack.add_argument("-p", "--processes", action="store_true",
                          help="use the multiprocess engine instead of threads")
     p_crack.add_argument("--salt", help="salt string appended/prepended to candidates")
