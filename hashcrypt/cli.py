@@ -353,7 +353,7 @@ def cmd_crack(args) -> int:
     if any(algo in cracker.SALTED_ALGORITHMS for algo in selected_algorithms) and not args.salt:
         print(f"{RED}[!] Selected salted format requires --salt.{RESET}")
         return 2
-    if any(algo in cracker.ADAPTIVE_ALGOS for algo in selected_algorithms) and args.salt:
+    if any(algo in cracker.SLOW_ALGOS for algo in selected_algorithms) and args.salt:
         print(f"{RED}[!] bcrypt, sha512crypt, phpass, and LM do not accept an external --salt.{RESET}")
         return 2
 
@@ -363,7 +363,7 @@ def cmd_crack(args) -> int:
     if wordlist_path:
         try:
             words = cracker.load_wordlist(wordlist_path)
-            if any(algo in cracker.ADAPTIVE_ALGOS for algo in selected_algorithms) and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+            if any(algo in cracker.SLOW_ALGOS for algo in selected_algorithms) and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
                 raise ValueError(
                     f"Adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} dictionary candidates per run."
                 )
