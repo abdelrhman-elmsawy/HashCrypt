@@ -485,6 +485,51 @@ def cmd_crack(args) -> int:
                 print(f"{YELLOW}[!] Could not close audit database cleanly: {e}{RESET}")
 
 
+def cmd_hashlist(args) -> int:
+    """Search one wordlist against many hashes in a single pass."""
+    from hashcrypt.hashlist import load_hashlist, search_hashlist
+    try:
+        algorithm = cracker.resolve_algorithm(args.algo)
+        targets = load_hashlist(args.hashlist, algorithm)
+        words = cracker.load_wordlist(args.wordlist)
+    except (OSError, ValueError) as exc:
+        print(f"{RED}[!] {exc}{RESET}")
+        return 2
+    print(f"{c_C('[*] Targets')}    : {len(targets):,} unique {algorithm} hashes")
+    print(f"{c_C('[*] Wordlist')}   : {len(words):,} unique candidates")
+    stop = threading.Event()
+    try:
+        result = search_hashlist(targets, algorithm, words, salt=args.salt or "",
+                                 position=args.salt_pos, stop=stop)
+    except KeyboardInterrupt:
+        stop.set()
+        print(f"\\n{YELLOW}[⏹] interrupted by user{RESET}")
+        return 130
+    print(f"{c_C('[*] Attempts')}   : {result['attempts']:,} candidates (one pass)")
+    print(f"{c_C('[*] Recovered')}  : {len(result['matches']):,} / {len(targets):,}")
+    for target, plaintext in result["matches"].items():
+        print(f"{GREEN}[✓]{RESET} {target} -> {plaintext}")
+    if result["unmatched"]:
+        print(f"{YELLOW}[i] Unmatched targets: {len(result['unmatched']):,}{RESET}")
+    if not args.no_log:
+        try:
+            with storage.AuditDB(args.db, store_plaintext=args.store_plaintext) as db:
+                db.log_wordlist(args.wordlist, len(words))
+                for target in targets:
+                    plaintext = result["matches"].get(target)
+                    db.log_session(storage.AuditRecord(
+                        algorithm=algorithm, target_hash=target, method="hashlist",
+                        found=plaintext is not None, plaintext=plaintext,
+                        attempts=result["attempts"], total_candidates=result["total_candidates"],
+                        elapsed_sec=result["elapsed"], rate_hps=result["rate"],
+                        workers=1, engine="sequential", wordlist=args.wordlist,
+                        salt_used=args.salt, user_note=args.note))
+            print(f"{DIM}[i] Audit records saved to {args.db}{RESET}")
+        except (OSError, sqlite3.Error) as exc:
+            print(f"{YELLOW}[!] Audit logging failed: {exc}{RESET}")
+    return 0 if not result["unmatched"] else 1
+
+
 def cmd_history(args) -> int:
     if not os.path.exists(args.db):
         print(f"{YELLOW}No audit database yet at {args.db}{RESET}")
@@ -637,6 +682,18 @@ def main(argv=None) -> int:
     p_crack.add_argument("--rules", nargs="+", choices=list(RULES) + ["all"],
                          help="apply bounded dictionary mutations: " + ", ".join(RULES) + ", all")
 
+    p_hashlist = sub.add_parser("hashlist", help="search one wordlist against multiple hashes in one pass")
+    p_hashlist.add_argument("hashlist", help="file containing one hexadecimal hash per line")
+    p_hashlist.add_argument("-w", "--wordlist", required=True, help="dictionary wordlist path")
+    p_hashlist.add_argument("-a", "--algo", required=True, help="hash algorithm shared by all targets")
+    p_hashlist.add_argument("--salt", help="prepend or append a simple salt to candidates")
+    p_hashlist.add_argument("--salt-pos", choices=["append", "prepend"], default="append")
+    p_hashlist.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
+    p_hashlist.add_argument("--no-log", action="store_true", help="skip audit database writes")
+    p_hashlist.add_argument("--store-plaintext", action="store_true",
+                            help="explicitly store recovered plaintext (sensitive)")
+    p_hashlist.add_argument("--note", help="free-text audit note")
+
     p_hist = sub.add_parser("history", help="review saved audit records")
     p_hist.add_argument("--found-only", action="store_true")
     p_hist.add_argument("--algo")
@@ -657,7 +714,7 @@ def main(argv=None) -> int:
     p_web.add_argument("--port", type=int, default=5000)
 
     # accept `--no-color` either before or after the sub-command
-    for _p in (p_id, p_gen, p_crack, p_hist, p_stats, p_benchmark, p_web):
+    for _p in (p_id, p_gen, p_crack, p_hashlist, p_hist, p_stats, p_benchmark, p_web):
         _p.add_argument("--no-color", action="store_true", default=argparse.SUPPRESS,
                         help=argparse.SUPPRESS)
 
