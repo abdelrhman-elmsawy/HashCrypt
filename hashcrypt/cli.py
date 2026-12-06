@@ -386,7 +386,7 @@ def cmd_crack(args) -> int:
             db = storage.AuditDB(
                 args.db, store_plaintext=getattr(args, "store_plaintext", False),
                 encryption_passphrase=encryption_passphrase)
-        except (OSError, sqlite3.Error) as e:
+        except (OSError, sqlite3.Error, storage.AuditEncryptionError) as e:
             print(f"{YELLOW}[!] Could not open audit DB ({e}); continuing without "
                   "logging.{RESET}")
 
