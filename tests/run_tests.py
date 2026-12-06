@@ -965,6 +965,14 @@ def t_webapp():
     check("dashboard clipboard reports success only after copy resolves",
           "await navigator.clipboard.writeText(t)" in dashboard_html
           and "Copy failed. Select the value and copy it manually." in dashboard_html)
+    check("dashboard renders the brute-force keyspace preview",
+          "Search space preview" in dashboard_html
+          and 'id="estimate-total"' in dashboard_html
+          and 'fetch("/estimate"' in dashboard_html)
+    check("dashboard renders all-time audit summary metrics",
+          'id="history-stats"' in dashboard_html
+          and 'id="hs-success"' in dashboard_html
+          and 'fetch("/stats"' in dashboard_html)
     response = client.get("/status")
     check("initial job state is idle", response.status_code == 200 and response.get_json()["state"] == "idle")
     response = client.get("/status", headers={"Host": "attacker.example"})
@@ -1278,6 +1286,132 @@ def t_webapp():
         webapp._job.clear()
         webapp._job.update({"state": "idle"})
 
+def t_webapp_estimate_and_stats():
+    print("- Phase 5: dashboard estimate and lifetime statistics")
+    from hashcrypt import webapp
+    if webapp.Flask is None:
+        check("dashboard estimate and stats require Flask", False)
+        return
+
+    client = webapp.app.test_client()
+    md5_target = hashlib.md5(b"preview-only").hexdigest()
+
+    response = client.post("/estimate", data={
+        "hash": md5_target, "charset": "ab", "minlen": "2", "maxlen": "3",
+    })
+    estimate = response.get_json()
+    check("auto estimate accounts for all ambiguous 32-hex algorithms",
+          response.status_code == 200
+          and estimate.get("algorithms") == ["md5", "ntlm", "md4"]
+          and estimate.get("algorithm_count") == 3)
+    check("estimate calculates exact per-algorithm and total keyspace",
+          estimate.get("candidates_per_algorithm") == 12
+          and estimate.get("total_candidates") == 36)
+
+    response = client.post("/estimate", data={
+        "hash": md5_target, "algo": "sha256",
+        "charset": "ab", "minlen": "2", "maxlen": "3",
+    })
+    forced = response.get_json()
+    check("explicit algorithm estimate uses one pass",
+          response.status_code == 200
+          and forced.get("algorithms") == ["sha256"]
+          and forced.get("total_candidates") == 12)
+
+    response = client.post("/estimate", data={
+        "hash": md5_target, "charset": "0123456789",
+        "minlen": "1", "maxlen": "7",
+    })
+    large = response.get_json()
+    check("estimate flags large search spaces without inventing an ETA",
+          response.status_code == 200
+          and large.get("warning_level") == "high"
+          and "take a long time" in large.get("warning", "")
+          and "eta" not in large)
+
+    response = client.post("/estimate", data={
+        "hash": md5_target, "charset": "aab", "minlen": "1", "maxlen": "2",
+    })
+    check("estimate rejects duplicate charset characters",
+          response.status_code == 400
+          and "duplicate" in response.get_json().get("error", ""))
+
+    response = client.post("/estimate", data={
+        "hash": "not-a-supported-hash", "charset": "ab",
+        "minlen": "1", "maxlen": "2",
+    })
+    check("auto estimate rejects unidentified hashes",
+          response.status_code == 400
+          and "select one explicitly" in response.get_json().get("error", ""))
+
+    response = client.post("/estimate", data={
+        "hash": md5_target, "charset": "ab", "minlen": "3", "maxlen": "2",
+    })
+    check("estimate rejects reversed candidate lengths",
+          response.status_code == 400)
+
+    response = client.post("/estimate", data={
+        "hash": md5_target, "minlen": "1", "maxlen": "2",
+    })
+    empty_charset = response.get_json()
+    check("estimate handles dictionary-only configuration",
+          response.status_code == 200
+          and empty_charset.get("enabled") is False
+          and empty_charset.get("total_candidates") == 0)
+
+    with tempfile.TemporaryDirectory() as d:
+        db_path = os.path.join(d, "dashboard-stats.db")
+        original_audit_db = webapp.storage.AuditDB
+        seed_db = original_audit_db(db_path, store_plaintext=True)
+        seed_db.log_session(storage.AuditRecord(
+            algorithm="md5", target_hash="a" * 32, method="dictionary",
+            found=True, plaintext="demo-value", attempts=5,
+            total_candidates=10, elapsed_sec=0.5, rate_hps=10.0,
+            workers=1, engine="sequential"))
+        seed_db.log_session(storage.AuditRecord(
+            algorithm="sha256", target_hash="b" * 64, method="bruteforce",
+            found=False, plaintext=None, attempts=7,
+            total_candidates=20, elapsed_sec=1.5, rate_hps=4.0,
+            workers=2, engine="threading"))
+        seed_db.log_wordlist("fixture-wordlist.txt", 10)
+        seed_db.close()
+        webapp.storage.AuditDB = lambda: original_audit_db(db_path)
+        try:
+            response = client.get("/stats")
+            summary = response.get_json()
+            check("stats endpoint aggregates the complete audit database",
+                  response.status_code == 200
+                  and summary.get("sessions") == 2
+                  and summary.get("recovered") == 1
+                  and summary.get("failed") == 1
+                  and summary.get("success_rate") == 50.0
+                  and summary.get("total_attempts") == 12
+                  and summary.get("wordlists_tracked") == 1)
+            check("stats endpoint includes all-time performance metrics",
+                  summary.get("average_elapsed") == 1.0
+                  and summary.get("best_rate") == 10.0)
+        finally:
+            webapp.storage.AuditDB = original_audit_db
+
+    response = client.get("/stats", headers={"Host": "attacker.example"})
+    check("stats endpoint rejects non-loopback Host headers",
+          response.status_code == 403)
+
+    original_audit_db = webapp.storage.AuditDB
+    class FailingStatsDB:
+        def __init__(self, *args, **kwargs):
+            raise OSError("simulated stats database failure")
+    webapp.storage.AuditDB = FailingStatsDB
+    try:
+        response = client.get("/stats")
+        check("stats endpoint reports storage failures safely",
+              response.status_code == 503
+              and "simulated stats database failure" in
+              response.get_json().get("error", ""))
+    finally:
+        webapp.storage.AuditDB = original_audit_db
+
+
 def t_webapp_multi_algorithm_audit():
     print("- Phase 5: multi-algorithm dashboard audit")
     from hashcrypt import webapp
@@ -1358,6 +1492,7 @@ if __name__ == "__main__":
     t_cli_input_validation()
     t_cli_wordlist_errors()
     t_webapp()
+    t_webapp_estimate_and_stats()
     t_webapp_multi_algorithm_audit()
 
     print(f"\n{PASS} passed, {FAIL} failed")
