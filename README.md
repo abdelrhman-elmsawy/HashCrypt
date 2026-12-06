@@ -263,6 +263,8 @@ The optional Flask dashboard provides:
 - Live status, progress, and attempt-rate display.
 - A Stop control for a running job.
 - Recovered-result display and local audit-history view.
+- Pre-flight brute-force keyspace estimate, including multi-algorithm auto-mode passes and large-search warnings before a job starts.
+- All-time audit-pass totals, recovered count, success rate, and total candidate attempts.
 - Responsive dark workspace layout with a manual audit-history refresh control.
 - Accessible progress and status announcements, keyboard-visible focus states, and reduced-motion support.
 - Clipboard feedback that confirms success only after the browser reports a completed copy.
