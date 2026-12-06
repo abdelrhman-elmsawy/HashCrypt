@@ -44,8 +44,15 @@ else:
             return True
         from urllib.parse import urlsplit
         parsed = urlsplit(origin)
+        request_host = urlsplit("//" + request.host)
+        # Compare origins only after confirming the Host header itself names
+        # a loopback interface. Otherwise DNS-rebinding hostnames could match
+        # their own Origin while resolving to the local dashboard.
+        loopback_hosts = {"127.0.0.1", "localhost", "::1"}
         return (
-            parsed.scheme == request.scheme
+            request_host.hostname in loopback_hosts
+            and parsed.hostname in loopback_hosts
+            and parsed.scheme == request.scheme
             and parsed.netloc.lower() == request.host.lower()
             and parsed.username is None
             and parsed.password is None
