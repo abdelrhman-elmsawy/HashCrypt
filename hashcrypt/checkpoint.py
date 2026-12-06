@@ -28,6 +28,8 @@ def save_checkpoint(path: str, payload: dict[str, Any]) -> None:
     fd, temporary = tempfile.mkstemp(prefix=".hashcrypt-checkpoint-",
                                      suffix=".tmp", dir=directory)
     try:
+        if os.name == "posix":
+            os.chmod(temporary, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
             json.dump(document, stream, ensure_ascii=False, sort_keys=True)
             stream.flush()
