@@ -289,7 +289,7 @@ The database is created automatically when a session is logged. Recovered plaint
 ## Project Structure
 
 ```text
-Hash-Cracker/
+HashCrypt/
 ├── .github/
 │   └── workflows/
 │       └── ci.yml              # GitHub Actions test workflow
