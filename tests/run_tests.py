@@ -46,6 +46,15 @@ def t_identifier():
         if elen:
             check(f"{expected} length", a.length == elen)
 
+    # Matching digest length without a hexadecimal digest must not select
+    # a built-in cracking engine.
+    non_hex = identifier.analyze_hash("g" * 64)
+    check("non-hex digest is not marked crackable",
+          non_hex.crackable is None)
+    valid_hex = identifier.analyze_hash("a" * 64)
+    check("hex digest retains a candidate engine",
+          valid_hex.crackable == "sha256")
+
 
 def t_engines():
     print("- Phase 2: cracking engines")
