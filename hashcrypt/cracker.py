@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import concurrent.futures
 import os
+import re
 import struct
 import threading
 import time
@@ -395,6 +396,20 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
     if algorithm == "lm":
         return len(target_hash) in (16, 32) and all(ch in "0123456789abcdefABCDEF" for ch in target_hash)
     if algorithm in ADAPTIVE_ALGOS:
+        if algorithm == "bcrypt":
+            match = re.match(r"^\\$2[abyx]\\$(\\d{2})\\$", target_hash)
+            if not match or int(match.group(1)) > 16:
+                return False
+        elif algorithm == "sha512crypt":
+            match = re.match(r"^\\$6\\$(?:rounds=(\\d+)\\$)?", target_hash)
+            if not match:
+                return False
+            if match.group(1) and int(match.group(1)) > 500_000:
+                return False
+        elif algorithm == "phpass":
+            alphabet = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+            if len(target_hash) < 4 or target_hash[3] not in alphabet or alphabet.index(target_hash[3]) > 16:
+                return False
         try:
             return bool(_adaptive_handler(algorithm).identify(target_hash))
         except (TypeError, ValueError):
