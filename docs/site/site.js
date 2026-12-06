@@ -13,8 +13,20 @@
   const fallback = (message) => {
     status.innerHTML = '<span class="status-dot"></span><span></span>';
     status.querySelector("span:last-child").textContent = message;
-    windowsButton.href = releasesUrl;
-    linuxButton.href = releasesUrl;
+    for (const button of [windowsButton, linuxButton]) {
+      button.removeAttribute("href");
+      button.classList.remove("ready");
+      button.classList.add("disabled");
+      button.setAttribute("aria-disabled", "true");
+      button.removeAttribute("target");
+      button.removeAttribute("rel");
+    }
+    windowsButton.textContent = "Release pending";
+    linuxButton.textContent = "Release pending";
+    windowsFile.textContent = "Downloads activate when v2.2.1 is published";
+    linuxFile.textContent = "Downloads activate when v2.2.1 is published";
+    checksumLink.href = releasesUrl;
+    checksumLink.textContent = "Release page ↗";
   };
 
   fetch(apiUrl, { headers: { Accept: "application/vnd.github+json" } })
