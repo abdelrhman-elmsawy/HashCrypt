@@ -1489,6 +1489,15 @@ def t_webapp():
           and "@media (max-width: 360px)" in dashboard_css
           and ".grid3 > div:first-child { grid-column:1/-1; }" in dashboard_css
           and ".history-actions button:last-child { grid-column:1/-1; }" in dashboard_css)
+    check("light theme overrides hardcoded dark analytics and filter colors",
+          'html[data-theme="light"] .analytics-head h3' in dashboard_css
+          and 'html[data-theme="light"] .algo-report-table td' in dashboard_css
+          and 'html[data-theme="light"] .history-filters input' in dashboard_css
+          and 'html[data-theme="light"] .security-note p' in dashboard_css)
+    check("light theme keeps disabled controls visible and refresh actions readable",
+          'html[data-theme="light"] .btn-refresh' in dashboard_css
+          and 'html[data-theme="light"] button:disabled' in dashboard_css
+          and ':where(a,button,input,select,textarea,[tabindex]):focus-visible' in dashboard_css)
     check("dashboard clipboard reports success only after copy resolves",
           "await navigator.clipboard.writeText(t)" in dashboard_js
           and "Copy failed. Select the value and copy it manually." in dashboard_js)
