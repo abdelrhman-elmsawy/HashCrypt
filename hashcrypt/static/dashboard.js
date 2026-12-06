@@ -169,7 +169,8 @@ function scheduleEstimate() {
       algo: $("algo").value.trim(),
       charset: charset,
       minlen: $("minlen").value,
-      maxlen: $("maxlen").value
+      maxlen: $("maxlen").value,
+      candidate_budget: $("candidate-budget").value
     });
     fetch("/estimate", {
       method:"POST",
@@ -187,11 +188,13 @@ function scheduleEstimate() {
       $("estimate-algorithms").textContent =
         data.algorithm_count + " · " + data.algorithms.join(" / ");
       $("estimate-total").textContent = fmt(data.total_candidates);
-      const level = data.warning_level === "high" ? "high" :
+      const level = data.within_budget === false ? "high" :
+                    data.warning_level === "high" ? "high" :
                     data.warning_level === "warning" ? "warning" : "";
       const note = data.note + " " + (data.warning ||
         "No large-keyspace warning for these settings.");
-      setEstimateState(level === "high" ? "VERY LARGE" :
+      setEstimateState(data.within_budget === false ? "OVER BUDGET" :
+                       level === "high" ? "VERY LARGE" :
                        level === "warning" ? "LARGE SPACE" : "ESTIMATE READY",
                        note, level);
     }).catch(error => {
@@ -203,7 +206,7 @@ function scheduleEstimate() {
     });
   }, 220);
 }
-["algo", "charset", "minlen", "maxlen"].forEach(id => {
+["algo", "charset", "minlen", "maxlen", "candidate-budget"].forEach(id => {
   $(id).addEventListener("input", scheduleEstimate);
   $(id).addEventListener("change", scheduleEstimate);
 });
@@ -223,7 +226,12 @@ function autoFit() {
   const charset = $("charset").value.trim() || "abcdefghijklmnopqrstuvwxyz0123456789";
   $("charset").value = charset;
   const algorithmCount = !algorithm && hash.length === 32 ? 3 : 1;
-  const limit = 10000000;
+  const configuredBudget = Number($("candidate-budget").value);
+  if (!Number.isInteger(configuredBudget) || configuredBudget < 1 || configuredBudget > 10000000) {
+    toast("Candidate budget must be between 1 and 10,000,000.");
+    return;
+  }
+  const limit = Math.min(configuredBudget, 10000000);
   let total = 0, maxLength = 0;
   for (let length = 1; length <= 8; length++) {
     const next = total + Math.pow(charset.length, length) * algorithmCount;
@@ -260,6 +268,7 @@ function submitHash(ev) {
     charset: $("charset").value.trim(),
     minlen: $("minlen").value,
     maxlen: $("maxlen").value,
+    max_candidates: $("candidate-budget").value,
     salt: $("salt").value,
     salt_pos: $("salt-pos").value
   });
