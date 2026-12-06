@@ -90,10 +90,11 @@ Users should observe the following precautions:
 
 ### Web Dashboard
 
-- The dashboard is intended for local use only.
-- It does not provide user authentication.
-- Keep it bound to the loopback address (`127.0.0.1`).
-- Do not expose it to public networks or untrusted devices.
+- The default `hashcrypt web` launcher is unauthenticated and must remain bound to the loopback address (`127.0.0.1`).
+- Remote hosting is supported only through the protected deployment mode described in [DEPLOYMENT.md](DEPLOYMENT.md).
+- Protected mode requires HTTP Basic Authentication with a unique password of at least 24 characters, an exact hostname allowlist, HTTPS, and same-origin checks for state-changing requests.
+- Keep remote access limited to one trusted operator. The dashboard does not provide multi-user accounts or tenant isolation.
+- Do not expose an unauthenticated dashboard or share the remote credentials with untrusted users.
 
 ### Audit Database
 
