@@ -762,45 +762,54 @@ def crack(target_hash: str, algorithm: str | None = None, words: list[str] | Non
           progress_callback=None, stop: threading.Event | None = None) -> dict:
     """
     Unified entry point. Tries dictionary first (if words given), then
-    brute force (if a charset is given). Returns the winning metadata dict,
-    enriched with `algorithm` and `target`.
+    brute force (if a charset is given). Returns winning metadata enriched
+    with `algorithm` and `target`.
+
+    In auto mode, ambiguous 32-character hexadecimal digests are checked
+    against MD5, NTLM, and raw MD4, matching the CLI and dashboard behavior.
     """
-    algo = resolve_algorithm(algorithm) if algorithm else None
-    if algo is None:
+    target = target_hash.strip().lower()
+    if algorithm:
+        candidates = [resolve_algorithm(algorithm)]
+    else:
         from .identifier import analyze_hash
-        analysis = analyze_hash(target_hash)
+        analysis = analyze_hash(target)
         if analysis.crackable is None:
             raise ValueError("could not identify a crackable algorithm for this hash")
-        algo = analysis.crackable
+        candidates = (["md5", "ntlm", "md4"] if len(target) == 32
+                      else [analysis.crackable])
 
     if words is None and wordlist_path:
         words = load_wordlist(wordlist_path)
 
-    results: list[dict] = []
+    last_result = None
     if words:
-        res = crack_dictionary(target_hash, algo, words, workers, use_processes,
-                               salt, position, progress_callback, stop=stop)
-        res["method"] = "dictionary"
-        res["algorithm"] = algo
-        res["target"] = target_hash
-        results.append(res)
-        if res["found"] or res.get("aborted"):
-            return res
+        for algo in candidates:
+            result = crack_dictionary(
+                target, algo, words, workers, use_processes,
+                salt, position, progress_callback, stop=stop)
+            result["method"] = "dictionary"
+            result["algorithm"] = algo
+            result["target"] = target
+            last_result = result
+            if result["found"] or result.get("aborted"):
+                return result
 
     if brute_charset:
-        res = crack_bruteforce(target_hash, algo, brute_charset,
-                               brute_lengths[0], brute_lengths[1], workers,
-                               use_processes, salt, position, progress_callback,
-                               stop=stop)
-        res["method"] = "bruteforce"
-        res["algorithm"] = algo
-        res["target"] = target_hash
-        results.append(res)
-        if res["found"] or res.get("aborted"):
-            return res
+        for algo in candidates:
+            result = crack_bruteforce(
+                target, algo, brute_charset, brute_lengths[0], brute_lengths[1],
+                workers, use_processes, salt, position, progress_callback,
+                stop=stop)
+            result["method"] = "bruteforce"
+            result["algorithm"] = algo
+            result["target"] = target
+            last_result = result
+            if result["found"] or result.get("aborted"):
+                return result
 
-    if results:
-        return results[-1] if not results[0]["found"] else results[0]
+    if last_result is not None:
+        return last_result
     raise ValueError("no attack mode provided: supply a wordlist and/or brute charset")
 
 
