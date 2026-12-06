@@ -661,11 +661,18 @@ def t_salted_and_adaptive_formats():
 
     expensive_bcrypt = adaptive_vectors[0][1].replace("$04$", "$17$", 1)
     expensive_sha512crypt = adaptive_vectors[1][1].replace(
-        "$rounds=5000$", "$rounds=500001$", 1)
+        "$rounds=5000$", "$rounds=1000001$", 1)
     check("bcrypt target with excessive cost is rejected",
           not cracker.validate_hash_target(expensive_bcrypt, "bcrypt"))
     check("sha512crypt target with excessive rounds is rejected",
           not cracker.validate_hash_target(expensive_sha512crypt, "sha512crypt"))
+    alphabet = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    expensive_phpass = (
+        adaptive_vectors[2][1][:3] + alphabet[13]
+        + adaptive_vectors[2][1][4:]
+    )
+    check("phpass target with excessive cost is rejected",
+          not cracker.validate_hash_target(expensive_phpass, "phpass"))
 
     try:
         cracker.crack_dictionary(
