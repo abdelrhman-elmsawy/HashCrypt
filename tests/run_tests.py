@@ -183,7 +183,8 @@ def t_engines():
     for supplied, expected in (
         ("SHA-1", "sha1"), ("SHA-224", "sha224"),
         ("SHA-256", "sha256"), ("SHA-384", "sha384"),
-        ("SHA-512", "sha512"), ("SHA3-224", "sha3_224"),
+        ("SHA-512", "sha512"), ("SHA-512/224", "sha512_224"),
+        ("SHA-512/256", "sha512_256"), ("SHA3-224", "sha3_224"),
         ("SHA3-256", "sha3_256"), ("SHA3-384", "sha3_384"),
         ("SHA3-512", "sha3_512"), ("BLAKE2b-512", "blake2b"),
         ("BLAKE2s-256", "blake2s"), ("NTLM", "ntlm"),
@@ -195,6 +196,26 @@ def t_engines():
             resolved = None
         check(f"algorithm alias {supplied} resolves",
               resolved == expected, f"got {resolved}")
+    # SHA-512 truncated variants have distinct standardized IVs and digests.
+    vectors = {
+        "sha512_224": "6ed0dd02806fa89e25de060c19d3ac86cabb87d6a0ddd05c333b84f4",
+        "sha512_256": "c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a",
+    }
+    for algorithm, expected in vectors.items():
+        try:
+            actual = cracker.compute_digest("", algorithm)
+        except (ValueError, TypeError) as exc:
+            actual = None
+            detail = str(exc)
+        else:
+            detail = actual
+        check(f"{algorithm} matches the standardized empty-input vector",
+              actual == expected, detail)
+        word = "hashcrypt-test"
+        target = cracker.compute_digest(word, algorithm)
+        result = cracker.crack_dictionary(target, algorithm, ["wrong", word])
+        check(f"{algorithm} works in dictionary candidate search",
+              result.get("found") and result.get("plaintext") == word)
     try:
         cracker.resolve_algorithm("SHA-512-crypt")
         sha512crypt_rejected = False
