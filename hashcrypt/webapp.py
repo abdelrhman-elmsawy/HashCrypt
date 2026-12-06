@@ -158,7 +158,10 @@ else:
                 result = None
                 # ---- dictionary phase first (if a wordlist is available) ----
                 if wl:
-                    words = cracker.load_wordlist(wl)
+                    # The unauthenticated local dashboard must not load
+                    # arbitrarily large files into memory from a form field.
+                    words = cracker.load_wordlist(
+                        wl, max_bytes=10 * 1024 * 1024, max_entries=250_000)
                     with _job_lock:
                         _job["total"] = len(words)
                     analysis = identifier.analyze_hash(h)
