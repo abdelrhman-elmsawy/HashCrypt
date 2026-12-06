@@ -141,7 +141,7 @@ def _encrypt_plaintext(value: str, passphrase: str, algorithm: str, target_hash:
     nonce = os.urandom(12)
     key = _derive_encryption_key(passphrase, salt, _ENCRYPTION_KDF_ITERATIONS)
     ciphertext = AESGCM(key).encrypt(
-        nonce, value.encode("utf-8"), _plaintext_aad(algorithm, target_hash))
+        nonce, value.encode("utf-8", "surrogatepass"), _plaintext_aad(algorithm, target_hash))
     return (_ENCRYPTION_MAGIC + salt
             + struct.pack(">I", _ENCRYPTION_KDF_ITERATIONS) + nonce + ciphertext)
 
@@ -168,7 +168,7 @@ def _decrypt_plaintext(envelope: bytes, passphrase: str, algorithm: str, target_
     key = _derive_encryption_key(passphrase, salt, iterations)
     try:
         return AESGCM(key).decrypt(
-            nonce, ciphertext, _plaintext_aad(algorithm, target_hash)).decode("utf-8")
+            nonce, ciphertext, _plaintext_aad(algorithm, target_hash)).decode("utf-8", "surrogatepass")
     except Exception as exc:
         raise AuditEncryptionError(
             "could not decrypt audit plaintext: passphrase is incorrect or data is damaged"
