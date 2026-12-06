@@ -8,9 +8,12 @@ options, algorithm identification preview, and the SQLite audit history.
 
 from __future__ import annotations
 
+import csv
+import io
 import os
 import threading
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 try:
@@ -428,14 +431,63 @@ else:
         )
 
 
-    @app.route("/history")
-    def history():
+    def _history_options() -> tuple[dict[str, Any] | None, str | None]:
+        """Validate dashboard history filters before querying local audit data."""
+        algo_input = (request.args.get("algo") or "").strip()
+        algo = None
+        if algo_input and algo_input.lower() != "all":
+            try:
+                algo = cracker.resolve_algorithm(algo_input)
+            except (ValueError, KeyError):
+                return None, "unsupported algorithm filter"
+
+        status = (request.args.get("status") or "all").strip().lower()
+        if status not in {"all", "recovered", "failed"}:
+            return None, "status must be all, recovered, or failed"
+
+        query = (request.args.get("q") or "").strip()
+        if len(query) > 128:
+            return None, "hash search must be 128 characters or fewer"
+
+        date_from = (request.args.get("from") or "").strip() or None
+        date_to = (request.args.get("to") or "").strip() or None
+        for label, value in (("from", date_from), ("to", date_to)):
+            if value is not None:
+                try:
+                    datetime.strptime(value, "%Y-%m-%d")
+                except ValueError:
+                    return None, f"{label} date must use YYYY-MM-DD"
+
+        if date_from and date_to and date_from > date_to:
+            return None, "from date must not be later than to date"
+
+        if request.path == "/history":
+            try:
+                limit = int(request.args.get("limit", "25"))
+            except (TypeError, ValueError):
+                return None, "history limit must be an integer"
+            if not 1 <= limit <= 100:
+                return None, "history limit must be between 1 and 100"
+        else:
+            limit = None
+
+        return {
+            "limit": limit,
+            "algo": algo,
+            "status": None if status == "all" else status,
+            "query": query or None,
+            "date_from": date_from,
+            "date_to": date_to,
+        }, None
+
+
+    def _history_rows(options: dict[str, Any]):
         db = None
         error = None
         rows = None
         try:
             db = storage.AuditDB()
-            rows = db.history(limit=25)
+            rows = db.history(**options)
         except Exception as exc:
             error = exc
         finally:
@@ -446,8 +498,60 @@ else:
                     if error is None:
                         error = exc
         if error is not None:
-            return jsonify(error=f"{type(error).__name__}: {error}"), 503
-        return jsonify(history=[dict(r) for r in rows])
+            return None, (jsonify(error=f"{type(error).__name__}: {error}"), 503)
+        return rows, None
+
+
+    @app.route("/history")
+    def history():
+        options, error = _history_options()
+        if error:
+            return jsonify(error=error), 400
+        rows, failure = _history_rows(options)
+        if failure:
+            return failure
+        return jsonify(history=[dict(r) for r in rows], limit=options["limit"])
+
+
+    @app.route("/history/export")
+    def export_history():
+        options, error = _history_options()
+        if error:
+            return jsonify(error=error), 400
+        rows, failure = _history_rows(options)
+        if failure:
+            return failure
+
+        fields = [
+            "id", "ts_utc", "hash_algo", "target_hash", "found", "plaintext",
+            "method", "attempts", "total_candidates", "elapsed_sec", "rate_hps",
+            "workers", "engine", "wordlist", "salt_used", "user_note",
+        ]
+        output = io.StringIO(newline="")
+        writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            record = dict(row)
+            record["found"] = "recovered" if record.get("found") else "failed"
+            for key, value in record.items():
+                if isinstance(value, str) and value.lstrip(" \\t\\r\\n")[:1] in {"=", "+", "-", "@"}:
+                    # Prevent spreadsheet formula execution in exported text fields.
+                    record[key] = "'" + value
+            writer.writerow(record)
+
+        response = app.response_class(
+            output.getvalue(),
+            mimetype="text/csv",
+            headers={
+                "Content-Disposition": (
+                    'attachment; filename="hashcrypt-audit-' +
+                    datetime.now(timezone.utc).strftime("%Y%m%d") + '.csv"'
+                ),
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+        response.cache_control.no_store = True
+        return response
 
 
     def run(host: str = "127.0.0.1", port: int = 5000):
