@@ -1342,6 +1342,7 @@ def t_webapp():
     dashboard_js_response = client.get("/static/dashboard.js")
     dashboard_css = dashboard_css_response.get_data(as_text=True)
     dashboard_js = dashboard_js_response.get_data(as_text=True)
+    dashboard_js = dashboard_js.replace("\r\n", "\n")
     check("dashboard page loads", response.status_code == 200)
     check("dashboard styles and behavior load from packaged static assets",
           dashboard_css_response.status_code == 200
