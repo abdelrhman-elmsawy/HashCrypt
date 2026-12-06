@@ -46,7 +46,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 
 - Hash analysis using digest length, character composition, and format markers.
 - Dictionary search using a supplied wordlist.
-- One-pass hashlist mode in both the CLI and dashboard for multiple targets sharing one algorithm.
+- One-pass mixed-algorithm hashlist mode in both the CLI and dashboard; each target can declare its own algorithm.
 - Brute-force search over a user-defined character set and length range.
 - Thread-based brute-force execution and optional process-based execution.
 - Optional multiprocessing for dictionary searches with the `-p` flag.
@@ -260,7 +260,7 @@ Prepare a text file with one hexadecimal target per line (blank lines and lines 
 hashcrypt hashlist targets.txt -w wordlist.txt --algo sha256
 ```
 
-Hashlist mode requires one explicit algorithm for the entire file, deduplicates targets, and hashes each dictionary candidate once for all remaining targets. It supports the salted fast-hash formats and 16-/32-character LM targets; adaptive bcrypt/sha512crypt/phpass targets must be searched individually. Files are limited to 10 MiB and 100,000 unique targets. Each target receives its own audit record; plaintext remains excluded unless `--store-plaintext` is explicitly supplied.
+Hashlist mode accepts `algorithm:hash` lines for mixed MD5, MD4, NTLM, LM, SHA, SHA-3, BLAKE2, and RIPEMD-160 targets. Bare hashes remain supported when one fallback algorithm is supplied with `--algo`. Each candidate is counted once across the shared pass, and each target receives its own algorithm-specific audit record. The legacy single-algorithm mode also supports the salted fast-hash formats. Mixed mode excludes salted and adaptive bcrypt/sha512crypt/phpass targets; audit those with the single-algorithm workflow. Files are limited to 10 MiB and 100,000 unique targets; LM searches retain the 128-candidate safety cap. Plaintext remains excluded unless `--store-plaintext` is explicitly supplied.
 
 ### 8. Review audit history and statistics
 
@@ -289,7 +289,7 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser.
 | `hashcrypt identify <HASH>` | Analyze a hash string. |
 | `hashcrypt gen <WORD>` | Generate reference hashes for a word. |
 | `hashcrypt crack <HASH>` | Run a dictionary search, brute-force search, or both. |
-| `hashcrypt hashlist FILE -w WORDLIST -a ALGO` | Search multiple same-algorithm hashes in one dictionary pass. |
+| `hashcrypt hashlist FILE -w WORDLIST [--algo ALGO]` | Search a mixed algorithm-qualified target list in one shared dictionary pass; `--algo` is the fallback for bare hashes. |
 | `hashcrypt history` | Display recent audit records. |
 | `hashcrypt history --decrypt-plaintext` | Prompt for a passphrase and display encrypted recovered plaintext. |
 | `hashcrypt stats` | Display aggregate audit statistics. |
@@ -440,7 +440,7 @@ HashCrypt/
 │   ├── cli.py                  # Command-line interface
 │   ├── identifier.py           # Hash structure and format identification
 │   ├── cracker.py              # Dictionary, salted and adaptive hash engines
-│   ├── hashlist.py             # One-pass multi-target dictionary search
+│   ├── hashlist.py             # One-pass single- and mixed-algorithm hashlist search
 │   ├── mutations.py            # Bounded dictionary candidate mutations
 │   ├── storage.py              # SQLite audit logging and statistics
 │   ├── webapp.py               # Optional Flask application
@@ -467,7 +467,7 @@ Run the self-test suite from the repository root:
 python tests/run_tests.py
 ```
 
-The tests cover hash identification, supported dictionary and brute-force paths, multiprocessing, salt handling, one-pass multi-target hashlist mode, NTLM/MD4 fallback reference vectors, and SQLite audit storage.
+The tests cover hash identification, supported dictionary and brute-force paths, multiprocessing, salt handling, mixed-algorithm one-pass hashlist mode, NTLM/MD4 fallback reference vectors, and SQLite audit storage.
 
 The GitHub Actions workflow is configured to test the supported Python matrix (3.9 through 3.13). A green workflow indicates that the automated checks completed successfully for the configured environments.
 
