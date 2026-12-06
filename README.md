@@ -43,7 +43,8 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 ## Features
 
 - Hash analysis using digest length, character composition, and format markers.
-- Dictionary search using a supplied wordlist.\n- One-pass hashlist mode for multiple targets sharing one algorithm.
+- Dictionary search using a supplied wordlist.
+- One-pass hashlist mode for multiple targets sharing one algorithm.
 - Brute-force search over a user-defined character set and length range.
 - Thread-based brute-force execution and optional process-based execution.
 - Optional multiprocessing for dictionary searches with the `-p` flag.
@@ -56,7 +57,8 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Optional Flask dashboard for submitting jobs and viewing their status.
 - SQLite audit history for completed attempts, including successful and unsuccessful results.
 - Optional AES-GCM encryption for explicitly retained recovered plaintext, with passphrase-based CLI unlocking and environment-based dashboard unlocking.
-- CLI utility for generating reference hashes during testing.\n- Local per-algorithm throughput benchmark in the CLI and dashboard using a synthetic sample; results are not persisted.
+- CLI utility for generating reference hashes during testing.
+- Local per-algorithm throughput benchmark in the CLI and dashboard using a synthetic sample; results are not persisted.
 
 ## Supported Algorithms and Formats
 
@@ -109,11 +111,6 @@ python -m pip install -e .
 # Optional: install Flask for the web dashboard
 python -m pip install -e ".[web]"
 
-# Optional: encrypted audit plaintext storage
-python -m pip install -e ".[secure]"
-
-# Or install both optional features together
-python -m pip install -e ".[web,secure]"
 
 # Optional: encrypted audit plaintext storage
 python -m pip install -e ".[secure]"
@@ -219,7 +216,17 @@ hashcrypt crack <TARGET_HASH> \
 
 This option models simple candidate concatenation. It is not a general implementation of salted password formats such as bcrypt, Argon2, or PBKDF2.
 
-### 7. Search multiple hashes in one pass\n\nPrepare a text file with one hexadecimal target per line (blank lines and lines beginning with `#` are ignored):\n\n```bash\nhashcrypt hashlist targets.txt -w wordlist.txt --algo sha256\n```\n\nHashlist mode requires one explicit algorithm for the entire file, deduplicates targets, and hashes each dictionary candidate once for all remaining targets. It supports the same simple prepend/append salt model. Files are limited to 10 MiB and 100,000 unique targets. Each target receives its own audit record; plaintext remains excluded unless `--store-plaintext` is explicitly supplied.\n\n### 8. Review audit history and statistics
+### 7. Search multiple hashes in one pass
+
+Prepare a text file with one hexadecimal target per line (blank lines and lines beginning with `#` are ignored):
+
+```bash
+hashcrypt hashlist targets.txt -w wordlist.txt --algo sha256
+```
+
+Hashlist mode requires one explicit algorithm for the entire file, deduplicates targets, and hashes each dictionary candidate once for all remaining targets. It supports the same simple prepend/append salt model. Files are limited to 10 MiB and 100,000 unique targets. Each target receives its own audit record; plaintext remains excluded unless `--store-plaintext` is explicitly supplied.
+
+### 8. Review audit history and statistics
 
 ```bash
 hashcrypt history
@@ -246,9 +253,11 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser.
 | `hashcrypt identify <HASH>` | Analyze a hash string. |
 | `hashcrypt gen <WORD>` | Generate reference hashes for a word. |
 | `hashcrypt crack <HASH>` | Run a dictionary search, brute-force search, or both. |
-| `hashcrypt hashlist FILE -w WORDLIST -a ALGO` | Search multiple same-algorithm hashes in one dictionary pass. |\n| `hashcrypt history` | Display recent audit records. |
+| `hashcrypt hashlist FILE -w WORDLIST -a ALGO` | Search multiple same-algorithm hashes in one dictionary pass. |
+| `hashcrypt history` | Display recent audit records. |
 | `hashcrypt history --decrypt-plaintext` | Prompt for a passphrase and display encrypted recovered plaintext. |
-| `hashcrypt stats` | Display aggregate audit statistics. |\n| `hashcrypt benchmark` | Measure local per-algorithm throughput. |
+| `hashcrypt stats` | Display aggregate audit statistics. |
+| `hashcrypt benchmark` | Measure local per-algorithm throughput. |
 | `hashcrypt web` | Start the optional Flask dashboard. |
 
 ### Common `crack` options
