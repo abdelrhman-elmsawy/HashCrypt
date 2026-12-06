@@ -590,14 +590,28 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
                               mp_stop)) as pool:
                 futures = [pool.submit(_mp_probe_brute_slice, n, a, b, charset)
                            for n, a, b in slices]
+                pending = set(futures)
                 try:
-                    for fut in futures:
-                        hit = fut.result()
-                        if hit and not found:
-                            found = hit
+                    while pending:
+                        done, pending = concurrent.futures.wait(
+                            pending, timeout=0.25,
+                            return_when=concurrent.futures.FIRST_COMPLETED)
                         self_prog.sample()
+                        for fut in done:
+                            hit = fut.result()
+                            if hit and found is None:
+                                found = hit
+                                # A hit makes all remaining keyspace work unnecessary.
+                                mp_stop.set()
+                                for pending_future in pending:
+                                    pending_future.cancel()
+                                pending.clear()
+                                break
+                        if found is not None:
+                            break
                 except SearchAborted:
-                    aborted = True
+                    if found is None:
+                        aborted = True
                     mp_stop.set()
                     for f in futures:
                         f.cancel()
@@ -609,7 +623,10 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
         engine = "multiprocessing"
     else:
         previous_stop_hit = _STOP_HIT
-        globals()["_STOP_HIT"] = (stop.is_set if stop is not None else previous_stop_hit)
+        internal_stop = threading.Event()
+        def should_stop():
+            return internal_stop.is_set() or (stop is not None and stop.is_set())
+        globals()["_STOP_HIT"] = should_stop
         progress = _ThreadProgress(total, progress_callback)
         try:
             with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -619,14 +636,28 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
                     for n, a, b in slices
                 ]
                 try:
-                    for fut in futures:
-                        hit = fut.result()
-                        if hit and not found:
-                            found = hit
+                    pending = set(futures)
+                    while pending:
+                        done, pending = concurrent.futures.wait(
+                            pending, timeout=0.25,
+                            return_when=concurrent.futures.FIRST_COMPLETED)
+                        for fut in done:
+                            hit = fut.result()
+                            if hit and found is None:
+                                found = hit
+                                internal_stop.set()
+                                for pending_future in pending:
+                                    pending_future.cancel()
+                                pending.clear()
+                                break
+                        if found is not None:
+                            break
                 except SearchAborted:
-                    aborted = True
-                    if stop is not None:
-                        stop.set()
+                    if found is None:
+                        aborted = True
+                        if stop is not None:
+                            stop.set()
+                    internal_stop.set()
                     for f in futures:
                         f.cancel()
         finally:
