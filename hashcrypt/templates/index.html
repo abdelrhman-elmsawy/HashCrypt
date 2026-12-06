@@ -209,7 +209,7 @@
         <div class="analytics-grid">
           <div class="analytics-block">
             <h4>Algorithm comparison · all time</h4>
-            <div class="algo-report-wrap">
+            <div class="algo-report-wrap responsive-table-wrap" role="region" aria-label="Algorithm comparison results" tabindex="0">
               <table class="algo-report-table">
                 <thead><tr><th>Algorithm</th><th>Passes</th><th>Recovered / Failed</th><th>Recovery</th><th>Attempts</th><th>Avg. time</th><th>Avg. speed</th></tr></thead>
                 <tbody id="algo-report-rows"></tbody>
@@ -241,7 +241,7 @@
             <button class="btn-refresh" id="benchmark-run" type="button" onclick="runDashboardBenchmark()">Run benchmark</button>
           </div>
         </div>
-        <div class="benchmark-results" id="benchmark-results" aria-live="polite">
+        <div class="benchmark-results responsive-table-wrap" id="benchmark-results" role="region" aria-label="Benchmark results" tabindex="0" aria-live="polite">
           <p class="report-empty">Choose Run benchmark to measure supported algorithms.</p>
         </div>
         <p class="analytics-status" id="benchmark-status" role="status">Benchmark runs locally and is not added to audit history.</p>
