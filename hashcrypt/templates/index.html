@@ -530,6 +530,58 @@
     *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; scroll-behavior:auto !important; transition-duration:.01ms !important; }
   }
 
+
+/* ---------- release 2.3 workspace refinements ---------- */
+.theme-toggle,.select-control{
+  border:1px solid rgba(148,160,179,.23);border-radius:9px;
+  background:var(--panel2);color:var(--txt);padding:9px 11px;font:inherit;
+}
+.theme-toggle{font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
+.theme-toggle:hover{border-color:var(--accent);color:var(--accent)}
+.select-control{width:100%;font-size:12px}
+select[multiple].select-control{min-height:112px}
+select[multiple].select-control option{padding:5px 7px;border-radius:4px}
+.estimate-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#autofit{padding:6px 10px;font-size:10px}
+#hashlist-fields[hidden],#hash-target-fields[hidden]{display:none}
+.hashlist-results{display:grid;gap:7px;margin-top:12px}
+.hashlist-result-row{display:flex;gap:12px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);font-size:11px}
+.hashlist-result-row code{overflow-wrap:anywhere;white-space:normal;color:var(--ok);font-family:var(--mono)}
+.hashlist-result-row span{color:var(--muted);min-width:76px}
+html[data-theme="light"]{
+  color-scheme:light;
+  --bg:#f2f5fa;--panel:#ffffff;--panel2:#f5f7fb;--line:#d8e0eb;
+  --accent:#2563eb;--accent2:#5b62d6;--ok:#047857;--bad:#b42336;
+  --warn:#a16207;--muted:#64748b;--txt:#172235;
+}
+html[data-theme="light"] body{
+  background:radial-gradient(900px 420px at 82% -14%,rgba(37,99,235,.10),transparent 68%),var(--bg);
+  color:var(--txt);
+}
+html[data-theme="light"] nav{background:rgba(255,255,255,.92);border-bottom-color:var(--line)}
+html[data-theme="light"] .card,html[data-theme="light"] .stat,
+html[data-theme="light"] .estimate-card,html[data-theme="light"] .local-card{
+  background:var(--panel);border-color:var(--line);color:var(--txt)
+}
+html[data-theme="light"] input[type=text],html[data-theme="light"] input[type=number],
+html[data-theme="light"] .select-control{
+  background:#fff;color:#172235;border-color:#cbd5e1
+}
+html[data-theme="light"] .btn-stop{background:#fff;color:#b42336;border-color:#f0b5bc}
+html[data-theme="light"] .security-note{background:#eff6ff;border-color:#bfdbfe;color:#1e40af}
+html[data-theme="light"] .history-filters,html[data-theme="light"] .history-table-wrap,
+html[data-theme="light"] .analytics-panel{background:#fff;border-color:var(--line)}
+html[data-theme="light"] .pill,html[data-theme="light"] .theme-toggle{
+  background:#f8fafc;color:#334155;border-color:#cbd5e1
+}
+html[data-theme="light"] .result.ok{background:#ecfdf5;border-color:#86efac}
+html[data-theme="light"] .result.bad{background:#fef2f2;border-color:#fecaca}
+@media(max-width:600px){
+  nav .theme-toggle{padding:7px 8px;font-size:10px}
+  .estimate-actions{justify-content:flex-end}
+  .hashlist-result-row{flex-direction:column;gap:3px}
+}
+
 </style>
 </head>
 <body>
@@ -542,6 +594,7 @@
   <span class="pill">v{{ version }}</span>
   <span class="pill live" id="jobstate" style="display:none">RUNNING</span>
   <div class="spacer"></div>
+  <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch theme">☼ Theme</button>
   <span class="author"><span class="status-dot" aria-hidden="true"></span> {% if public_access %}PRIVATE WEB SESSION · AUTHORIZED USE{% else %}LOCAL WORKSPACE · AUTHORIZED USE{% endif %}</span>
 </nav>
 
@@ -563,10 +616,26 @@
     <div class="card">
       <h2>Target Configuration</h2>
       <form id="crackform" onsubmit="return submitHash(event)">
-        <label for="hash">Target hash</label>
-        <input id="hash" type="text" spellcheck="false"
-               placeholder="Paste a hash or encoded digest" required
-               autocomplete="off" aria-describedby="hash-help">
+        <label for="audit-mode">Audit mode</label>
+        <select id="audit-mode" class="select-control">
+          <option value="single">Single target</option>
+          <option value="hashlist">Multi-target hashlist</option>
+        </select>
+        <div class="field-help">Single target runs one digest. Hashlist scans one authorized wordlist against many hashes in one pass.</div>
+
+        <div id="hash-target-fields">
+          <label for="hash">Target hash</label>
+          <input id="hash" type="text" spellcheck="false"
+                 placeholder="Paste a hash or encoded digest" required
+                 autocomplete="off" aria-describedby="hash-help">
+        </div>
+        <div id="hashlist-fields" hidden>
+          <label for="hashlist">Hashlist file path</label>
+          <input id="hashlist" type="text" spellcheck="false"
+                 placeholder="hashes.txt inside a trusted directory"
+                 autocomplete="off">
+          <div class="field-help">One hash per line. This file must contain one algorithm format; 32-hex MD5/NTLM/MD4/LM overlaps require explicit algorithm selection.</div>
+        </div>
         <div class="field-help" id="hash-help">Paste the complete value. Identification scores are heuristic hints, not proof of the algorithm.</div>
         <div class="idbox" id="idbox" aria-live="polite"></div>
 
@@ -586,6 +655,31 @@
           <option>sha3_384</option><option>sha3_512</option>
           <option>blake2b</option><option>blake2s</option>
         </datalist>
+
+        <div class="subsection-title"><span class="subsection-mark" aria-hidden="true">⌁</span><div><strong>Salt and mutation rules</strong><small>Optional · format-specific salt ordering takes priority</small></div></div>
+        <div class="grid2">
+          <div>
+            <label for="salt">Salt <span class="optional">OPTIONAL</span></label>
+            <input id="salt" type="text" spellcheck="false" maxlength="256" placeholder="Known salt value" autocomplete="off">
+          </div>
+          <div>
+            <label for="salt-pos">Generic salt position</label>
+            <select id="salt-pos" class="select-control">
+              <option value="append">Password + salt</option>
+              <option value="prepend">Salt + password</option>
+            </select>
+          </div>
+        </div>
+        <label for="rules">Dictionary mutation rules <span class="optional">OPTIONAL</span></label>
+        <select id="rules" class="select-control" multiple size="4" aria-describedby="rules-help">
+          <option value="capitalize">Capitalize</option>
+          <option value="upper">Uppercase</option>
+          <option value="lower">Lowercase</option>
+          <option value="leetspeak">Leetspeak</option>
+          <option value="append-digits">Append 00–99</option>
+          <option value="append-years">Append 2000–2030</option>
+        </select>
+        <div class="field-help" id="rules-help">Mutation runs after the original wordlist is loaded and is capped at 250,000 unique candidates. Use Ctrl+click to select multiple rules.</div>
 
         <label for="threads">Worker limit <strong class="range-value" id="tval">4</strong></label>
         <input id="threads" type="range" min="1" max="16" value="4"
@@ -612,7 +706,10 @@
         <div class="estimate-card" id="estimate-box" aria-live="polite">
           <div class="estimate-head">
             <div><strong>Search space preview</strong><small>Brute-force fallback · before launch</small></div>
-            <span class="estimate-state" id="estimate-state">WAITING</span>
+            <div class="estimate-actions">
+              <span class="estimate-state" id="estimate-state">WAITING</span>
+              <button class="btn-refresh" id="autofit" type="button">Auto-fit</button>
+            </div>
           </div>
           <div class="estimate-grid">
             <div><span>Per algorithm</span><strong id="estimate-each">—</strong></div>
@@ -654,6 +751,7 @@
         <div class="stat"><div class="k">Rate</div><div class="v" id="st-rate">0 h/s</div></div>
         <div class="stat"><div class="k">Engine</div><div class="v" id="st-engine">—</div></div>
         <div class="stat"><div class="k">Method</div><div class="v" id="st-method">—</div></div>
+        <div class="stat"><div class="k">ETA</div><div class="v" id="st-eta">—</div></div>
       </div>
       <div class="result" id="result"></div>
     </div>
