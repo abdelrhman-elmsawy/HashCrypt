@@ -423,8 +423,11 @@ function refreshStatus() {
     $("st-engine").textContent = j.engine || "—";
     $("st-method").textContent = j.method || "—";
     $("jobstate").style.display =
-      (j.state === "running" || j.state === "starting") ? "" : "none";
-    if (j.state === "running") $("jobstate").textContent = "RUNNING";
+      (j.state === "running" || j.state === "starting" ||
+       j.state === "stopping") ? "" : "none";
+    if (j.state === "stopping") $("jobstate").textContent = "STOPPING";
+    else if (j.state === "starting") $("jobstate").textContent = "STARTING";
+    else if (j.state === "running") $("jobstate").textContent = "RUNNING";
 
     // The initial dashboard state is idle, not a completed search.
     if (j.state === "idle") {
