@@ -5,6 +5,7 @@ All notable HashCrypt changes are documented here.
 ## Unreleased
 
 ### Fixed
+- Added a protected remote dashboard mode with HTTP Basic Authentication, exact hostname allowlisting, HTTPS-only same-origin mutations, and non-cacheable responses.
 - Hashlist CLI audit logging now explicitly opens and closes SQLite storage instead of treating `AuditDB` as a context manager; added an end-to-end persistence regression test.
 
 ### Added
