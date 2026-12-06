@@ -1651,6 +1651,43 @@ def t_webapp_multi_algorithm_audit():
 
 
 
+def t_webapp_benchmark():
+    print("- Phase 5: dashboard local benchmark")
+    from hashcrypt import webapp
+    if webapp.Flask is None:
+        check("dashboard benchmark requires Flask", False)
+        return
+    client = webapp.app.test_client()
+    response = client.post("/benchmark", json={"algorithms": ["md5", "sha256"],
+                                                "seconds": 0.05})
+    payload = response.get_json() or {}
+    check("dashboard benchmark returns per-algorithm throughput",
+          response.status_code == 200 and payload.get("count") == 2
+          and payload.get("audit_saved") is False
+          and [row.get("algorithm") for row in payload.get("results", [])]
+              == ["md5", "sha256"]
+          and all(row.get("rate", 0) > 0 and row.get("candidates", 0) > 0
+                  for row in payload.get("results", [])))
+    for body in (
+        {"algorithms": []}, {"algorithms": ["md5"] * 9},
+        {"algorithms": ["unknown"], "seconds": 0.05},
+        {"algorithms": ["md5"], "seconds": 0.01},
+        {"algorithms": ["md5"], "seconds": 2.1},
+        {"algorithms": "md5", "seconds": 0.05},
+    ):
+        response = client.post("/benchmark", json=body)
+        check(f"dashboard benchmark rejects invalid request {body!r}",
+              response.status_code == 400)
+    response = client.post("/benchmark", json={"algorithms": ["md5"], "seconds": 0.05},
+                           headers={"Host": "attacker.example"})
+    check("dashboard benchmark rejects non-loopback Host headers",
+          response.status_code == 403)
+    response = client.post("/benchmark", json={"algorithms": ["md5"], "seconds": 0.05},
+                           headers={"Origin": "http://attacker.example"})
+    check("dashboard benchmark rejects cross-origin requests",
+          response.status_code == 403)
+
+
 def t_webapp_history_filters_and_export():
     print("- Phase 5: filtered audit history and CSV export")
     from hashcrypt import webapp
@@ -2240,6 +2277,7 @@ if __name__ == "__main__":
     t_webapp()
     t_webapp_estimate_and_stats()
     t_webapp_history_filters_and_export()
+    t_webapp_benchmark()
     t_webapp_reports()
     t_webapp_multi_algorithm_audit()
     t_benchmark()
