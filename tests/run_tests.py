@@ -3335,6 +3335,141 @@ def t_dashboard_bruteforce_checkpoint_resume():
     webapp._job.update(original_job if original_job else {"state": "idle"})
 
 
+
+def t_export_and_clear_history():
+    print("- Phase 5: CLI audit export and transactional history clearing")
+    import json
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from hashcrypt import cli
+
+    with tempfile.TemporaryDirectory() as directory:
+        db_path = os.path.join(directory, "export-audit.db")
+        wordlist_path = os.path.join(directory, "sample-wordlist.txt")
+        with open(wordlist_path, "w", encoding="utf-8") as handle:
+            handle.write("demo\n")
+
+        db = storage.AuditDB(db_path, store_plaintext=True)
+        db.log_wordlist(wordlist_path, 1)
+        db.log_session(storage.AuditRecord(
+            algorithm="md5", target_hash="a" * 32, method="dictionary",
+            found=True, plaintext="sensitive-demo", attempts=1,
+            total_candidates=1, elapsed_sec=0.01, rate_hps=100.0,
+            workers=1, engine="sequential",
+            user_note="=HYPERLINK(\"https://example.invalid\",\"click\")",
+        ))
+        db.log_session(storage.AuditRecord(
+            algorithm="sha256", target_hash="b" * 64, method="dictionary",
+            found=False, plaintext=None, attempts=4, total_candidates=4,
+            elapsed_sec=0.02, rate_hps=200.0, workers=1,
+            engine="sequential",
+        ))
+        db.close()
+
+        json_path = os.path.join(directory, "history.json")
+        output = StringIO()
+        with redirect_stdout(output):
+            export_code = cli.main([
+                "export", "--db", db_path, "--format", "json",
+                "--output", json_path,
+            ])
+        with open(json_path, encoding="utf-8") as handle:
+            safe_payload = json.load(handle)
+        check("CLI JSON export works without banner noise",
+              export_code == 0 and output.getvalue() == ""
+              and safe_payload["count"] == 2)
+        check("CLI export excludes recovered plaintext by default",
+              all("plaintext" not in row for row in safe_payload["history"])
+              and "sensitive-demo" not in open(json_path, encoding="utf-8").read())
+
+        csv_path = os.path.join(directory, "history.csv")
+        with redirect_stdout(StringIO()):
+            csv_code = cli.main([
+                "export", "--db", db_path, "--format", "csv",
+                "--include-plaintext", "--output", csv_path,
+                "--status", "recovered",
+            ])
+        with open(csv_path, encoding="utf-8", newline="") as handle:
+            csv_rows = list(csv.DictReader(handle))
+        check("CLI CSV export supports status filters and explicit plaintext opt-in",
+              csv_code == 0 and len(csv_rows) == 1
+              and csv_rows[0]["plaintext"] == "sensitive-demo"
+              and csv_rows[0]["found"] == "recovered")
+        check("CLI CSV export neutralizes spreadsheet formulas",
+              csv_rows[0]["user_note"].startswith("'="))
+
+        db = storage.AuditDB(db_path)
+        cleared = db.clear_history()
+        remaining = db.history(limit=None)
+        stats = db.stats()
+        db.close()
+        check("SQLite clear_history deletes all sessions and wordlist metadata atomically",
+              cleared == {"sessions_deleted": 2, "wordlists_deleted": 1}
+              and remaining == [] and stats["wordlists_tracked"] == 0)
+
+
+def t_dashboard_formats_and_clear_history():
+    print("- Phase 5: format catalog and dashboard clear-history API")
+    from hashcrypt import webapp
+    if webapp.Flask is None:
+        check("format catalog and clear-history API require optional Flask", True)
+        return
+
+    original_audit_db = webapp.storage.AuditDB
+    original_job = dict(webapp._job)
+    with tempfile.TemporaryDirectory() as directory:
+        db_path = os.path.join(directory, "dashboard-audit.db")
+        seed_db = original_audit_db(db_path)
+        seed_db.log_session(storage.AuditRecord(
+            algorithm="md5", target_hash="c" * 32, method="dictionary",
+            found=False, plaintext=None, attempts=2, total_candidates=2,
+            elapsed_sec=0.01, rate_hps=200.0, workers=1,
+            engine="sequential",
+        ))
+        seed_db.close()
+
+        def isolated_audit_db(*args, **kwargs):
+            return original_audit_db(db_path, **kwargs)
+
+        webapp.storage.AuditDB = isolated_audit_db
+        client = webapp.app.test_client()
+        try:
+            response = client.get("/api/formats", base_url="http://127.0.0.1")
+            payload = response.get_json() or {}
+            names = {item.get("name") for item in payload.get("formats", [])}
+            check("formats API exposes dynamic digest, salted, and adaptive formats",
+                  response.status_code == 200 and payload.get("backend") == "python"
+                  and {"md5", "sha256_pass_salt", "bcrypt"}.issubset(names))
+
+            webapp._job.clear()
+            webapp._job.update({"state": "running"})
+            headers = {"Origin": "http://127.0.0.1"}
+            blocked = client.post(
+                "/history/clear", base_url="http://127.0.0.1",
+                headers=headers,
+            )
+            check("dashboard refuses to clear audit history while a job is active",
+                  blocked.status_code == 409)
+
+            webapp._job.clear()
+            webapp._job.update({"state": "idle"})
+            cleared = client.post(
+                "/history/clear", base_url="http://127.0.0.1",
+                headers=headers,
+            )
+            check("dashboard clear-history API is same-origin and returns deleted counts",
+                  cleared.status_code == 200
+                  and cleared.get_json().get("sessions_deleted") == 1)
+            verify_db = original_audit_db(db_path)
+            no_rows = verify_db.history(limit=None)
+            verify_db.close()
+            check("dashboard clear-history API removes records from SQLite",
+                  no_rows == [])
+        finally:
+            webapp.storage.AuditDB = original_audit_db
+            webapp._job.clear()
+            webapp._job.update(original_job if original_job else {"state": "idle"})
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -3344,6 +3479,8 @@ if __name__ == "__main__":
     t_md4_fallback()
     t_storage()
     t_cli_database_errors()
+    t_export_and_clear_history()
+    t_dashboard_formats_and_clear_history()
     t_cli_encrypted_audit()
     t_cli_multi_algorithm_audit()
     t_cli_input_validation()
