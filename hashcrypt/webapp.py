@@ -443,6 +443,8 @@ else:
 
 
     def _store_dashboard_upload(kind: str):
+        if request.content_length and request.content_length > MAX_DASHBOARD_UPLOAD_BYTES + 64 * 1024:
+            return jsonify(error="uploaded file exceeds the 10 MiB size limit"), 413
         uploaded = request.files.get("file")
         if uploaded is None or not uploaded.filename:
             return jsonify(error="select a file to upload"), 400
