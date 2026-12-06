@@ -47,7 +47,7 @@
         <section class="changelog-section">
           <h3>{{ group.title }}</h3>
           {% if group.items %}
-          <ul>{% for item in group.items %}<li>{{ item }}</li>{% endfor %}</ul>
+          <ul>{% for item in group["items"] %}<li>{{ item }}</li>{% endfor %}</ul>
           {% endif %}
         </section>
         {% endfor %}
