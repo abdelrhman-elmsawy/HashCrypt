@@ -72,7 +72,7 @@ Raw MD4 hashes the UTF-8 candidate bytes directly. NTLM is a separate constructi
 
 The identifier recognizes additional formats and markers, including bcrypt, Unix `md5crypt` / `sha256crypt` / `sha512crypt`, Apache APR1, Argon2, PBKDF2, SCRAM, LM, and selected MySQL formats. **Recognition does not mean the built-in engine can crack that format.** Formats that require a dedicated password-hashing/KDF implementation are reported as identification-only.
 
-> Hash identification is heuristic. Different algorithms can produce strings with the same length and character set (for example, MD5 and NTLM are both commonly represented by 32 hexadecimal characters). Use `--algo` to select the algorithm when it is known.
+> Hash identification is heuristic. Different algorithms can produce strings with the same length and character set (for example, MD5 and NTLM are both commonly represented by 32 hexadecimal characters). Scores for length/character-set matches are ranking hints, not calibrated probabilities; complete structural formats receive higher confidence. Use `--algo` to select the algorithm when it is known.
 
 ## Requirements
 
