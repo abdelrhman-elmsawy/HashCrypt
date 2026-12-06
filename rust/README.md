@@ -6,17 +6,17 @@ This crate is an **experimental, separately built Rust backend** for HashCrypt. 
 
 Install the stable Rust toolchain, then run:
 
-\`\`\`bash
+```bash
 cd rust
 cargo test --all-targets
 cargo build --release
-\`\`\`
+```
 
-The executable is \`target/release/hashcrypt-rs\` (\`hashcrypt-rs.exe\` on Windows).
+The executable is `target/release/hashcrypt-rs` (`hashcrypt-rs.exe` on Windows).
 
 ## Commands
 
-\`\`\`bash
+```bash
 hashcrypt-rs formats
 hashcrypt-rs hash --algo sha256 password
 hashcrypt-rs identify 5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8
@@ -25,17 +25,22 @@ hashcrypt-rs hashlist --file targets.txt --wordlist words.txt
 hashcrypt-rs history
 hashcrypt-rs stats
 hashcrypt-rs export --format json --output audit.json
+hashcrypt-rs history --decrypt-plaintext
+hashcrypt-rs export --format json --output recovered.json --decrypt-plaintext
 hashcrypt-rs serve --bind 127.0.0.1:5001
-\`\`\`
+```
 
-The Rust backend stores audit entries in the same SQLite table layout as the Python application. It honors \`HASHCRYPT_DATA_DIR\` and uses \`audit_log.db\` within that directory. The explicit \`--db\` option is available for CLI audit commands.
+The Rust backend stores audit entries in the same SQLite table layout as the Python application. It honors `HASHCRYPT_DATA_DIR` and uses `audit_log.db` within that directory. The explicit `--db` option is available for CLI audit commands.
+
+Recovered plaintext is never stored in cleartext by the Rust CLI. Add `--encrypt-plaintext` to `crack` or `hashlist` to store the shared Python-compatible `HCPT v1` AES-256-GCM envelope. Use `--decrypt-plaintext` with `history` or `export` to decrypt it. The passphrase is prompted without terminal echo; the optional `HASHCRYPT_ENCRYPTION_PASSPHRASE` environment variable is supported for automation. The envelope uses PBKDF2-HMAC-SHA256 with 600,000 iterations and authenticates the algorithm and target hash as associated data.
+
 
 The Rust API currently exposes:
 
-- \`GET /healthz\`
-- \`GET /api/formats\`
-- \`POST /api/hash\` with JSON \`{"algorithm":"sha256","value":"password"}\`
-- \`POST /api/identify\` with JSON \`{"value":"..."}\`
+- `GET /healthz`
+- `GET /api/formats`
+- `POST /api/hash` with JSON `{"algorithm":"sha256","value":"password"}`
+- `POST /api/identify` with JSON `{"value":"..."}`
 
 The API intentionally refuses non-loopback bind addresses until a remote authentication layer is implemented.
 
@@ -43,6 +48,6 @@ The API intentionally refuses non-loopback bind addresses until a remote authent
 
 The current native digest core includes MD4, MD5, NTLM, SHA-1, SHA-2, SHA-3, RIPEMD-160 and BLAKE2b/BLAKE2s, plus mixed-format dictionary hashlist parsing/search.
 
-This is an incremental backend, not full Python/Rust parity yet. It does **not** currently implement adaptive bcrypt/sha512crypt/phpass, LM, external-salt formats, brute-force search, pause/resume/checkpoint recovery, Python-compatible AES-GCM plaintext encryption/decryption, remote authenticated hosting, or the Python dashboard UI. Plaintext is not written to shared audit records by the Rust CLI. Continue using the Python backend for those features.
+This is an incremental backend, not full Python/Rust parity yet. It does **not** currently implement adaptive bcrypt/sha512crypt/phpass, LM, external-salt formats, brute-force search, pause/resume/checkpoint recovery, remote authenticated hosting, or the Python dashboard UI. Encrypted audit storage is compatible with Python, but full feature parity is not complete. Continue using the Python backend for those features.
 
 The Rust crate is deliberately isolated so adding it does not replace or alter the existing Python engine.
