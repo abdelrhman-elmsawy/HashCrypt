@@ -142,16 +142,15 @@ The identifier reports the input length, character set, ranked candidates, and w
 
 ### 3. Run a dictionary search
 
-Use the small wordlist included with the repository for a quick demonstration:
+HashCrypt automatically uses its small bundled demo wordlist when you do not specify one. This works both from a source checkout and after installing the package:
 
 ```bash
 hashcrypt crack 8621ffdbc5698829397d97767ac13db3 \
-  --wordlist wordlists/common_passwords.txt \
   --algo md5 \
   --threads 4
 ```
 
-You can provide another wordlist with `-w` / `--wordlist`. Large wordlists are not included in this repository; for example, a locally installed Kali wordlist can be supplied by its local path.
+You can override the bundled list with `-w` / `--wordlist`. Large wordlists are not included; for example, a locally installed Kali wordlist can be supplied by its local path.
 
 ### 4. Run a brute-force search
 
