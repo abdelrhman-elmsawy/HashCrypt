@@ -1022,7 +1022,7 @@ def t_webapp():
         webapp.storage.AuditDB = original_history_db
 
     class FailingHistoryCloseDB:
-        def history(self, limit=25):
+        def history(self, limit=25, **kwargs):
             return []
         def close(self):
             raise OSError("simulated history close failure")
