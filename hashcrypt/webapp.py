@@ -310,7 +310,7 @@ else:
 
     def _wordlist_lookup_key(value: str) -> str:
         """Normalize a display string for dictionary comparison, not path resolution."""
-        key = value.strip().replace("\\\\", "/")
+        key = value.strip().replace("\\", "/")
         while "//" in key:
             key = key.replace("//", "/")
         while key.startswith("./"):
