@@ -80,8 +80,9 @@ class AuditRecord:
 class AuditDB:
     """Thin SQLite wrapper. Databases live in ./data by default."""
 
-    def __init__(self, path: str = DEFAULT_DB):
+    def __init__(self, path: str = DEFAULT_DB, store_plaintext: bool = False):
         self.path = path
+        self.store_plaintext = store_plaintext
         d = os.path.dirname(path)
         if d:
             os.makedirs(d, exist_ok=True)
@@ -99,7 +100,8 @@ class AuditDB:
                 engine, wordlist, salt_used, user_note)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (utc_now_iso(), rec.algorithm, rec.target_hash, rec.method,
-             int(rec.found), rec.plaintext, rec.attempts, rec.total_candidates,
+             int(rec.found), rec.plaintext if self.store_plaintext else None,
+             rec.attempts, rec.total_candidates,
              rec.elapsed_sec, rec.rate_hps, rec.workers, rec.engine,
              rec.wordlist, rec.salt_used, rec.user_note))
         self._conn.commit()
