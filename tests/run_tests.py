@@ -1383,6 +1383,13 @@ def t_webapp():
           and dashboard_js.count("if (sessionActionInFlight) return;") >= 3
           and "await checkSavedCheckpoint();" in dashboard_js
           and "sessionActionInFlight = true;" in dashboard_js)
+    check("checkpoint availability lookups ignore stale responses",
+          "let checkpointStatusRequestVersion = 0;" in dashboard_js
+          and "function beginCheckpointAction()" in dashboard_js
+          and "checkpointStatusRequestVersion += 1;" in dashboard_js
+          and "const requestVersion = ++checkpointStatusRequestVersion;" in dashboard_js
+          and "requestVersion !== checkpointStatusRequestVersion" in dashboard_js
+          and dashboard_js.count("beginCheckpointAction();") == 2)
     check("status polling assigns live session button states once",
           dashboard_js.count('$("pausebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "running";') == 1
           and dashboard_js.count('$("resumebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "paused";') == 1
