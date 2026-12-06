@@ -33,7 +33,7 @@ The Linux binary is built on Ubuntu 22.04. It targets x86_64 Linux systems with 
 
 HashCrypt stores its SQLite audit database and dashboard checkpoint in the current user's application-data directory by default. Set `HASHCRYPT_DATA_DIR` before launching the program to select another directory.
 
-The local dashboard binds only to loopback by default. Do not expose it directly to the network. For a password-protected remote website, deploy the Render Blueprint from the repository and follow [DEPLOYMENT.md](https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/DEPLOYMENT.md).
+The local dashboard binds only to loopback by default. Do not expose it directly to the network. The public GitHub Pages website is a static download portal. It does not host the Python/Flask backend or run search jobs; the dashboard runs locally from the downloaded application.
 
 Recovered plaintext is not saved by default. Use HashCrypt only for coursework, controlled labs, and security assessments you own or are explicitly authorized to perform.
 
