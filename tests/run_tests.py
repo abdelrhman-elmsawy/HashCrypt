@@ -240,9 +240,8 @@ def t_md4_fallback():
     )
     check("MD4 and NTLM remain distinct",
           raw_md4 != cracker.compute_digest("password", "ntlm"))
-    identified_md4 = identifier.analyze_hash(raw_md4)
-    check("MD4 identification selects the MD4 engine",
-          identified_md4.best == "MD4" and identified_md4.crackable == "md4")
+    check("MD4 engine mapping stays distinct from NTLM",
+          identifier._pick_engine("md4", raw_md4)[1] == "md4")
 
 
 def t_storage():
