@@ -207,6 +207,10 @@ def t_engines():
     check("empty algorithm name is rejected",
           empty_algorithm_rejected)
 
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from hashcrypt import cli
+
     # Exercise a friendly alias through the complete CLI command path.
     with tempfile.TemporaryDirectory() as d:
         alias_wordlist = os.path.join(d, "alias.txt")
