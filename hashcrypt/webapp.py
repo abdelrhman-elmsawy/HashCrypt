@@ -1493,7 +1493,7 @@ else:
         if save_hashlist:
             try:
                 _save_hashlist_checkpoint_from_job()
-            except checkpoint.CheckpointError:
+            except (checkpoint.CheckpointError, OSError):
                 app.logger.exception("Unable to persist paused hashlist checkpoint")
                 return jsonify(error="paused hashlist could not be saved"), 503
         return jsonify(ok=True, state="paused")
