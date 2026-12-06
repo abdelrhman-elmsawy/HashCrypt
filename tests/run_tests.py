@@ -1341,6 +1341,14 @@ def t_webapp():
         check("protected web dashboard accepts authenticated same-origin HTTPS requests",
               response.status_code == 200 and response.get_json().get("length") == 32)
 
+        response = public_client.post(
+            "/benchmark", base_url=public_url,
+            headers={**auth_headers, "Origin": public_url},
+            json={"algorithms": ["md5"], "seconds": 0.05})
+        check("protected web dashboard allows authenticated bounded benchmarks",
+              response.status_code == 200
+              and response.get_json().get("audit_saved") is False)
+
         os.environ["HASHCRYPT_WEB_PASSWORD"] = "too-short"
         response = public_client.get("/", base_url=public_url, headers=auth_headers)
         check("protected web dashboard fails closed for weak deployment secrets",
