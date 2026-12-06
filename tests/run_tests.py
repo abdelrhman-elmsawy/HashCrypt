@@ -1382,6 +1382,11 @@ def t_webapp():
     webapp._job.update({"state": "idle"})
     response = client.get("/")
     dashboard_html = response.get_data(as_text=True)
+    health_response = client.get("/healthz")
+    health_payload = health_response.get_json(silent=True) or {}
+    check("dashboard health endpoint returns an explicit healthy status",
+          health_response.status_code == 200
+          and health_payload.get("status") == "ok")
     dashboard_css_response = client.get("/static/dashboard.css")
     dashboard_js_response = client.get("/static/dashboard.js")
     dashboard_css = dashboard_css_response.get_data(as_text=True)
