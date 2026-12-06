@@ -101,6 +101,10 @@ def t_engines():
     )
     check("sha256 brute (threading)", res["found"] and res["plaintext"] == "xyz")
 
+    md4_target = cracker.compute_digest("cab", "md4")
+    md4_res = cracker.crack_bruteforce(md4_target, "md4", "abc", 3, 3, workers=2)
+    check("md4 brute (threading)", md4_res["found"] and md4_res["plaintext"] == "cab")
+
     # Brute force, multiprocessing
     target = cracker.compute_digest("cat", "md5")
     res = cracker.crack_bruteforce(
