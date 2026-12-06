@@ -66,7 +66,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="hashcrypt-process-smoke-") as work_dir:
         wordlist = Path(work_dir) / "smoke-wordlist.txt"
-        wordlist.write_text(known_plaintext + "\\n", encoding="utf-8")
+        wordlist.write_text(known_plaintext + "\n", encoding="utf-8")
         crack = subprocess.run(
             [
                 str(executable), "--no-color", "crack", target,
@@ -78,7 +78,7 @@ def main() -> int:
         )
         if crack.returncode != 0 or known_plaintext not in crack.stdout:
             raise SystemExit(
-                "bundled multiprocessing dictionary search failed:\\n"
+                "bundled multiprocessing dictionary search failed:\n"
                 + crack.stdout + crack.stderr
             )
 
