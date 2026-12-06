@@ -45,7 +45,7 @@ def main() -> int:
         check=False, capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=30, env=child_env,
     )
-    if version.returncode != 0 or "2.2.1" not in version.stdout + version.stderr:
+    if version.returncode != 0 or "2.2.2" not in version.stdout + version.stderr:
         raise SystemExit(
             "bundled --version check failed:\n"
             + version.stdout + version.stderr
