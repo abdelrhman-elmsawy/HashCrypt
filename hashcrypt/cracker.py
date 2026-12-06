@@ -86,13 +86,37 @@ def supported_algorithms() -> list[str]:
 
 
 def resolve_algorithm(name: str) -> str:
-    """Accept friendly names (SHA-256, NTLM, sha512...) and normalize them."""
-    key = name.lower().replace("-", "_").replace(" ", "").replace("/", "_")
-    if key == "sha512crypt":
+    """Accept canonical and friendly algorithm names and normalize them."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("algorithm name must be a non-empty string")
+
+    # Normalize separators so SHA-256, sha_256, and sha256 resolve alike.
+    compact = (name.strip().lower()
+               .replace("-", "").replace("_", "")
+               .replace("/", "").replace(" ", ""))
+    aliases = {
+        "md5": "md5",
+        "md4": "md4",
+        "ntlm": "ntlm",
+        "sha1": "sha1",
+        "sha224": "sha224",
+        "sha256": "sha256",
+        "sha384": "sha384",
+        "sha512": "sha512",
+        "sha3224": "sha3_224",
+        "sha3256": "sha3_256",
+        "sha3384": "sha3_384",
+        "sha3512": "sha3_512",
+        "blake2b": "blake2b",
+        "blake2b512": "blake2b",
+        "blake2s": "blake2s",
+        "blake2s256": "blake2s",
+    }
+    if compact == "sha512crypt":
         raise ValueError("salted sha512crypt is not supported by the demo engine")
-    if key in ("sha3_256", "sha3256"):
-        key = "sha3_256"
-    if key not in HASHLIB_ALGOS and key != "ntlm":
+
+    key = aliases.get(compact)
+    if key is None or (key not in HASHLIB_ALGOS and key != "ntlm"):
         raise ValueError(f"unsupported algorithm: {name!r}. "
                          f"Supported: {', '.join(supported_algorithms())}")
     return key
