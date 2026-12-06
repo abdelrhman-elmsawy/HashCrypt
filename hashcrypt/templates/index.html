@@ -61,6 +61,19 @@
     display:grid; grid-template-columns: 400px 1fr; gap:20px;
   }
   @media (max-width: 900px) { main { grid-template-columns:1fr; } }
+  @media (max-width: 600px) {
+    nav { padding:12px 16px; }
+    nav .author { display:none; }
+    main { margin-top:16px; padding:0 12px; gap:14px; }
+    .card { padding:16px; }
+    .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+  @media (max-width: 420px) {
+    .grid3 { grid-template-columns:1fr; gap:4px; }
+    .row { flex-direction:column; }
+    .row button { width:100%; }
+    .pct { font-size:28px; }
+  }
 
   .card {
     background:linear-gradient(180deg, rgba(255,255,255,.015), transparent 30%), var(--panel);
@@ -195,7 +208,7 @@
   <span class="pill live" id="jobstate" style="display:none">RUNNING</span>
   <div class="spacer"></div>
   <span class="author" style="color:var(--accent); font-weight:700">
-    ☠ DANGER MODE — offensive credential ops ☠
+    AUTHORIZED LAB USE ONLY
   </span>
 </nav>
 
@@ -207,7 +220,7 @@
       <form id="crackform" onsubmit="return submitHash(event)">
         <label for="hash">Target hash</label>
         <input id="hash" type="text" spellcheck="false"
-               placeholder="e9e10c46a1cb3a56… (MD5 / SHA1 / SHA2 / NTLM / …)" required
+               placeholder="32-character digest or SHA / BLAKE2 hash…" required
                autocomplete="off">
         <div class="idbox" id="idbox"></div>
 
@@ -219,14 +232,14 @@
         <input id="algo" type="text" spellcheck="false" list="algos"
                placeholder="auto" autocomplete="off">
         <datalist id="algos">
-          <option>md5</option><option>ntlm</option><option>sha1</option>
+          <option>md5</option><option>md4</option><option>ntlm</option><option>sha1</option>
           <option>sha224</option><option>sha256</option><option>sha384</option>
           <option>sha512</option><option>sha3_224</option><option>sha3_256</option>
           <option>sha3_384</option><option>sha3_512</option>
           <option>blake2b</option><option>blake2s</option>
         </datalist>
 
-        <label for="threads">Worker threads — <span id="tval">4</span></label>
+        <label for="threads">Worker limit (brute-force) — <span id="tval">4</span></label>
         <input id="threads" type="range" min="1" max="16" value="4"
                oninput="document.getElementById('tval').textContent=this.value">
 
@@ -294,8 +307,7 @@
 </main>
 
 <footer>
-  HashCrypt v{{ version }} — MIT · <span class="warn">⚠ DANGER MODE</span> — destructive
-  capability; operator assumes full responsibility.
+  HashCrypt v{{ version }} — MIT · <span class="warn">Authorized security testing only</span>.
 </footer>
 
 <div id="toast"></div>
