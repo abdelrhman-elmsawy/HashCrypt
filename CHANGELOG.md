@@ -2,13 +2,18 @@
 
 All notable HashCrypt changes are documented here.
 
-## Unreleased
+## 2.2.1 — 2026-12-06
+
+### Security
+- Resolved all 13 CodeQL code-scanning alerts by restricting dashboard wordlist selection to server-indexed trusted files, hiding internal exception details from API responses, and granting CI jobs only the repository read permission they need.
+- Added cross-platform path-normalization coverage for trusted wordlists on Windows and Linux.
 
 ### Fixed
 - Added a protected remote dashboard mode with HTTP Basic Authentication, exact hostname allowlisting, HTTPS-only same-origin mutations, and non-cacheable responses.
 - Hashlist CLI audit logging now explicitly opens and closes SQLite storage instead of treating `AuditDB` as a context manager; added an end-to-end persistence regression test.
 
 ### Added
+- Added Windows x64 and Linux x86_64 one-file release packaging, including automated CLI/dashboard smoke tests and SHA-256 checksums for published release assets.
 - Added regression coverage for PBKDF2 work-factor type/range validation and tampered encrypted-audit KDF metadata.
 - Optional AES-256-GCM encryption for recovered audit plaintext, using per-record random salt/nonce, PBKDF2-HMAC-SHA256 key derivation, and authenticated binding to the algorithm and target hash.
 - CLI passphrase prompts and environment-based dashboard/history unlocking; encrypted entries remain redacted when locked.
