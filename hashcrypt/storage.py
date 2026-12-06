@@ -178,8 +178,7 @@ class AuditDB:
         """Return newest audit passes matching optional filters.
 
         A None limit is reserved for explicit full-history exports. All filter
-        values are parameterized; the hash query treats SQL LIKE metacharacters
-        as ordinary text.
+        values are parameterized; the hash query treats punctuation literally.
         """
         sql = "SELECT * FROM crack_sessions"
         clauses, params = [], []
