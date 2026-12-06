@@ -418,7 +418,7 @@ def cmd_crack(args) -> int:
         # ---- dictionary passes ------------------------------------------------
         passes = []
         if words:
-            passes = ["md5", "ntlm", "md4", "lm"] if algos is None else [algos[0]]
+            passes = ["md5", "ntlm", "md4"] if algos is None else [algos[0]]
 
         all_found = None
         for algo in passes:
@@ -443,7 +443,7 @@ def cmd_crack(args) -> int:
         # ---- brute-force pass -------------------------------------------------
         if not all_found and args.brute:
             brute_algos = (algos if algos is not None else
-                           (["md5", "ntlm", "md4", "lm"] if len(target) == 32
+                           (["md5", "ntlm", "md4"] if len(target) == 32
                             else [analysis.crackable or "md5"]))
             keyspace = cracker._keyspace_size(len(args.brute), *args.lengths)
             print(f"{c_C('[*] Brute-force keyspace')}  : {keyspace:,} candidates "
