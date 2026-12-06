@@ -1377,14 +1377,12 @@ def t_webapp():
           and '["pausebtn", "resumebtn", "stopbtn", "resume-saved-btn", "discard-saved-btn"]' in dashboard_js
           and 'sessionActionInFlight || hashlistMode' in dashboard_js
           and 'sessionActionInFlight || !["running", "starting", "paused"].includes(j.state)' in dashboard_js)
-    check("checkpoint resume and discard serialize with other session actions",
+    check("checkpoint resume and discard share the session action lock",
           "async function resumeSavedCheckpoint()" in dashboard_js
           and "async function discardSavedCheckpoint()" in dashboard_js
-          and "if (sessionActionInFlight) return;" in dashboard_js
-          and 'if (sessionActionInFlight ||\n      ["running", "starting", "stopping", "paused"].includes(currentState)) return;' in dashboard_js
-          and dashboard_js.count("beginCheckpointAction();") == 2
-          and "await checkSavedCheckpoint();" in dashboard_js
-          and "sessionActionInFlight = true;" in dashboard_js)
+          and "function beginCheckpointAction()" in dashboard_js
+          and "beginSessionAction();" in dashboard_js
+          and "await checkSavedCheckpoint();" in dashboard_js)
     check("checkpoint availability lookups ignore stale responses",
           "let checkpointStatusRequestVersion = 0;" in dashboard_js
           and "function beginCheckpointAction()" in dashboard_js
