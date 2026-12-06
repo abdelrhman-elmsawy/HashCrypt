@@ -406,6 +406,7 @@ HashCrypt/
 │   └── common_passwords.txt   # Small demonstration wordlist
 ├── .gitignore
 ├── LICENSE
+├── DEPLOYMENT.md            # Protected remote deployment guide
 ├── README.md
 ├── pyproject.toml              # Packaging and console entry point
 └── requirements.txt            # Optional web dependency reference
