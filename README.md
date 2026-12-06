@@ -265,7 +265,7 @@ The optional Flask dashboard provides:
 - A Stop control for a running job.
 - Recovered-result display and local audit-history view.
 
-The dashboard currently handles one cracking job at a time and does not provide user authentication. Keep it bound to `127.0.0.1`; do not expose it to a public or untrusted network.
+The dashboard currently handles one job at a time and does not provide user authentication. The launcher now refuses non-loopback bind addresses and runs with Flask debug mode and the reloader disabled. Keep it on localhost; do not place it behind a public reverse proxy or expose it to an untrusted network. The dashboard applies bounded worker, charset, and candidate-length inputs, but it is still a local development interface rather than a production service.
 
 ## Audit Database
 
