@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090e18">
+  <meta name="description" content="HashCrypt is an educational hash identification and password-auditing toolkit with a CLI, local web dashboard, and portable Windows and Linux builds.">
+  <meta property="og:title" content="HashCrypt — Hash analysis, built for labs">
+  <meta property="og:description" content="Identify hashes, run authorized dictionary and brute-force audits, and review local audit history.">
+  <meta property="og:type" content="website">
+  <title>HashCrypt — Hash analysis, built for labs</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./site.css">
+  <script defer src="./site.js"></script>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar">
+      <a class="brand" href="#home" aria-label="HashCrypt home">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>HASH<span class="brand-accent">CRYPT</span></span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#downloads">Downloads</a>
+        <a href="#quickstart">Quick start</a>
+        <a href="https://github.com/abdelrhman-elmsawy/HashCrypt" target="_blank" rel="noreferrer">Source <span aria-hidden="true">↗</span></a>
+      </nav>
+      <a class="top-download" href="#downloads">Get HashCrypt <span aria-hidden="true">↓</span></a>
+    </header>
+
+    <main id="home">
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="pulse"></span> VERSION 2.2.1 <span class="eyebrow-divider">/</span> WINDOWS + LINUX</div>
+          <h1>Understand the hash.<br><span>Verify the result.</span></h1>
+          <p class="hero-lede">A focused toolkit for hash identification and authorized password audits. Work from the terminal or open the local browser dashboard when you need a visual workspace.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#downloads">Download HashCrypt <span aria-hidden="true">↓</span></a>
+            <a class="button button-secondary" href="https://github.com/abdelrhman-elmsawy/HashCrypt" target="_blank" rel="noreferrer">Explore source <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="hero-meta"><span>Python 3.9–3.13</span><i></i><span>Portable builds</span><i></i><span>MIT License</span></div>
+        </div>
+        <div class="hero-console" aria-label="Example HashCrypt terminal output">
+          <div class="console-bar"><div class="console-dots"><b></b><b></b><b></b></div><span>hashcrypt — terminal</span><span class="console-live">● READY</span></div>
+          <div class="console-body">
+            <p class="console-muted"># Identify a sample digest</p>
+            <p><span class="prompt">$</span> hashcrypt identify 5f4dcc3b5aa765d61d8327deb882cf99</p>
+            <div class="console-rule"></div>
+            <p class="console-label">HASH PROFILE</p>
+            <p>Length <strong>32</strong> <span class="console-muted">·</span> Charset <strong>hexadecimal</strong></p>
+            <p class="console-label console-label-gap">RANKED CANDIDATES</p>
+            <div class="candidate"><span class="candidate-number">01</span><span>MD5</span><span class="candidate-score">HIGH MATCH</span></div>
+            <div class="candidate"><span class="candidate-number">02</span><span>NTLM</span><span class="candidate-score muted-score">POSSIBLE</span></div>
+            <div class="candidate"><span class="candidate-number">03</span><span>MD4</span><span class="candidate-score muted-score">POSSIBLE</span></div>
+            <div class="console-rule"></div>
+            <p class="console-success"><span>✓</span> Identification complete <span class="console-muted">·</span> no cracking job started</p>
+            <div class="console-cursor"></div>
+          </div>
+        </div>
+        <div class="hero-grid" aria-hidden="true"></div>
+      </section>
+
+      <section class="trust-strip" aria-label="Project highlights">
+        <div><strong>13</strong><span>Code scanning alerts resolved</span></div>
+        <div><strong>379+</strong><span>Automated tests in the release pipeline</span></div>
+        <div><strong>2</strong><span>Portable desktop platforms</span></div>
+        <div><strong>0</strong><span>Recovered plaintext saved by default</span></div>
+      </section>
+
+      <section class="section" id="features">
+        <div class="section-heading">
+          <div><div class="eyebrow">CAPABILITIES</div><h2>One toolkit. Clear workflows.</h2></div>
+          <p>Built around transparent candidate searches, local audit records, and explicit operator control.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card"><div class="feature-icon icon-cyan">⌕</div><h3>Hash identification</h3><p>Rank likely algorithms using digest length, character set, and recognizable format markers. Results are hints, not guarantees.</p><span class="feature-tag">IDENTIFY</span></article>
+          <article class="feature-card"><div class="feature-icon icon-violet">▤</div><h3>Dictionary search</h3><p>Compare a target against a selected wordlist, with bounded mutation rules and optional multiprocessing.</p><span class="feature-tag">DICTIONARY</span></article>
+          <article class="feature-card"><div class="feature-icon icon-green">⌘</div><h3>Brute-force engine</h3><p>Define a character set and length range, inspect the keyspace estimate, and monitor progress while a job runs.</p><span class="feature-tag">CANDIDATE SEARCH</span></article>
+          <article class="feature-card"><div class="feature-icon icon-amber">▥</div><h3>Local audit history</h3><p>Review completed passes, attempts, elapsed time, and hash rate in a SQLite audit database stored on your device.</p><span class="feature-tag">AUDIT</span></article>
+          <article class="feature-card"><div class="feature-icon icon-blue">◫</div><h3>Browser dashboard</h3><p>Launch a local Flask dashboard from the Windows or Linux app to configure jobs, view status, and export audit history.</p><span class="feature-tag">LOCAL WEB UI</span></article>
+          <article class="feature-card"><div class="feature-icon icon-rose">⬡</div><h3>Privacy controls</h3><p>Recovered plaintext is excluded from audit records by default. Optional AES-GCM encryption is available for explicitly retained values.</p><span class="feature-tag">PRIVACY FIRST</span></article>
+        </div>
+      </section>
+
+      <section class="download-section" id="downloads">
+        <div class="download-heading">
+          <div class="eyebrow">GET THE APPLICATION</div>
+          <h2>Choose your platform.</h2>
+          <p>Portable console builds include the CLI and local browser dashboard. Python does not need to be installed separately.</p>
+        </div>
+        <div class="release-status" id="release-status" role="status" aria-live="polite">
+          <span class="status-dot"></span><span>Checking the latest GitHub Release…</span>
+        </div>
+        <div class="download-grid">
+          <article class="download-card" data-platform="windows">
+            <div class="platform-top"><span class="platform-icon">⊞</span><span class="platform-label">WINDOWS 10 / 11</span></div>
+            <h3>Windows x64</h3><p>Portable ZIP archive for 64-bit Windows.</p>
+            <ul><li>Single <code>hashcrypt.exe</code></li><li>CLI + local dashboard</li><li>Unsigned executable</li></ul>
+            <a class="button button-download" id="windows-download" href="https://github.com/abdelrhman-elmsawy/HashCrypt/releases" target="_blank" rel="noreferrer">View GitHub Releases <span>↗</span></a>
+            <small id="windows-file">Waiting for the first published release</small>
+          </article>
+          <article class="download-card" data-platform="linux">
+            <div class="platform-top"><span class="platform-icon linux-icon">⌁</span><span class="platform-label">LINUX X86_64</span></div>
+            <h3>Linux x86_64</h3><p>Portable TAR.GZ archive built on Ubuntu 22.04.</p>
+            <ul><li>Single <code>hashcrypt</code> executable</li><li>CLI + local dashboard</li><li>Compatible glibc required</li></ul>
+            <a class="button button-download" id="linux-download" href="https://github.com/abdelrhman-elmsawy/HashCrypt/releases" target="_blank" rel="noreferrer">View GitHub Releases <span>↗</span></a>
+            <small id="linux-file">Waiting for the first published release</small>
+          </article>
+        </div>
+        <div class="checksum-row"><span class="checksum-icon">✓</span><span>SHA-256 checksums are included with each published release.</span><a id="checksum-link" href="https://github.com/abdelrhman-elmsawy/HashCrypt/releases" target="_blank" rel="noreferrer">View checksums ↗</a></div>
+      </section>
+
+      <section class="section quickstart" id="quickstart">
+        <div class="section-heading">
+          <div><div class="eyebrow">UP AND RUNNING</div><h2>Start locally in seconds.</h2></div>
+          <p>The website is a static download portal. The actual HashCrypt engine and dashboard run locally in the downloaded application.</p>
+        </div>
+        <div class="steps-grid">
+          <div class="step"><span>01</span><h3>Download</h3><p>Get the archive for your operating system and extract it.</p></div>
+          <div class="step"><span>02</span><h3>Run the CLI</h3><p>Open a terminal in the extracted folder and check the version or help.</p></div>
+          <div class="step"><span>03</span><h3>Open the dashboard</h3><p>Run the <code>web</code> command and visit <code>127.0.0.1:5000</code>.</p></div>
+        </div>
+        <div class="command-panel">
+          <div class="command-tabs"><span class="active">Windows · PowerShell</span><span>Linux · Terminal</span></div>
+          <pre><code>.\hashcrypt.exe --version
+.\hashcrypt.exe web</code></pre>
+          <div class="command-note">Then open <strong>http://127.0.0.1:5000</strong> in your browser.</div>
+        </div>
+      </section>
+
+      <section class="notice-section">
+        <div class="notice-mark">i</div>
+        <div><h3>Authorized use only</h3><p>HashCrypt is for coursework, controlled labs, and security assessments you own or are explicitly authorized to perform. Do not use it to access accounts, systems, or data without permission.</p></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <a class="brand" href="#home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span>HASH<span class="brand-accent">CRYPT</span></span></a>
+      <p>Built for transparent, authorized security labs.</p>
+      <div class="footer-links"><a href="https://github.com/abdelrhman-elmsawy/HashCrypt" target="_blank" rel="noreferrer">GitHub</a><a href="https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/SECURITY.md" target="_blank" rel="noreferrer">Security</a><a href="https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a></div>
+      <small>© 2026 HashCrypt · Version 2.2.1</small>
+    </footer>
+  </div>
+</body>
+</html>
