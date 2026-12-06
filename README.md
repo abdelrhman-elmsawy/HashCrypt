@@ -244,6 +244,7 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser.
 | `--salt-pos append\|prepend` | Choose where the salt is added (default: `append`). |
 | `--db PATH` | Select the SQLite audit database path. |
 | `--no-log` | Do not write the session to the audit database. |
+| `--store-plaintext` | Explicitly store recovered plaintext in the audit database (sensitive; off by default). |
 | `--note TEXT` | Attach a note to the audit record. |
 
 For complete options, run:
