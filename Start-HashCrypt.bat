@@ -19,7 +19,7 @@ echo  -----------------------------------
 echo.
 
 rem Reuse an existing HashCrypt server instead of starting a duplicate process.
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $r=Invoke-WebRequest -UseBasicParsing -Uri '%HASHCRYPT_HEALTH%' -TimeoutSec 2; if ($r.StatusCode -eq 200) { exit 0 } } catch {}; exit 1"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $r=Invoke-RestMethod -Uri '%HASHCRYPT_HEALTH%' -TimeoutSec 2; if ($r.status -eq 'ok') { exit 0 } } catch {}; exit 1"
 if not errorlevel 1 (
   echo An existing HashCrypt dashboard is already running.
   start "" "%HASHCRYPT_URL%"
@@ -32,7 +32,7 @@ echo.
 
 start "HashCrypt Dashboard Server" cmd /k ""%~dp0hashcrypt.exe" web --host 127.0.0.1 --port 5000"
 
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$deadline=(Get-Date).AddSeconds(35); do { try { $r=Invoke-WebRequest -UseBasicParsing -Uri '%HASHCRYPT_HEALTH%' -TimeoutSec 2; if ($r.StatusCode -eq 200) { Start-Process '%HASHCRYPT_URL%'; exit 0 } } catch {} Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $deadline); exit 1"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$deadline=(Get-Date).AddSeconds(35); do { try { $r=Invoke-RestMethod -Uri '%HASHCRYPT_HEALTH%' -TimeoutSec 2; if ($r.status -eq 'ok') { Start-Process '%HASHCRYPT_URL%'; exit 0 } } catch {} Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $deadline); exit 1"
 if errorlevel 1 (
   echo.
   echo [HashCrypt] The dashboard did not become ready within 35 seconds.
