@@ -50,6 +50,9 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Basic salt handling by prepending or appending a supplied salt to each candidate.
 - Live CLI progress, attempt counts, speed, and estimated time remaining.
 - Cooperative cancellation using `Ctrl+C` in the CLI or the Stop control in the dashboard.
+- Dashboard pause/resume while the process remains open, plus crash-safe local checkpoints that can be resumed after restarting the dashboard.
+- Persistent dashboard checkpoints record configuration and candidate offsets only; recovered plaintext is not stored in the checkpoint.
+- Exact brute-force checkpoint offsets use the dashboard's single-worker execution path to preserve a contiguous, verifiable candidate prefix.
 - Optional Flask dashboard for submitting jobs and viewing their status.
 - SQLite audit history for completed attempts, including successful and unsuccessful results.
 - CLI utility for generating reference hashes during testing.\n- Local per-algorithm throughput benchmark using a synthetic sample; results are not persisted.
@@ -289,6 +292,8 @@ The optional Flask dashboard provides:
 - A Stop control for a running job.
 - Recovered-result display and local audit-history view.
 - Pre-flight brute-force keyspace estimate, including multi-algorithm auto-mode passes and large-search warnings before a job starts.
+- Automatic local checkpoint saves during active searches, with a Resume saved checkpoint control after restarting the dashboard.
+- Checkpoint validation refuses to resume if the referenced wordlist has been removed or changed.
 - All-time audit-pass totals, recovered count, success rate, and total candidate attempts.
 - Per-algorithm audit comparisons, including pass outcomes, attempts, average elapsed time, and average hash rate.
 - Gap-filled daily audit activity trend with selectable 7, 30, or 90-day UTC periods.
