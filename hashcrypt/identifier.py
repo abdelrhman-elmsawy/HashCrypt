@@ -39,8 +39,10 @@ HASH_TABLE: list[dict] = [
     {"name": "RIPEMD160","length": 40,  "confidence": 0.40, "charset": HEX, "algorithm": "ripemd160"},
     {"name": "BLAKE2b64","length": 64,  "confidence": 0.10, "charset": HEX, "algorithm": None},
     {"name": "SHA-224",  "length": 56,  "confidence": 0.55, "charset": HEX, "algorithm": "sha224"},
+    {"name": "SHA-512/224", "length": 56, "confidence": 0.42, "charset": HEX, "algorithm": "sha512_224"},
     {"name": "SHA3-224", "length": 56,  "confidence": 0.40, "charset": HEX, "algorithm": "sha3_224"},
     {"name": "SHA-256",  "length": 64,  "confidence": 0.55, "charset": HEX, "algorithm": "sha256"},
+    {"name": "SHA-512/256", "length": 64, "confidence": 0.42, "charset": HEX, "algorithm": "sha512_256"},
     {"name": "SHA3-256", "length": 64,  "confidence": 0.45, "charset": HEX, "algorithm": "sha3_256"},
     {"name": "BLAKE2s-256", "length": 64, "confidence": 0.40, "charset": HEX, "algorithm": "blake2s"},
     {"name": "SHA-384",  "length": 96,  "confidence": 0.55, "charset": HEX, "algorithm": "sha384"},
@@ -195,6 +197,7 @@ def _pick_engine(algorithm: str, s: str) -> tuple[str, str | None]:
     if algorithm == "md4":
         return algorithm, "md4"
     if algorithm in {"sha1", "sha224", "sha256", "sha384", "sha512",
+                     "sha512_224", "sha512_256",
                      "sha3_224", "sha3_256", "sha3_384", "sha3_512",
                      "blake2b", "blake2s"}:
         return algorithm, algorithm
