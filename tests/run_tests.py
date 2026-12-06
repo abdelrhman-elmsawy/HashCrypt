@@ -157,7 +157,7 @@ def t_storage():
 
     with tempfile.TemporaryDirectory() as d:
         db_path = os.path.join(d, "audit.db")
-        db = storage.AuditDB(db_path)
+        db = storage.AuditDB(db_path, store_plaintext=True)
 
         sid = db.log_session(storage.AuditRecord(
             algorithm="md5",
@@ -189,6 +189,18 @@ def t_storage():
         check("wordlist tracked", db.stats()["wordlists_tracked"] == 1)
 
         db.close()
+
+        private_db = storage.AuditDB(os.path.join(d, "private-default.db"))
+        private_db.log_session(storage.AuditRecord(
+            algorithm="md5", target_hash="b" * 32, method="dictionary",
+            found=True, plaintext="sensitive-demo-value", attempts=1,
+            total_candidates=1, elapsed_sec=0.1, rate_hps=10.0,
+            workers=1, engine="sequential"
+        ))
+        private_hist = private_db.history()
+        check("plaintext is not stored by default",
+              len(private_hist) == 1 and private_hist[0]["plaintext"] is None)
+        private_db.close()
 
 
 def t_webapp():
