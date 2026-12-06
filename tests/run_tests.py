@@ -190,6 +190,16 @@ def t_engines():
         ("SHA3-512", "sha3_512"), ("BLAKE2b-512", "blake2b"),
         ("BLAKE2s-256", "blake2s"), ("NTLM", "ntlm"),
         ("sha_256", "sha256"), ("sha3_256", "sha3_256"),
+        ("md5_pass_salt", "md5_pass_salt"),
+        ("md5_salt_pass", "md5_salt_pass"),
+        ("sha1_pass_salt", "sha1_pass_salt"),
+        ("sha1_salt_pass", "sha1_salt_pass"),
+        ("sha256_pass_salt", "sha256_pass_salt"),
+        ("sha256_salt_pass", "sha256_salt_pass"),
+        ("sha512_pass_salt", "sha512_pass_salt"),
+        ("sha512_salt_pass", "sha512_salt_pass"),
+        ("bcrypt", "bcrypt"), ("sha512crypt", "sha512crypt"),
+        ("phpass", "phpass"), ("lm", "lm"),
     ):
         try:
             resolved = cracker.resolve_algorithm(supplied)
@@ -233,12 +243,18 @@ def t_engines():
           identifier._pick_engine("ripemd160", ripemd_vectors["abc"])
           == ("ripemd160", "ripemd160"))
     try:
-        cracker.resolve_algorithm("SHA-512-crypt")
-        sha512crypt_rejected = False
+        sha512crypt_alias = cracker.resolve_algorithm("SHA-512-crypt")
     except ValueError:
-        sha512crypt_rejected = True
-    check("identification-only sha512crypt is not a raw digest engine",
-          sha512crypt_rejected)
+        sha512crypt_alias = None
+    check("sha512crypt alias resolves to its adaptive verifier",
+          sha512crypt_alias == "sha512crypt")
+    try:
+        cracker.compute_digest("candidate", "bcrypt")
+        adaptive_digest_rejected = False
+    except ValueError:
+        adaptive_digest_rejected = True
+    check("encoded adaptive targets cannot be generated as raw digests",
+          adaptive_digest_rejected)
     try:
         cracker.resolve_algorithm("")
         empty_algorithm_rejected = False
@@ -331,6 +347,8 @@ def t_engines():
 
     # Every registered engine must also work through the brute-force path.
     for algo in cracker.supported_algorithms():
+        if algo in cracker.ADAPTIVE_ALGOS:
+            continue
         brute_word = "cab"
         brute_target = cracker.compute_digest(brute_word, algo)
         brute_result = cracker.crack_bruteforce(
@@ -572,6 +590,94 @@ def t_engines():
     check("unified crack auto brute-force falls back to NTLM",
           api_brute["found"] and api_brute["algorithm"] == "ntlm"
           and api_brute["plaintext"] == "cab")
+
+
+def t_salted_and_adaptive_formats():
+    print("- Phase 2b: salted and adaptive hash formats")
+
+    # Salted fast hashes are explicit formats so their input ordering is unambiguous.
+    salted_cases = (
+        ("md5_pass_salt", "md5", "append"),
+        ("md5_salt_pass", "md5", "prepend"),
+        ("sha1_pass_salt", "sha1", "append"),
+        ("sha1_salt_pass", "sha1", "prepend"),
+        ("sha256_pass_salt", "sha256", "append"),
+        ("sha256_salt_pass", "sha256", "prepend"),
+        ("sha512_pass_salt", "sha512", "append"),
+        ("sha512_salt_pass", "sha512", "prepend"),
+    )
+    salt = "HashCrypt-Salt"
+    word = "salted-audit-candidate"
+    for algorithm, base_algorithm, position in salted_cases:
+        candidate = word + salt if position == "append" else salt + word
+        target = cracker.compute_digest(candidate, base_algorithm)
+        result = cracker.crack_dictionary(
+            target, algorithm, ["not-the-password", word],
+            salt=salt, position=position, workers=1)
+        check(f"{algorithm} dictionary candidate ordering",
+              result.get("found") and result.get("plaintext") == word)
+        check(f"{algorithm} validates raw target size",
+              cracker.validate_hash_target(target, algorithm))
+
+    # LM is a legacy fast hash format; both full and first-half targets are valid.
+    lm_plaintext = "secret7"
+    lm_target = cracker.compute_digest(lm_plaintext, "lm")
+    lm_short_target = lm_target[:16]
+    check("LM full and half-length targets validate",
+          cracker.validate_hash_target(lm_target, "lm")
+          and cracker.validate_hash_target(lm_short_target, "lm"))
+    check("LM verifier checks both full and half-length targets",
+          cracker.verify_candidate(lm_plaintext, lm_target, "lm")
+          and cracker.verify_candidate(lm_plaintext, lm_short_target, "lm"))
+    lm_search = cracker.crack_dictionary(
+        lm_short_target, "lm", ["wrong", lm_plaintext], workers=1)
+    check("LM short target works in dictionary search",
+          lm_search.get("found") and lm_search.get("plaintext") == lm_plaintext)
+
+    try:
+        from passlib.hash import bcrypt as bcrypt_handler
+        from passlib.hash import phpass as phpass_handler
+        from passlib.hash import sha512_crypt as sha512crypt_handler
+    except ImportError as exc:
+        check("adaptive Passlib dependency is available", False, str(exc))
+        return
+
+    adaptive_word = "adaptive-check-2026"
+    adaptive_vectors = (
+        ("bcrypt", bcrypt_handler.using(rounds=4).hash(adaptive_word)),
+        ("sha512crypt", sha512crypt_handler.using(rounds=5000).hash(adaptive_word)),
+        ("phpass", phpass_handler.hash(adaptive_word)),
+    )
+    for algorithm, target in adaptive_vectors:
+        check(f"{algorithm} encoded target is identified as supported",
+              cracker.validate_hash_target(target, algorithm))
+        check(f"{algorithm} verifies the correct candidate",
+              cracker.verify_candidate(adaptive_word, target, algorithm)
+              and not cracker.verify_candidate("wrong-candidate", target, algorithm))
+        result = cracker.crack_dictionary(
+            target, algorithm, ["wrong-candidate", adaptive_word], workers=1)
+        check(f"{algorithm} works in bounded dictionary search",
+              result.get("found") and result.get("plaintext") == adaptive_word)
+
+    expensive_bcrypt = adaptive_vectors[0][1].replace("$04$", "$17$", 1)
+    expensive_sha512crypt = adaptive_vectors[1][1].replace(
+        "$rounds=5000$", "$rounds=500001$", 1)
+    check("bcrypt target with excessive cost is rejected",
+          not cracker.validate_hash_target(expensive_bcrypt, "bcrypt"))
+    check("sha512crypt target with excessive rounds is rejected",
+          not cracker.validate_hash_target(expensive_sha512crypt, "sha512crypt"))
+
+    try:
+        cracker.crack_dictionary(
+            adaptive_vectors[0][1], "bcrypt",
+            [f"candidate-{index}" for index in range(
+                cracker.MAX_ADAPTIVE_CANDIDATES + 1)],
+            workers=1)
+        adaptive_budget_rejected = False
+    except ValueError:
+        adaptive_budget_rejected = True
+    check("adaptive dictionary search enforces the candidate budget",
+          adaptive_budget_rejected)
 
 
 def t_md4_fallback():
@@ -2749,6 +2855,7 @@ if __name__ == "__main__":
 
     t_identifier()
     t_engines()
+    t_salted_and_adaptive_formats()
     t_md4_fallback()
     t_storage()
     t_cli_database_errors()
