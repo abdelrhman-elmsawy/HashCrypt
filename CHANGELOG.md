@@ -9,6 +9,7 @@ All notable HashCrypt changes are documented here.
 
 ### Added
 - Filter-aware JSON export for complete dashboard audit history, alongside the existing CSV export.
+- Local dashboard benchmark with bounded per-algorithm runtime, loopback/same-origin protections, and no audit persistence.
 - Bounded dictionary mutation rules (case variants, leetspeak, numeric and year suffixes) with deduplication and a 250,000-candidate cap.
 - Local synthetic per-algorithm benchmark command with bounded duration and no audit persistence.
 - Crash-safe dashboard checkpoints with automatic periodic saves and explicit resume/discard controls after a dashboard restart.
