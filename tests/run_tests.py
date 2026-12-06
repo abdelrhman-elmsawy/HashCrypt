@@ -299,6 +299,26 @@ def t_engines():
           surrogate_brute["found"]
           and surrogate_brute["plaintext"] == surrogate_candidate)
 
+    # Cooperative pause/resume: a paused dictionary worker must remain alive
+    # without consuming candidates, then continue when the pause event clears.
+    pause_event = threading.Event()
+    pause_event.set()
+    pause_result = {}
+    pause_target = cracker.compute_digest("resume-check", "sha256")
+    pause_thread = threading.Thread(
+        target=lambda: pause_result.update(cracker.crack_dictionary(
+            pause_target, "sha256", ["wrong", "resume-check"],
+            workers=1, pause_event=pause_event)))
+    pause_thread.start()
+    time.sleep(0.05)
+    stayed_paused = pause_thread.is_alive()
+    pause_event.clear()
+    pause_thread.join(timeout=2)
+    check("dictionary engine pauses and resumes cooperatively",
+          stayed_paused and not pause_thread.is_alive()
+          and pause_result.get("found")
+          and pause_result.get("plaintext") == "resume-check")
+
     # Brute force, threaded
     target = cracker.compute_digest("xyz", "sha256")
     res = cracker.crack_bruteforce(
