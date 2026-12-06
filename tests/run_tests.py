@@ -463,6 +463,18 @@ def t_cli_input_validation():
         check(name, code == 2 and "[!]" in output.getvalue())
 
 
+    parser_cases = [
+        ("parser rejects zero workers", ["crack", target, "--no-log", "-t", "0"]),
+        ("parser rejects invalid brute-force lengths",
+         ["crack", target, "--no-log", "-b", "ab", "-l", "0", "1"]),
+    ]
+    for name, argv in parser_cases:
+        output = StringIO()
+        with redirect_stdout(output):
+            code = cli.main(argv)
+        check(name, code == 2 and "Invalid crack options" in output.getvalue())
+
+
 def t_cli_wordlist_errors():
     print("- Phase 5: CLI wordlist filesystem errors")
     from hashcrypt import cli
