@@ -128,20 +128,28 @@ pub fn log_audit(
     elapsed_sec: f64,
     rate_hps: f64,
     wordlist: Option<&str>,
+    plaintext: Option<&str>,
+    encryption_passphrase: Option<&str>,
 ) -> Result<()> {
     let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
-    // Plaintext retention and encrypted retention remain opt-in in the Python
-    // implementation. The Rust engine intentionally writes neither by default.
+    // Rust never stores cleartext. When explicitly requested, it writes the
+    // same HCPT v1 AES-GCM envelope as the Python backend.
+    let encrypted_plaintext = match (plaintext, encryption_passphrase) {
+        (Some(value), Some(passphrase)) => Some(
+            hashcrypt_rs::crypto::encrypt_plaintext(value, passphrase, algorithm, target)?
+        ),
+        _ => None,
+    };
     connection.execute(
         r#"INSERT INTO crack_sessions
            (ts_utc, hash_algo, target_hash, method, found, plaintext,
             plaintext_encrypted, attempts, total_candidates, elapsed_sec,
             rate_hps, workers, engine, wordlist, salt_used, user_note)
-           VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, ?6, ?7, ?8, ?9, 1, 'sequential', ?10, NULL, NULL)"#,
+           VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, 1, 'sequential', ?11, NULL, NULL)"#,
         params![
             now, algorithm, target, method, if found { 1 } else { 0 },
-            attempts as i64, total_candidates as i64, elapsed_sec,
-            rate_hps, wordlist,
+            encrypted_plaintext, attempts as i64, total_candidates as i64,
+            elapsed_sec, rate_hps, wordlist,
         ],
     )?;
     Ok(())
@@ -179,6 +187,29 @@ pub fn history(connection: &Connection, limit: Option<usize>) -> Result<Vec<Audi
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
 }
 
+pub fn history_decrypted(
+    connection: &Connection,
+    limit: Option<usize>,
+    passphrase: &str,
+) -> Result<Vec<AuditRow>> {
+    hashcrypt_rs::crypto::validate_passphrase(passphrase)?;
+    let mut rows = history(connection, limit)?;
+    for row in &mut rows {
+        let envelope: Option<Vec<u8>> = connection.query_row(
+            "SELECT plaintext_encrypted FROM crack_sessions WHERE id=?1",
+            params![row.id],
+            |record| record.get(0),
+        )?;
+        if let Some(envelope) = envelope {
+            row.plaintext = Some(hashcrypt_rs::crypto::decrypt_plaintext(
+                &envelope, passphrase, &row.hash_algo, &row.target_hash,
+            )?);
+            row.plaintext_encrypted = true;
+        }
+    }
+    Ok(rows)
+}
+
 pub fn stats(connection: &Connection) -> Result<AuditStats> {
     let (sessions, recovered, attempts, average_elapsed, best_rate): (i64, i64, i64, f64, f64) =
         connection.query_row(
@@ -207,12 +238,19 @@ mod tests {
         let db_path = directory.path().join("audit_log.db");
         let connection = open(Some(&db_path)).unwrap();
         log_wordlist(&connection, "fixture.txt", 2, 10).unwrap();
-        log_audit(&connection, "md5", "0cc175b9c0f1b6a831c399e269772661",
-                  "dictionary", true, 1, 2, 0.01, 100.0, Some("fixture.txt")).unwrap();
+        log_audit(
+            &connection, "md5", "0cc175b9c0f1b6a831c399e269772661",
+            "dictionary", true, 1, 2, 0.01, 100.0, Some("fixture.txt"),
+            Some("recovered"), Some("hashcrypt-db-test-pass"),
+        ).unwrap();
+        let decrypted = history_decrypted(
+            &connection, Some(10), "hashcrypt-db-test-pass",
+        ).unwrap();
         let rows = history(&connection, Some(10)).unwrap();
         assert_eq!(rows.len(), 1);
         assert!(rows[0].found);
         assert_eq!(rows[0].plaintext, None);
+        assert_eq!(decrypted[0].plaintext.as_deref(), Some("recovered"));
         assert_eq!(stats(&connection).unwrap().wordlists_tracked, 1);
     }
 }
