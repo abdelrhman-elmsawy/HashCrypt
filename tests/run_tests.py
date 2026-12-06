@@ -833,7 +833,7 @@ def t_storage():
             for work_factor in invalid_work_factors:
                 try:
                     storage._derive_encryption_key(
-                        passphrase, b"\\x00" * 16, work_factor)
+                        passphrase, bytes(16), work_factor)
                     rejected_work_factor = False
                 except storage.AuditEncryptionError:
                     rejected_work_factor = True
