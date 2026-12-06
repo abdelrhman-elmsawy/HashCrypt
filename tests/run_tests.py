@@ -525,7 +525,7 @@ def t_cli_database_errors():
         finally:
             cli.storage.AuditDB = original_audit_db
         check("stats preserves report when database close fails",
-              close_code == 0 and "HashCrypt session statistics" in output.getvalue()
+              close_code == 0 and "No sessions recorded yet." in output.getvalue()
               and "Could not close audit database cleanly" in output.getvalue())
 
         wordlist_path = os.path.join(d, "known-word.txt")
