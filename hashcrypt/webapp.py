@@ -234,7 +234,7 @@ else:
                 "charset": charset_in, "minlen": min_len, "maxlen": max_len,
                 "found": False, "plaintext": None, "attempts": 0,
                 "elapsed": 0.0, "method": None, "engine": None,
-                "workers": threads, "stop_event": threading.Event(),
+                "workers": threads, "stop_event": threading.Event(), "pause_event": threading.Event(),
             })
             if _job["wordlist"] is None and not charset_in:
                 _job["state"] = "error"
@@ -276,7 +276,7 @@ else:
                             _job["algorithm"] = algo
                         result = cracker.crack_dictionary(
                             h, algo, words, workers=threads,
-                            progress_callback=cb, stop=stop_event)
+                            progress_callback=cb, stop=stop_event,\n                            pause_event=_job["pause_event"])
                         result["algorithm"] = algo
                         result["method"] = "dictionary"
                         pass_results.append(dict(result))
@@ -292,7 +292,7 @@ else:
                             _job["total"] = cracker._keyspace_size(len(charset), lo, hi)
                         result = cracker.crack_bruteforce(
                             h, algo, charset, lo, hi, workers=threads,
-                            progress_callback=cb, stop=stop_event)
+                            progress_callback=cb, stop=stop_event,\n                            pause_event=_job["pause_event"])
                         result["algorithm"] = algo
                         result["method"] = "bruteforce"
                         pass_results.append(dict(result))
@@ -363,6 +363,32 @@ else:
         return jsonify(state="running")
 
 
+    @app.route("/pause", methods=["POST"])
+    def pause():
+        with _job_lock:
+            if _job.get("state") != "running":
+                return jsonify(error="no running job to pause"), 409
+            event = _job.get("pause_event")
+            if event is None:
+                return jsonify(error="pause is unavailable for this job"), 409
+            event.set()
+            _job["state"] = "pausing"
+        return jsonify(ok=True, state="pausing")
+
+
+    @app.route("/resume", methods=["POST"])
+    def resume():
+        with _job_lock:
+            if _job.get("state") not in ("paused", "pausing"):
+                return jsonify(error="no paused job to resume"), 409
+            event = _job.get("pause_event")
+            if event is None:
+                return jsonify(error="resume is unavailable for this job"), 409
+            event.clear()
+            _job["state"] = "running"
+        return jsonify(ok=True, state="running")
+
+
     @app.route("/stop", methods=["POST"])
     def stop():
         with _job_lock:
@@ -378,10 +404,10 @@ else:
     def status():
         with _job_lock:
             snap = {k: v for k, v in _job.items()
-                    if k not in ("stop_event", "wordlist")}
+                    if k not in ("stop_event", "pause_event", "wordlist")}
         state = snap.get("state")
         total = snap.get("total") or 0
-        if state in ("running", "starting", "stopping") and total:
+        if state in ("running", "starting", "stopping", "pausing", "paused") and total:
             with _job_lock:
                 pct = min(_job["progress"] / total * 100, 100.0)
         elif state == "done":
