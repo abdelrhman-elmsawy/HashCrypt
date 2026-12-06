@@ -1397,7 +1397,8 @@ def t_webapp():
           and "requestVersion !== statusRequestVersion || sessionActionInFlight" in dashboard_js)
     check("status polling pauses during session actions and ignores stale responses",
           "if (statusRequestInFlight || sessionActionInFlight) return;" in dashboard_js
-          and "// Drop status snapshots that were requested before a session action began." in dashboard_js)
+          and "// Drop status snapshots that were requested before a session action began." in dashboard_js
+          and dashboard_js.count("if (requestVersion !== statusRequestVersion || sessionActionInFlight) return;") == 2)
     check("new session controls stay locked until the server accepts the job",
           "// Serialize job creation with pause, resume, stop and checkpoint actions." in dashboard_js
           and "sessionActionInFlight = true;" in dashboard_js
