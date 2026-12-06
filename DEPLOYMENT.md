@@ -11,7 +11,7 @@ The local dashboard was originally designed for localhost. It keeps one active j
 - Requires same-origin HTTPS for state-changing browser requests.
 - Returns private, non-cacheable responses for authenticated dashboard data.
 - Exposes only a minimal `/healthz` endpoint without authentication.
-- Uses one Waitress process with multiple request threads. Do not scale this service to multiple instances: the job state is in memory and the SQLite disk is attached to one instance.
+- Uses one Waitress process with multiple request threads. Waitress trusts only the Render proxy's `X-Forwarded-Proto` header so the app can enforce HTTPS; other forwarded headers are not trusted. Do not scale this service to multiple instances: the job state is in memory and the SQLite disk is attached to one instance.
 - Keeps the default behavior of not saving recovered plaintext unless the operator explicitly opts in.
 
 This is appropriate for one trusted operator. It is not a multi-user/tenant application and should not be shared as an anonymous public service.
