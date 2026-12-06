@@ -1,0 +1,78 @@
+name: Feature request
+description: Suggest an improvement or a new capability for HashCrypt.
+title: "[Feature]: "
+labels: ["enhancement"]
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement to HashCrypt.
+
+        Please describe the problem or use case the proposed feature would address. For broad changes, explain how the idea would fit HashCrypt's educational and authorized security-auditing purpose.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Related component
+      description: Which part of HashCrypt would this improve?
+      options:
+        - Hash identification
+        - Dictionary search
+        - Brute-force search
+        - Command-line interface (CLI)
+        - Web dashboard
+        - SQLite audit history and reports
+        - Supported algorithms or hash formats
+        - Installation or packaging
+        - Windows compatibility
+        - Tests or GitHub Actions
+        - Documentation
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Is your feature request related to a problem?
+      description: Describe the limitation, workflow issue, or user need. If there is no problem, explain the motivation.
+      placeholder: "I'm trying to ... but currently ..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed-solution
+    attributes:
+      label: Describe the solution you'd like
+      description: Explain what you want HashCrypt to do and how you imagine the feature working.
+      placeholder: A clear description of the proposed feature.
+    validations:
+      required: true
+
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Example use case
+      description: Give a practical example of how this feature would be used.
+      placeholder: Describe a typical workflow or example.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Have you considered another approach or workaround?
+      placeholder: Describe any alternatives or workarounds.
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Add mockups, examples, references, or other information that helps explain the idea.
+      placeholder: Any extra context that may help evaluate the request.
+    validations:
+      required: false
