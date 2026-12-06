@@ -11,6 +11,45 @@ const fmtEta = seconds => {
   return hours + "h " + minutes + "m";
 };
 
+/* ---------------- server-authoritative format catalog ---------------- */
+function loadFormatCatalog() {
+  return fetch("/api/formats").then(response => {
+    if (!response.ok) throw new Error("format catalog unavailable");
+    return response.json();
+  }).then(payload => {
+    const formats = Array.isArray(payload.formats) ? payload.formats : [];
+    if (!formats.length) return;
+    const datalist = $("algos");
+    if (datalist) {
+      datalist.replaceChildren();
+      formats.forEach(format => {
+        const option = document.createElement("option");
+        option.value = format.name;
+        option.label = format.label || format.name;
+        datalist.appendChild(option);
+      });
+    }
+    const historySelect = $("history-algo");
+    if (historySelect) {
+      const selected = historySelect.value || "all";
+      const all = document.createElement("option");
+      all.value = "all";
+      all.textContent = "All algorithms";
+      historySelect.replaceChildren(all);
+      formats.forEach(format => {
+        const option = document.createElement("option");
+        option.value = format.name;
+        option.textContent = format.label || format.name;
+        historySelect.appendChild(option);
+      });
+      historySelect.value = formats.some(format => format.name === selected)
+        ? selected : "all";
+    }
+  }).catch(() => {
+    // Keep the template's static options as a usable offline fallback.
+  });
+}
+
 /* ---------------- appearance and audit mode ---------------- */
 const themeButton = $("theme-toggle");
 function applyTheme(theme) {
@@ -580,6 +619,8 @@ async function runDashboardBenchmark() {
   }
 }
 
+loadFormatCatalog();
+
 /* ---------------- history ---------------- */
 let historyRequestId = 0;
 let historySearchTimer = null;
@@ -652,6 +693,33 @@ function exportHistory() {
 function exportHistoryJSON() {
   const query = historyQueryString(false);
   window.location.assign("/history/export.json" + (query ? "?" + query : ""));
+}
+
+
+async function clearHistory() {
+  const button = $("clear-history");
+  if (!window.confirm("Permanently delete all audit history and cached wordlist statistics? This cannot be undone.")) {
+    return;
+  }
+  button.disabled = true;
+  try {
+    const response = await fetch("/history/clear", {method: "POST"});
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || "history could not be cleared");
+    }
+    toast(
+      `Deleted ${fmt(payload.sessions_deleted)} audit pass(es) and ${fmt(payload.wordlists_deleted)} cached wordlist record(s).`,
+      true
+    );
+    loadHistory();
+    loadHistoryStats();
+    loadReports();
+  } catch (error) {
+    toast(error.message || "history could not be cleared");
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function resetHistoryFilters() {
