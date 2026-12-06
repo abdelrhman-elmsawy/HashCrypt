@@ -396,7 +396,8 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
                      workers: int = 4, use_processes: bool = False,
                      salt: str = "", position: str = "append",
                      progress_callback=None, stop: threading.Event | None = None,
-                     pause_event: threading.Event | None = None) -> dict:
+                     pause_event: threading.Event | None = None,
+                     start_index: int = 0) -> dict:
     """
     Search a candidate list for `target_hash` (hex, lowercase).
 
@@ -412,12 +413,16 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
     started = time.perf_counter()
     target_hash = target_hash.strip().lower()
     total = len(words)
+    if isinstance(start_index, bool) or not isinstance(start_index, int) or not 0 <= start_index <= total:
+        raise ValueError("start_index must be between zero and the wordlist length")
+    words = words[start_index:]
+    remaining = len(words)
     aborted = False
 
     if workers <= 1 or total <= 1 or (not use_processes):
         previous_stop_hit = _STOP_HIT
         globals()["_STOP_HIT"] = (stop.is_set if stop is not None else previous_stop_hit)
-        progress = _ThreadProgress(total, progress_callback)
+        progress = _ThreadProgress(remaining, progress_callback)
         found = None
         try:
             for block in _chunkify(words, workers * 4):
