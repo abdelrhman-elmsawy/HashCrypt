@@ -1231,7 +1231,7 @@ function refreshStatus() {
     $("st-rate").textContent = j.rate ? fmtRate(j.rate) : "0 h/s";
     $("st-engine").textContent = j.engine || "—";
     $("st-method").textContent = j.method || "—";
-    $("st-eta").textContent = j.mode === "hashlist" ? "—" : fmtEta(j.eta_seconds);
+    $("st-eta").textContent = fmtEta(j.eta_seconds);
     const hashlistMode = j.mode === "hashlist";
     $("pausebtn").disabled = hashlistMode || j.state !== "running";
     $("resumebtn").disabled = hashlistMode || j.state !== "paused";
