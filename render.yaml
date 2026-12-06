@@ -5,7 +5,7 @@ services:
     plan: starter
     branch: main
     buildCommand: python -m pip install --upgrade pip && python -m pip install ".[web,secure,server]"
-    startCommand: waitress-serve --listen=0.0.0.0:$PORT --threads=4 hashcrypt.webapp:app
+    startCommand: waitress-serve --listen=0.0.0.0:$PORT --threads=4 --trusted-proxy='*' --trusted-proxy-headers=x-forwarded-proto hashcrypt.webapp:app
     healthCheckPath: /healthz
     disk:
       name: hashcrypt-data
@@ -15,8 +15,6 @@ services:
       - key: HASHCRYPT_DATA_DIR
         value: /var/data
       - key: HASHCRYPT_PUBLIC_ACCESS
-        value: "1"
-      - key: HASHCRYPT_TRUST_PROXY
         value: "1"
       - key: HASHCRYPT_WEB_USERNAME
         sync: false
