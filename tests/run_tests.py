@@ -1164,6 +1164,57 @@ def t_webapp():
         webapp._job.clear()
         webapp._job.update({"state": "idle"})
 
+    # Auto-mode must aggregate all attempted MD5/NTLM/MD4 passes and
+    # preserve a separate audit row for each algorithm.
+    original_resolve = webapp._resolve_wordlist
+    original_loader = cracker.load_wordlist
+    original_audit_db = webapp.storage.AuditDB
+    aggregated_audit_rows = []
+    webapp._resolve_wordlist = lambda path: path
+    cracker.load_wordlist = lambda *args, **kwargs: ["not-a-match"]
+
+    class CapturingDashboardAuditDB:
+        def __init__(self, *args, **kwargs):
+            pass
+        def log_session(self, record):
+            aggregated_audit_rows.append(record)
+        def close(self):
+            pass
+
+    webapp.storage.AuditDB = CapturingDashboardAuditDB
+    webapp._job.clear()
+    webapp._job.update({"state": "idle"})
+    try:
+        target = cracker.compute_digest("b", "md4")
+        response = client.post("/crack", data={
+            "hash": target, "wordlist": "multi-pass-test.txt",
+        })
+        deadline = time.time() + 3
+        state = None
+        while time.time() < deadline:
+            state = client.get("/status").get_json()
+            if state.get("state") in ("done", "error", "aborted"):
+                break
+            time.sleep(0.01)
+        check("dashboard completes all ambiguous MD5/NTLM/MD4 passes",
+              response.status_code == 200 and state is not None
+              and state.get("state") == "done"
+              and state.get("found") and state.get("algorithm") == "md4")
+        check("dashboard aggregates attempts and candidates across passes",
+              state is not None and state.get("pass_count") == 3
+              and state.get("attempts") == 3 and state.get("total") == 3)
+        check("dashboard audit stores each attempted algorithm separately",
+              [row.algorithm for row in aggregated_audit_rows]
+                  == ["md5", "ntlm", "md4"]
+              and sum(bool(row.found) for row in aggregated_audit_rows) == 1
+              and aggregated_audit_rows[-1].found)
+    finally:
+        webapp._resolve_wordlist = original_resolve
+        cracker.load_wordlist = original_loader
+        webapp.storage.AuditDB = original_audit_db
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+
     # An audit-store failure must be visible as an error, not a false success.
     original_resolve = webapp._resolve_wordlist
     original_loader = cracker.load_wordlist
