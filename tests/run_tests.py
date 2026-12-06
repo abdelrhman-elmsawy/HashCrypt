@@ -1904,10 +1904,10 @@ def t_hashlist():
 
         # Exercise the actual CLI persistence path, not only the search helper.
         with open(path, "w", encoding="utf-8") as fh:
-            fh.write(targets[0] + "\\n" + targets[1] + "\\n")
+            fh.write(targets[0] + "\n" + targets[1] + "\n")
         wordlist_path = os.path.join(d, "words.txt")
         with open(wordlist_path, "w", encoding="utf-8") as fh:
-            fh.write("alpha\\nbeta\\ngamma\\n")
+            fh.write("alpha\nbeta\ngamma\n")
         audit_path = os.path.join(d, "hashlist-audit.db")
         from contextlib import redirect_stdout
         from io import StringIO
