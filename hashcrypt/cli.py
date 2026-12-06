@@ -316,7 +316,7 @@ def cmd_crack(args) -> int:
     db = None
     if not args.no_log:
         try:
-            db = storage.AuditDB(args.db)
+            db = storage.AuditDB(args.db, store_plaintext=args.store_plaintext)
         except sqlite3.Error as e:
             print(f"{YELLOW}[!] Could not open audit DB ({e}); continuing without "
                   "logging.{RESET}")
@@ -520,6 +520,8 @@ def main(argv=None) -> int:
     p_crack.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
     p_crack.add_argument("--no-log", action="store_true",
                          help="skip writing to the audit database")
+    p_crack.add_argument("--store-plaintext", action="store_true",
+                         help="explicitly store recovered plaintext in the audit database (sensitive)")
     p_crack.add_argument("--note", help="free-text note stored with the audit record")
 
     p_hist = sub.add_parser("history", help="review saved audit records")
