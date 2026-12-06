@@ -481,6 +481,31 @@ def t_storage():
               stats_code == 0 and "10,005" in output.getvalue())
 
 
+def t_cli_database_errors():
+    print("- Phase 5: CLI audit database errors")
+    from hashcrypt import cli
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    with tempfile.TemporaryDirectory() as d:
+        broken_db = os.path.join(d, "not-a-database.db")
+        with open(broken_db, "w", encoding="utf-8") as fh:
+            fh.write("this is not a SQLite database")
+
+        output = StringIO()
+        with redirect_stdout(output):
+            history_code = cli.cmd_history(SimpleNamespace(
+                db=broken_db, limit=10, found_only=False, algo=None))
+        check("history reports malformed audit database without traceback",
+              history_code == 2 and "Could not read audit history" in output.getvalue())
+
+        output = StringIO()
+        with redirect_stdout(output):
+            stats_code = cli.cmd_stats(SimpleNamespace(db=broken_db))
+        check("stats reports malformed audit database without traceback",
+              stats_code == 2 and "Could not open audit database" in output.getvalue())
+
+
 def t_cli_input_validation():
     print("- Phase 5: CLI input validation")
     from hashcrypt import cli
@@ -833,6 +858,7 @@ if __name__ == "__main__":
     t_engines()
     t_md4_fallback()
     t_storage()
+    t_cli_database_errors()
     t_cli_input_validation()
     t_cli_wordlist_errors()
     t_webapp()
