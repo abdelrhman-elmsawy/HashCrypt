@@ -18,8 +18,9 @@ pub const FORMATS: &[&str] = &[
 ];
 
 pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
-    let normalized = input.trim().to_ascii_lowercase().replace('-', "_");
-    let canonical = match normalized.as_str() {
+    let normalized = input.trim().to_ascii_lowercase();
+    let compact = normalized.replace(['-', '_', '/'], "");
+    let canonical = match compact.as_str() {
         "md4" => "md4",
         "md5" => "md5",
         "ntlm" => "ntlm",
@@ -28,15 +29,15 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         "sha256" => "sha256",
         "sha384" => "sha384",
         "sha512" => "sha512",
-        "sha512_224" | "sha512/224" => "sha512_224",
-        "sha512_256" | "sha512/256" => "sha512_256",
-        "sha3_224" => "sha3_224",
-        "sha3_256" => "sha3_256",
-        "sha3_384" => "sha3_384",
-        "sha3_512" => "sha3_512",
-        "ripemd160" | "ripemd_160" => "ripemd160",
-        "blake2b" | "blake2b_512" => "blake2b",
-        "blake2s" | "blake2s_256" => "blake2s",
+        "sha512224" => "sha512_224",
+        "sha512256" => "sha512_256",
+        "sha3224" => "sha3_224",
+        "sha3256" => "sha3_256",
+        "sha3384" => "sha3_384",
+        "sha3512" => "sha3_512",
+        "ripemd160" => "ripemd160",
+        "blake2b" | "blake2b512" => "blake2b",
+        "blake2s" | "blake2s256" => "blake2s",
         _ => return Err(anyhow!("unsupported Rust hash format: {input}")),
     };
     Ok(FORMATS.iter().copied().find(|item| *item == canonical).unwrap())
