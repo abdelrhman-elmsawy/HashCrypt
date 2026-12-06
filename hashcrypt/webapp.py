@@ -507,8 +507,9 @@ else:
             warning_level = "high"
             warning = (
                 f"Planned brute-force work ({total_candidates:,}) exceeds the "
-                f"selected {candidate_budget:,}-candidate budget. Narrow the "
-                "charset or length range, or raise the budget up to 10,000,000."
+                f"selected {candidate_budget:,}-candidate budget. This large "
+                "keyspace can take a long time; narrow the charset or length "
+                "range, or raise the budget up to 10,000,000."
             )
         elif total_candidates >= 100_000_000:
             warning_level = "high"
