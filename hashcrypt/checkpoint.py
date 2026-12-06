@@ -12,6 +12,7 @@ import tempfile
 from typing import Any
 
 SCHEMA_VERSION = 1
+MAX_CHECKPOINT_BYTES = 1024 * 1024
 
 
 class CheckpointError(ValueError):
@@ -47,9 +48,14 @@ def load_checkpoint(path: str) -> dict[str, Any] | None:
     """Load a checkpoint, returning None when no checkpoint exists."""
     try:
         with open(path, "r", encoding="utf-8") as stream:
-            document = json.load(stream)
+            raw = stream.read(MAX_CHECKPOINT_BYTES + 1)
+        if len(raw.encode("utf-8")) > MAX_CHECKPOINT_BYTES:
+            raise CheckpointError("checkpoint exceeds the maximum supported size")
+        document = json.loads(raw)
     except FileNotFoundError:
         return None
+    except CheckpointError:
+        raise
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise CheckpointError(f"could not read checkpoint: {exc}") from exc
     if not isinstance(document, dict) or document.get("schema_version") != SCHEMA_VERSION:
