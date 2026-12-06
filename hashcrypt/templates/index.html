@@ -199,7 +199,7 @@
         <div class="history-stat"><span>Success rate</span><strong id="hs-success">—</strong></div>
         <div class="history-stat"><span>Total attempts</span><strong id="hs-attempts">—</strong></div>
       </div>
-      <section class="analytics-panel" id="analytics" aria-label="Audit analytics">
+      <section class="analytics-panel" id="analytics" aria-label="Audit analytics" aria-busy="false">
         <div class="analytics-head">
           <div><h3>Audit analytics</h3><p>Algorithm comparison and daily activity from your local audit log</p></div>
           <div><label for="report-days">Trend period</label>
@@ -287,7 +287,7 @@
         </div>
       </div>
       <p class="history-count" id="history-count" role="status">Showing the latest 25 matching audit passes. CSV export includes every matching pass.</p>
-      <div style="overflow-x:auto;">
+      <div class="responsive-table-wrap" id="history-table-wrap" role="region" aria-label="Audit history results" tabindex="0" aria-busy="false">
         <table>
           <thead><tr>
             <th>#</th><th>Time (UTC)</th><th>Algo</th><th>Target</th>
@@ -306,7 +306,7 @@
   <div class="creator-credit">Designed &amp; developed by <a href="https://abdelrhman-elmsawy.github.io/" target="_blank" rel="noopener noreferrer">Abdelrhman Elmsawy</a> · <a href="https://abdelrhman-elmsawy.github.io/" target="_blank" rel="noopener noreferrer">Personal Portfolio ↗</a></div>
 </footer>
 
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>
 </body>
