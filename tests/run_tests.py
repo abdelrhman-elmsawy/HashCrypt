@@ -793,7 +793,7 @@ def t_storage():
             raw_ciphertext = bytes(raw_secure["plaintext_encrypted"] or b"")
             check("encrypted audit plaintext is absent from the plaintext column",
                   raw_secure["plaintext"] is None
-                  and raw_ciphertext.startswith(b"HCPT\\x01")
+                  and raw_ciphertext.startswith(b"HCPT\x01")
                   and b"encrypted-secret-value" not in raw_ciphertext)
             secure_db.close()
 
@@ -831,7 +831,7 @@ def t_storage():
         # Upgrade an older SQLite schema in place without discarding old rows.
         legacy_path = os.path.join(d, "legacy-audit.db")
         legacy_schema = storage._SCHEMA.replace(
-            "    plaintext_encrypted BLOB,\\n", "")
+            "    plaintext_encrypted BLOB,\n", "")
         legacy_conn = sqlite3.connect(legacy_path)
         legacy_conn.executescript(legacy_schema)
         legacy_conn.execute(
