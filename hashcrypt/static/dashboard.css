@@ -788,3 +788,35 @@ html[data-theme="light"] .estimate-grid span {
 html[data-theme="light"] .estimate-grid strong {
   color:#1e293b;
 }
+
+
+/* ---------- release history page ---------- */
+.changelog-page{min-height:100vh;display:flex;flex-direction:column}
+.changelog-logo{text-decoration:none;color:inherit}
+.changelog-back{white-space:nowrap}
+.changelog-main{width:min(1080px,calc(100% - 36px));margin:42px auto 54px;flex:1}
+.changelog-hero{margin:0 0 24px;padding:8px 2px 22px;border-bottom:1px solid var(--line)}
+.changelog-hero h1{margin:8px 0 6px;font-size:clamp(28px,4vw,40px);letter-spacing:-.04em}
+.changelog-hero p{margin:0;color:var(--muted);font-size:13px}
+.changelog-list{display:grid;gap:18px}
+.changelog-release{padding:22px 24px;border:1px solid var(--line);border-radius:16px;background:var(--panel);box-shadow:0 14px 36px rgba(0,0,0,.14)}
+.changelog-release-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:15px;border-bottom:1px solid var(--line)}
+.changelog-release-head h2{margin:3px 0 0;font-size:21px;letter-spacing:-.025em}
+.changelog-kicker{font:700 9px var(--mono);letter-spacing:.14em;color:var(--accent)}
+.changelog-intro,.changelog-section ul{margin:13px 0 0;padding-left:21px;color:var(--muted);font-size:12px;line-height:1.75}
+.changelog-intro li,.changelog-section li{padding-left:4px;margin:4px 0}
+.changelog-section{margin-top:19px}
+.changelog-section h3{margin:0;color:var(--txt);font-size:13px;letter-spacing:.02em}
+.changelog-section ul{margin-top:7px}
+.changelog-empty{padding:28px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.changelog-empty h2{margin:0 0 6px;font-size:18px}
+.changelog-empty p{margin:0;color:var(--muted);font-size:12px}
+.changelog-footer{padding:18px 24px;border-top:1px solid var(--line);text-align:center;color:var(--muted);font-size:10px}
+.changelog-footer span{padding:0 7px;color:var(--accent)}
+@media(max-width:680px){
+  .changelog-main{width:calc(100% - 24px);margin:24px auto 36px}
+  .changelog-release{padding:17px}
+  .changelog-release-head{align-items:flex-start}
+  .changelog-release-head h2{font-size:18px}
+  .changelog-back{display:none}
+}
