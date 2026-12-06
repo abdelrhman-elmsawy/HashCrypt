@@ -263,6 +263,11 @@ The optional Flask dashboard provides:
 - Live status, progress, and attempt-rate display.
 - A Stop control for a running job.
 - Recovered-result display and local audit-history view.
+- Responsive dark workspace layout with a manual audit-history refresh control.
+- Accessible progress and status announcements, keyboard-visible focus states, and reduced-motion support.
+- Clipboard feedback that confirms success only after the browser reports a completed copy.
+
+When auto mode evaluates an ambiguous 32-character hexadecimal digest, the dashboard tries MD5, NTLM, and raw MD4 in sequence. Progress totals and the local audit history include every attempted algorithm pass.
 
 The dashboard currently handles one job at a time and does not provide user authentication. The launcher now refuses non-loopback bind addresses and runs with Flask debug mode and the reloader disabled. Keep it on localhost; do not place it behind a public reverse proxy or expose it to an untrusted network. The dashboard applies bounded worker, charset, and candidate-length inputs, but it is still a local development interface rather than a production service.
 
