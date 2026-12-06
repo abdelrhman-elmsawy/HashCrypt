@@ -320,7 +320,9 @@ const fmtRate = n => !n ? "0 h/s" : (n>=1e6 ? (n/1e6).toFixed(1)+"M" :
 
 /* ---------------- live identification preview ---------------- */
 let idTimer = null;
+let identifyRequestId = 0;
 $("hash").addEventListener("input", () => {
+  const requestId = ++identifyRequestId;
   clearTimeout(idTimer);
   const h = $("hash").value.trim();
   if (h.length < 6) { $("idbox").style.display = "none"; return; }
@@ -328,8 +330,11 @@ $("hash").addEventListener("input", () => {
     fetch("/identify", {method:"POST",
         headers:{"Content-Type":"application/x-www-form-urlencoded"},
         body:new URLSearchParams({hash:h})})
-      .then(r => r.json()).then(j => {
-        if (j.error) return;
+      .then(r => {
+        if (!r.ok) throw new Error("identification request failed");
+        return r.json();
+      }).then(j => {
+        if (requestId !== identifyRequestId || j.error) return;
         const box = $("idbox");
         box.style.display = "block";
         box.replaceChildren();
@@ -377,19 +382,34 @@ function submitHash(ev) {
 }
 
 function requestStop() {
-  fetch("/stop", {method:"POST"}).then(() =>
-    $("st-state").textContent = "stopping…");
+  const button = $("stopbtn");
+  button.disabled = true;
+  fetch("/stop", {method:"POST"})
+    .then(async r => {
+      const j = await r.json();
+      if (!r.ok || j.error) throw new Error(j.error || "stop request failed");
+      $("st-state").textContent = "stopping…";
+    })
+    .catch(err => {
+      toast(err.message || "could not contact dashboard");
+      if (!jobDone) button.disabled = false;
+    });
 }
 
 /* ---------------- polling ---------------- */
 let pollTimer = null;
 let jobDone = false;                     // guards duplicate terminal renders
+let pollNetworkErrorShown = false;
 function pollStatus() {
   if (!pollTimer) pollTimer = setInterval(refreshStatus, 450);
   refreshStatus();
 }
 function refreshStatus() {
-  fetch("/status").then(r => r.json()).then(j => {
+  fetch("/status").then(r => {
+    if (!r.ok) throw new Error("status request failed");
+    return r.json();
+  }).then(j => {
+    pollNetworkErrorShown = false;
     $("pct").textContent = (j.percent || 0).toFixed(1);
     $("bar").style.width = (j.percent || 0) + "%";
     $("bar").className = "progress-bar" +
@@ -454,7 +474,12 @@ function refreshStatus() {
         a --salt, or the brute-force charset.</div>`;
     }
     loadHistory();
-  }).catch(() => {});
+  }).catch(() => {
+    if (!pollNetworkErrorShown) {
+      toast("connection to dashboard lost; retrying status…");
+      pollNetworkErrorShown = true;
+    }
+  });
 }
 
 /* ---------------- history ---------------- */
