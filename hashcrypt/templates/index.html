@@ -348,7 +348,7 @@ function submitHash(ev) {
     .then(r => r.json()).then(j => {
       if (j.error) { toast(j.error); resetUI(); }
       else pollStatus();
-    }).catch(() => toast("dashboard unreachable"));
+    }).catch(() => { toast("dashboard unreachable"); resetUI(); });
   return false;
 }
 
@@ -416,8 +416,13 @@ function refreshStatus() {
       box.appendChild(pw); box.appendChild(sub);
     } else if (j.state === "error") {
       box.className = "result bad";
-      box.innerHTML = `<div class="pw">⚠ error</div>
-        <div class="sub">${(j.error||"unknown").replace(/[<>&]/g,"")}</div>`;
+      const heading = document.createElement("div");
+      heading.className = "pw";
+      heading.textContent = "⚠ error";
+      const detail = document.createElement("div");
+      detail.className = "sub";
+      detail.textContent = j.error || "unknown";
+      box.append(heading, detail);
     } else {
       box.className = "result bad";
       box.innerHTML = `<div class="pw">✗ not recovered</div>
