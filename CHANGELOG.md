@@ -21,10 +21,12 @@ All notable HashCrypt changes are documented here.
 - Reconcile rejected audit submissions against the authoritative server state instead of resetting a still-active session.
 
 ### Fixed
+- Transition paused dashboard audits to stopping when a stop request is received, keeping the live session state aligned with the stop signal.
 - Prevent saved-checkpoint controls from reappearing after an older availability request returns.
 - Reject checkpoint deletion while an audit is starting, running, stopping, or paused.
 
 ### Tests
+- Added a backend regression for stopping an audit while it is paused.
 - Added light-theme regression checks for analytics/filter contrast, visible disabled controls, refresh-button styling, and keyboard focus.
 - Added a dashboard regression check for compact 320–360px and 480px layouts, including action buttons, brute-force inputs, and history filters.
 - Added a dashboard regression check for labeled, keyboard-accessible analytics table scroll regions and touch-scrolling support.
