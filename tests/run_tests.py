@@ -1355,6 +1355,15 @@ def t_webapp():
     check("dashboard script references only existing template elements",
           bool(script_ids) and script_ids.issubset(template_ids),
           f"missing IDs: {sorted(script_ids - template_ids)}")
+    check("dashboard announces history and analytics loading states",
+          'id="history-table-wrap"' in dashboard_html
+          and 'id="analytics-panel"' in dashboard_html
+          and 'aria-live="polite"' in dashboard_html
+          and 'aria-busy", "true"' in dashboard_js
+          and "Loading matching audit passes" in dashboard_js)
+    check("history results use a keyboard-accessible responsive region",
+          'class="responsive-table-wrap"' in dashboard_html
+          and 'tabindex="0"' in dashboard_html)
     check("dashboard explains heuristic identification scores",
           "Scores are heuristic rankings, not probabilities."
           in dashboard_js)
