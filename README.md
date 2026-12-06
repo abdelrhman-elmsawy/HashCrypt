@@ -113,6 +113,12 @@ python -m pip install -e ".[secure]"
 
 # Or install both optional features together
 python -m pip install -e ".[web,secure]"
+
+# Optional: encrypted audit plaintext storage
+python -m pip install -e ".[secure]"
+
+# Or install both optional features together
+python -m pip install -e ".[web,secure]"
 ```
 
 ### Linux / Kali Linux
