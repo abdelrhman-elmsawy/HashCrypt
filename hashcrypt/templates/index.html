@@ -389,6 +389,14 @@
   .result .pw { font-size:21px; flex-wrap:wrap; }
   .copy { min-height:28px; border-radius:7px; }
   .history-heading { margin-bottom:13px; }
+  .benchmark-panel { margin-bottom:18px; }
+  .benchmark-controls { display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap; }
+  .benchmark-controls label { margin:0 0 5px; }
+  .benchmark-controls select {
+    min-width:105px; padding:8px 10px; border-radius:8px;
+    border:1px solid var(--line); background:var(--panel2); color:var(--txt);
+  }
+  .benchmark-results { overflow-x:auto; margin-top:12px; }
   .analytics-panel {
     margin:0 0 14px; padding:13px;
     border:1px solid rgba(148,160,179,.14); border-radius:11px;
@@ -687,6 +695,23 @@
           </div>
         </div>
         <p class="analytics-status" id="analytics-status" role="status">Loading audit analytics…</p>
+      </section>
+      <section class="analytics-panel benchmark-panel" aria-label="Local algorithm benchmark">
+        <div class="analytics-head">
+          <div><h3>Local benchmark</h3><p>Measure synthetic candidate throughput. No target hashes or audit records are used.</p></div>
+          <div class="benchmark-controls">
+            <label for="benchmark-seconds">Seconds per algorithm</label>
+            <select id="benchmark-seconds">
+              <option value="0.05">0.05 s</option><option value="0.1" selected>0.1 s</option>
+              <option value="0.25">0.25 s</option><option value="0.5">0.5 s</option>
+            </select>
+            <button class="btn-refresh" id="benchmark-run" type="button" onclick="runDashboardBenchmark()">Run benchmark</button>
+          </div>
+        </div>
+        <div class="benchmark-results" id="benchmark-results" aria-live="polite">
+          <p class="report-empty">Choose Run benchmark to measure supported algorithms.</p>
+        </div>
+        <p class="analytics-status" id="benchmark-status" role="status">Benchmark runs locally and is not added to audit history.</p>
       </section>
       <div class="history-filters" aria-label="Audit history filters">
         <div class="history-field">
@@ -1076,6 +1101,45 @@ function refreshStatus() {
       pollNetworkErrorShown = true;
     }
   });
+}
+
+/* ---------------- local benchmark ---------------- */
+async function runDashboardBenchmark() {
+  const button = $("benchmark-run");
+  const resultsBox = $("benchmark-results");
+  button.disabled = true;
+  $("benchmark-status").textContent = "Benchmark running…";
+  resultsBox.replaceChildren();
+  try {
+    const response = await fetch("/benchmark", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({seconds: Number($("benchmark-seconds").value)})
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "benchmark failed");
+    const table = document.createElement("table");
+    table.innerHTML = "<thead><tr><th>Algorithm</th><th>Candidates</th><th>Elapsed</th><th>Speed</th></tr></thead>";
+    const body = document.createElement("tbody");
+    (payload.results || []).forEach(item => {
+      const row = document.createElement("tr");
+      [item.name, fmt(item.candidates), Number(item.elapsed).toFixed(3) + "s",
+       fmtRate(item.rate)].forEach(value => {
+        const cell = document.createElement("td");
+        cell.textContent = String(value);
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+    resultsBox.appendChild(table);
+    $("benchmark-status").textContent =
+      `Measured ${fmt(payload.count)} algorithm(s) · ${payload.seconds}s each · synthetic sample · no audit writes`;
+  } catch (error) {
+    $("benchmark-status").textContent = error.message || "Benchmark unavailable.";
+  } finally {
+    button.disabled = false;
+  }
 }
 
 /* ---------------- history ---------------- */
