@@ -308,6 +308,10 @@ def t_storage():
         ))
 
         check("log_session returns id", sid == 1)
+        if os.name == "posix":
+            db_mode = os.stat(db_path).st_mode & 0o777
+            check("audit database file permissions are owner-only",
+                  db_mode == 0o600)
 
         hist = db.history(only_found=True)
         check(
