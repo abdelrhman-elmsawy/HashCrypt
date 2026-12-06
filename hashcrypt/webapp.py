@@ -224,16 +224,16 @@ else:
         if len(h) > 512 or not h.isprintable():
             return jsonify(error="hash must be printable and no longer than 512 characters"), 400
         try:
-            threads = int(request.form.get("threads", 4) or 4)
-            min_len = int(request.form.get("minlen", 1) or 1)
-            max_len = int(request.form.get("maxlen", 6) or 6)
+            threads = int(form.get("threads", 4) or 4)
+            min_len = int(form.get("minlen", 1) or 1)
+            max_len = int(form.get("maxlen", 6) or 6)
         except (TypeError, ValueError):
             return jsonify(error="threads and candidate lengths must be integers"), 400
         if not 1 <= threads <= 16:
             return jsonify(error="threads must be between 1 and 16"), 400
         if not 1 <= min_len <= max_len <= 8:
             return jsonify(error="candidate lengths must satisfy 1 <= min <= max <= 8"), 400
-        algo_input = (request.form.get("algo") or "").strip() or None
+        algo_input = (form.get("algo") or "").strip() or None
         if algo_input:
             try:
                 algo_input = cracker.resolve_algorithm(algo_input)
@@ -246,8 +246,8 @@ else:
                        "select one explicitly or use a supported raw digest")
             ), 400
         algorithms = _algorithm_candidates(h, algo_input, analysis)
-        wordlist_in = (request.form.get("wordlist") or "").strip()
-        charset_in = (request.form.get("charset") or "").strip()
+        wordlist_in = (form.get("wordlist") or "").strip()
+        charset_in = (form.get("charset") or "").strip()
         if len(charset_in) > 32:
             return jsonify(error="charset must contain at most 32 characters"), 400
         if len(set(charset_in)) != len(charset_in):
@@ -315,7 +315,7 @@ else:
                 result = None
                 pass_results = []
                 # ---- dictionary phase first (if a wordlist is available) ----
-                if wl:
+                if wl and resume_phase != "bruteforce":
                     # The unauthenticated local dashboard must not load
                     # arbitrarily large files into memory from a form field.
                     words = cracker.load_wordlist(
