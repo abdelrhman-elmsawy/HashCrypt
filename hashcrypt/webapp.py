@@ -526,7 +526,7 @@ else:
 
 
     def _start_crack(form, resume_payload=None):
-        h = (form.get("hash") or "").strip().lower()
+        h = (form.get("hash") or "").strip()
         if not h:
             return jsonify(error="no hash supplied"), 400
         if len(h) > 512 or not h.isprintable():
@@ -556,6 +556,38 @@ else:
         algorithms = _algorithm_candidates(h, algo_input, analysis)
         wordlist_in = (form.get("wordlist") or "").strip()
         charset_in = (form.get("charset") or "").strip()
+        salt_in = (form.get("salt") or "").strip()
+        salt_pos_in = (form.get("salt_pos") or "append").strip().lower()
+        if salt_pos_in not in ("append", "prepend"):
+            return jsonify(error="salt position must be append or prepend"), 400
+
+        if isinstance(form.get("rules"), list):
+            rules_in = form.get("rules")
+        elif hasattr(form, "getlist"):
+            rules_in = form.getlist("rules")
+        else:
+            rules_in = [form.get("rules", "")]
+        if len(rules_in) == 1 and isinstance(rules_in[0], str) and "," in rules_in[0]:
+            rules_in = [item.strip() for item in rules_in[0].split(",") if item.strip()]
+        rules_in = list(dict.fromkeys(rule for rule in rules_in if rule))
+        unknown_rules = [rule for rule in rules_in if rule not in mutations.RULES]
+        if unknown_rules:
+            return jsonify(error="unsupported mutation rule(s): " + ", ".join(unknown_rules)), 400
+        if algo_input in cracker.SALTED_ALGORITHMS:
+            expected_position = cracker.salt_position_for_algorithm(algo_input)
+            if not salt_in:
+                return jsonify(error="the selected salted format requires a salt value"), 400
+            salt_pos_in = expected_position
+        if algo_input in cracker.ADAPTIVE_ALGOS and salt_in:
+            return jsonify(error="adaptive formats embed their salt and do not accept an external salt"), 400
+        for selected_algo in algorithms:
+            try:
+                valid_target = cracker.validate_hash_target(h, selected_algo)
+            except (RuntimeError, ValueError):
+                return jsonify(error="selected format is unavailable or invalid on this installation"), 400
+            if not valid_target:
+                return jsonify(error="target hash does not match the selected algorithm format"), 400
+
         if len(charset_in) > 32:
             return jsonify(error="charset must contain at most 32 characters"), 400
         if len(set(charset_in)) != len(charset_in):
@@ -572,6 +604,7 @@ else:
                 "started_at": time.time(), "threads": threads,
                 "wordlist": _resolve_wordlist(wordlist_in),
                 "charset": charset_in, "minlen": min_len, "maxlen": max_len,
+                "salt": salt_in, "salt_pos": salt_pos_in, "rules": rules_in,
                 "found": False, "plaintext": None, "attempts": 0,
                 "elapsed": 0.0, "method": None, "engine": None,
                 "workers": threads, "stop_event": threading.Event(), "pause_event": threading.Event(),
@@ -586,7 +619,8 @@ else:
         stop_event = _job["stop_event"]
         config = {"hash": h, "algo": algo_input or "", "threads": threads,
                   "wordlist": _job["wordlist"], "charset": charset_in,
-                  "minlen": min_len, "maxlen": max_len}
+                  "minlen": min_len, "maxlen": max_len,
+                  "salt": salt_in, "salt_pos": salt_pos_in, "rules": rules_in}
         resume_phase = (resume_payload or {}).get("phase", "dictionary")
         resume_algo_index = int((resume_payload or {}).get("algorithm_index", 0))
         resume_candidate_index = int((resume_payload or {}).get("candidate_index", 0))
@@ -618,6 +652,9 @@ else:
                         _job["state"] = "running"
                     wl = _job["wordlist"]
                     charset = _job.get("charset") or None
+                    salt = _job.get("salt") or ""
+                    salt_pos = _job.get("salt_pos") or "append"
+                    rules = list(_job.get("rules") or [])
                     lo, hi = _job["minlen"], _job["maxlen"]
 
                 result = None
@@ -628,6 +665,12 @@ else:
                     # arbitrarily large files into memory from a form field.
                     words = cracker.load_wordlist(
                         wl, max_bytes=10 * 1024 * 1024, max_entries=250_000)
+                    if rules:
+                        words = mutations.mutate_candidates(words, rules)
+                    if any(algo in cracker.ADAPTIVE_ALGOS for algo in algorithms) and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+                        raise ValueError(
+                            f"Adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} dictionary candidates per run"
+                        )
                     with _job_lock:
                         _job["total"] = len(words)
                     start_dict_index = resume_algo_index if resume_phase == "dictionary" else 0
@@ -642,6 +685,8 @@ else:
                             _job["algorithm"] = algo
                         result = cracker.crack_dictionary(
                             h, algo, words, workers=threads, start_index=cursor["base_index"],
+                            salt=salt,
+                            position=cracker.salt_position_for_algorithm(algo) or salt_pos,
                             progress_callback=cb, stop=stop_event,
                             pause_event=_job["pause_event"])
                         result["algorithm"] = algo
@@ -670,6 +715,8 @@ else:
                             _job["total"] = cracker._keyspace_size(len(charset), lo, hi)
                         result = cracker.crack_bruteforce(
                             h, algo, charset, lo, hi, workers=1, start_index=cursor["base_index"],
+                            salt=salt,
+                            position=cracker.salt_position_for_algorithm(algo) or salt_pos,
                             progress_callback=cb, stop=stop_event,
                             pause_event=_job["pause_event"])
                         result["algorithm"] = algo
