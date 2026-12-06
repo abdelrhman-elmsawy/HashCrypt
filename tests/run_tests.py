@@ -369,7 +369,9 @@ def t_storage():
             rate_hps=6666.0,
             workers=8,
             engine="threading",
-            wordlist="test.txt"
+            wordlist="test.txt",
+            salt_used="salt' \" ; DROP TABLE crack_sessions; --",
+            user_note="quote ' ; SQL payload: \" ); DROP TABLE crack_sessions; --"
         ))
 
         check("log_session returns id", sid == 1)
@@ -383,6 +385,12 @@ def t_storage():
             "history only-found",
             len(hist) == 1 and hist[0]["plaintext"] == "hunter2"
         )
+        check("audit text fields safely preserve SQL-like input",
+              hist[0]["user_note"] ==
+              "quote ' ; SQL payload: \" ); DROP TABLE crack_sessions; --"
+              and hist[0]["salt_used"] ==
+              "salt' \" ; DROP TABLE crack_sessions; --"
+              and len(db.history()) == 1)
 
         s = db.stats()
         check("stats aggregates", s["sessions"] == 1 and s["cracked"] == 1)
@@ -402,6 +410,8 @@ def t_storage():
         private_hist = private_db.history()
         check("plaintext is not stored by default",
               len(private_hist) == 1 and private_hist[0]["plaintext"] is None)
+        check("explicit opt-in is required to persist plaintext",
+              private_db.store_plaintext is False)
         check("redacted audit row formats safely",
               "[not stored]" in storage.fmt_session_row(private_hist[0]))
         private_db.close()
