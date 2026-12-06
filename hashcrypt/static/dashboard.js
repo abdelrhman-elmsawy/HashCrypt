@@ -319,11 +319,14 @@ async function discardSavedCheckpoint() {
 let pollTimer = null;
 let jobDone = false;                     // guards duplicate terminal renders
 let pollNetworkErrorShown = false;
+let statusRequestInFlight = false;
 function pollStatus() {
   if (!pollTimer) pollTimer = setInterval(refreshStatus, 450);
   refreshStatus();
 }
 function refreshStatus() {
+  if (statusRequestInFlight) return;
+  statusRequestInFlight = true;
   fetch("/status").then(r => {
     if (!r.ok) throw new Error("status request failed");
     return r.json();
@@ -447,6 +450,8 @@ function refreshStatus() {
       toast("connection to dashboard lost; retrying status…");
       pollNetworkErrorShown = true;
     }
+  }).finally(() => {
+    statusRequestInFlight = false;
   });
 }
 
