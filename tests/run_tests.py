@@ -393,6 +393,50 @@ def t_engines():
           and pause_result.get("found")
           and pause_result.get("plaintext") == "resume-check")
 
+
+    # A stop request must break the pause wait without requiring a resume.
+    def check_cancel_while_paused(label, search):
+        stop_event = threading.Event()
+        pause_while_cancelled = threading.Event()
+        pause_while_cancelled.set()
+        result = {}
+        worker = threading.Thread(
+            target=lambda: result.update(search(stop_event, pause_while_cancelled)),
+            daemon=True,
+        )
+        worker.start()
+        time.sleep(0.05)
+        remained_paused = worker.is_alive() and not result
+        stop_event.set()
+        worker.join(timeout=2)
+        stopped_while_paused = (
+            not worker.is_alive()
+            and result.get("aborted")
+            and result.get("attempts") == 0
+        )
+        if worker.is_alive():
+            # Let a broken implementation finish its tiny test search so the
+            # regression reports a failure without leaking a blocked thread.
+            pause_while_cancelled.clear()
+            worker.join(timeout=2)
+        check(f"{label} worker exits when cancelled while paused",
+              remained_paused and stopped_while_paused)
+
+    dictionary_cancel_target = cracker.compute_digest("not-in-candidates", "sha256")
+    check_cancel_while_paused(
+        "dictionary",
+        lambda stop, pause: cracker.crack_dictionary(
+            dictionary_cancel_target, "sha256", ["wrong", "still-wrong"],
+            workers=1, stop=stop, pause_event=pause),
+    )
+    brute_cancel_target = cracker.compute_digest("not-in-keyspace", "sha256")
+    check_cancel_while_paused(
+        "brute-force",
+        lambda stop, pause: cracker.crack_bruteforce(
+            brute_cancel_target, "sha256", "abc", 1, 3, workers=1,
+            stop=stop, pause_event=pause),
+    )
+
     # Brute force, threaded
     target = cracker.compute_digest("xyz", "sha256")
     res = cracker.crack_bruteforce(
