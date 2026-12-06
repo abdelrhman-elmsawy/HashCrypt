@@ -270,6 +270,23 @@ def t_engines():
               and "sha256" in alias_output.getvalue().lower(),
               repr(alias_output.getvalue()))
 
+        ripemd_wordlist = os.path.join(d, "ripemd.txt")
+        ripemd_word = "portable-ripemd-cli"
+        with open(ripemd_wordlist, "w", encoding="utf-8") as fh:
+            fh.write("not-the-password\n" + ripemd_word + "\n")
+        ripemd_target = cracker.compute_digest(ripemd_word, "ripemd160")
+        ripemd_output = StringIO()
+        with redirect_stdout(ripemd_output):
+            ripemd_code = cli.cmd_crack(SimpleNamespace(
+                hash=ripemd_target, algo="RIPEMD-160",
+                wordlist=ripemd_wordlist, brute=None, lengths=(1, 1),
+                threads=1, processes=False, salt=None, salt_pos="append",
+                no_log=True, note=None,
+            ))
+        check("CLI cracks RIPEMD-160 using its explicit algorithm alias",
+              ripemd_code == 0 and ripemd_word in ripemd_output.getvalue(),
+              repr(ripemd_output.getvalue()))
+
     with tempfile.TemporaryDirectory() as d:
         wl_path = os.path.join(d, "bounded.txt")
         with open(wl_path, "w", encoding="utf-8") as fh:
@@ -423,6 +440,15 @@ def t_engines():
         use_processes=True
     )
     check("ntlm dict (multiprocessing)", res["found"] and res["plaintext"] == "welcome")
+
+    ripemd_mp_word = "portable-ripemd-process"
+    ripemd_mp_target = cracker.compute_digest(ripemd_mp_word, "ripemd160")
+    ripemd_mp_result = cracker.crack_dictionary(
+        ripemd_mp_target, "ripemd160", ["wrong", ripemd_mp_word],
+        workers=2, use_processes=True)
+    check("RIPEMD-160 dictionary works with multiprocessing",
+          ripemd_mp_result["found"]
+          and ripemd_mp_result["plaintext"] == ripemd_mp_word)
 
     md4_mp_target = cracker.compute_digest("md4-mp", "md4")
     md4_mp_dict = cracker.crack_dictionary(
