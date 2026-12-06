@@ -1368,6 +1368,13 @@ def t_webapp():
           "statusRequestInFlight" in dashboard_js
           and ".finally(() => {" in dashboard_js
           and "statusRequestInFlight = false;" in dashboard_js)
+    check("live status polling pauses while the dashboard is hidden",
+          "function stopStatusPolling()" in dashboard_js
+          and 'if (document.visibilityState === "hidden")' in dashboard_js
+          and "function handleDashboardVisibilityChange()" in dashboard_js
+          and 'document.addEventListener("visibilitychange", handleDashboardVisibilityChange);' in dashboard_js
+          and "else pollStatus();" in dashboard_js
+          and dashboard_js.count("stopStatusPolling();") >= 3)
     check("live session state and final results are announced accessibly",
           'id="st-state" role="status" aria-live="polite"' in dashboard_html
           and 'id="result" aria-live="polite"' in dashboard_html)
