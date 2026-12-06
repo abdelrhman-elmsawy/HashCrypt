@@ -1117,6 +1117,50 @@ else:
                        seconds=float(seconds), audit_saved=False)
 
 
+    @app.route("/api/formats")
+    def api_formats():
+        """Return the server-authoritative list of candidate-search formats."""
+        formats = []
+        for name in cracker.supported_algorithms():
+            if name in cracker.ADAPTIVE_ALGOS:
+                family = "adaptive"
+                mode = "adaptive"
+            elif name in cracker.SALTED_ALGORITHMS:
+                family = "salted"
+                mode = "salted"
+            elif name == "lm":
+                family = "legacy"
+                mode = "legacy"
+            else:
+                family = "digest"
+                mode = "digest"
+            item = {
+                "name": name,
+                "label": cracker.FRIENDLY_NAMES.get(name, name.upper()),
+                "family": family,
+                "mode": mode,
+                "candidate_search": True,
+                "supports_hashlist": (
+                    name not in cracker.ADAPTIVE_ALGOS
+                    and name not in cracker.SALTED_ALGORITHMS
+                ),
+                "candidate_limit": (
+                    cracker.MAX_ADAPTIVE_CANDIDATES
+                    if name in cracker.SLOW_ALGOS else None
+                ),
+            }
+            if name in cracker.SALTED_ALGORITHMS:
+                base_algorithm, position = cracker.SALTED_ALGORITHMS[name]
+                item["base_algorithm"] = base_algorithm
+                item["salt_position"] = position
+            formats.append(item)
+        return jsonify(
+            version=__version__,
+            backend="python",
+            formats=formats,
+        )
+
+
     @app.route("/stats")
     def stats():
         """Return all-time audit aggregates for the dashboard summary."""
@@ -1269,6 +1313,30 @@ else:
         if failure:
             return failure
         return jsonify(history=[dict(r) for r in rows], limit=options["limit"])
+
+
+    @app.route("/history/clear", methods=["POST"])
+    def clear_history():
+        """Clear audit rows and cached wordlist metadata when no job is active."""
+        with _job_lock:
+            if _job.get("state") in ("starting", "running", "stopping", "paused"):
+                return jsonify(error="cannot clear audit history while an audit is active"), 409
+
+        db = None
+        try:
+            db = storage.AuditDB()
+            result = db.clear_history()
+        except Exception:
+            app.logger.exception("Dashboard audit-history clear failed")
+            return jsonify(error="audit history could not be cleared"), 503
+        finally:
+            if db is not None:
+                try:
+                    db.close()
+                except Exception:
+                    app.logger.exception("Dashboard audit-history database close failed")
+                    return jsonify(error="audit history could not be cleared"), 503
+        return jsonify(ok=True, **result)
 
 
     @app.route("/history/export.json")
