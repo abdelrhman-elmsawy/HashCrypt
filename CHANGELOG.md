@@ -2,6 +2,17 @@
 
 All notable HashCrypt changes are documented here.
 
+## Unreleased
+
+### Added
+- Mixed-algorithm Hashlist parsing with algorithm-qualified lines (algorithm:hash), optional fallback algorithm for legacy bare-hash files, and per-target algorithm metadata in CLI, Dashboard results, and SQLite history.
+- Shared candidate-pass accounting across algorithms, including optimized LM full/half-hash lookup.
+- Regression coverage for mixed MD5, SHA-256, NTLM, unmatched targets, duplicate entries, parser validation, CLI persistence, and Dashboard execution.
+
+### Limits
+- Mixed mode intentionally excludes externally salted and adaptive bcrypt/sha512crypt/phpass targets; existing single-algorithm salted hashlist support remains available.
+- LM mixed-hashlist runs retain the existing 128-candidate cap.
+
 ## 2.3.0 — 2026-12-06
 
 ### Added
