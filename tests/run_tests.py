@@ -1957,6 +1957,61 @@ def t_checkpoint_storage():
         check("checkpoint reports corrupt JSON without silently resetting", rejected)
 
 
+
+def t_webapp_checkpoint_api():
+    print("- Phase 11: dashboard checkpoint API")
+    from hashcrypt import webapp, checkpoint as checkpoint_store
+    if webapp.Flask is None:
+        check("dashboard checkpoint API requires Flask", False)
+        return
+    original_path = webapp._CHECKPOINT_PATH
+    original_start = webapp._start_crack
+    with tempfile.TemporaryDirectory() as d:
+        wordlist = os.path.join(d, "words.txt")
+        with open(wordlist, "w", encoding="utf-8") as stream:
+            stream.write("alpha\\nbeta\\n")
+        webapp._CHECKPOINT_PATH = os.path.join(d, "checkpoint.json")
+        client = webapp.app.test_client()
+        empty = client.get("/checkpoint")
+        check("checkpoint API reports no saved job when absent",
+              empty.status_code == 200 and empty.get_json().get("available") is False)
+        signature = webapp._wordlist_signature(wordlist)
+        payload = {
+            "config": {"hash": hashlib.sha256(b"target").hexdigest(),
+                       "algo": "sha256", "threads": 2, "wordlist": wordlist,
+                       "charset": "", "minlen": 1, "maxlen": 2},
+            "phase": "dictionary", "algorithm_index": 0,
+            "candidate_index": 1, "wordlist_signature": signature,
+        }
+        checkpoint_store.save_checkpoint(webapp._CHECKPOINT_PATH, payload)
+        available = client.get("/checkpoint")
+        check("checkpoint API exposes valid saved-job metadata",
+              available.status_code == 200
+              and available.get_json().get("available") is True
+              and available.get_json().get("candidate_index") == 1)
+        webapp._start_crack = lambda config, resume=None: webapp.jsonify(
+            resumed=True, target=config.get("hash"))
+        resumed = client.post("/resume-checkpoint")
+        check("resume endpoint passes saved configuration to job launcher",
+              resumed.status_code == 200
+              and resumed.get_json().get("resumed") is True)
+        with open(wordlist, "a", encoding="utf-8") as stream:
+            stream.write("changed\\n")
+        changed = client.get("/checkpoint")
+        check("checkpoint API refuses changed wordlists",
+              changed.status_code == 409
+              and changed.get_json().get("available") is False)
+        refused = client.post("/resume-checkpoint")
+        check("resume endpoint refuses changed wordlists",
+              refused.status_code == 409)
+        discarded = client.post("/discard-checkpoint")
+        check("discard endpoint removes the saved checkpoint",
+              discarded.status_code == 200
+              and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is None)
+    webapp._CHECKPOINT_PATH = original_path
+    webapp._start_crack = original_start
+
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -1978,6 +2033,7 @@ if __name__ == "__main__":
     t_hashlist()
     t_dictionary_resume_offset()
     t_bruteforce_resume_offset()
+    t_webapp_checkpoint_api()
 
     print(f"\n{PASS} passed, {FAIL} failed")
 
