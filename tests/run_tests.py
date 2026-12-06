@@ -699,8 +699,9 @@ def t_storage():
         output = StringIO()
         with redirect_stdout(output):
             stats_code = cli.cmd_stats(SimpleNamespace(db=large_path))
-        check("CLI stats include sessions beyond the latest 10,000",
-              stats_code == 0 and "10,005" in output.getvalue())
+        check("CLI stats include audit passes beyond the latest 10,000",
+              stats_code == 0 and "10,005" in output.getvalue()
+              and "elapsed time" in output.getvalue())
 
 
 def t_cli_database_errors():
