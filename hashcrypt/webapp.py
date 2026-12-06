@@ -107,8 +107,8 @@ else:
         if algo in cracker.SALTED_ALGORITHMS and (
                 not salt or cracker.salt_position_for_algorithm(algo) != salt_pos):
             return False, "checkpoint salted algorithm configuration is invalid"
-        if algo in cracker.ADAPTIVE_ALGOS and salt:
-            return False, "checkpoint adaptive format cannot use an external salt"
+        if algo in cracker.SLOW_ALGOS and salt:
+            return False, "checkpoint slow format cannot use an external salt"
 
         wordlist = config.get("wordlist")
         if wordlist is not None and (not isinstance(wordlist, str) or not wordlist):
@@ -129,6 +129,8 @@ else:
                     return False, "checkpoint wordlist exceeds the supported size limit"
                 words = cracker.load_wordlist(
                     wordlist, max_bytes=10 * 1024 * 1024, max_entries=250_000)
+                if rules:
+                    words = mutations.mutate_candidates(words, rules)
             except (OSError, ValueError):
                 return False, "checkpoint wordlist cannot be loaded safely"
         if phase == "bruteforce" and not charset:
@@ -147,6 +149,12 @@ else:
         if not algo and analysis.crackable is None:
             return False, "checkpoint target has no supported automatic algorithm"
         algorithms = _algorithm_candidates(target, algo or None, analysis)
+        for selected_algo in algorithms:
+            try:
+                if not cracker.validate_hash_target(target, selected_algo):
+                    return False, "checkpoint target does not match the selected algorithm"
+            except (RuntimeError, ValueError):
+                return False, "checkpoint algorithm is unavailable on this installation"
         if algorithm_index >= len(algorithms):
             return False, "checkpoint algorithm offset is outside the search"
         if phase == "dictionary" and candidate_index > len(words):
@@ -578,8 +586,8 @@ else:
             if not salt_in:
                 return jsonify(error="the selected salted format requires a salt value"), 400
             salt_pos_in = expected_position
-        if algo_input in cracker.ADAPTIVE_ALGOS and salt_in:
-            return jsonify(error="adaptive formats embed their salt and do not accept an external salt"), 400
+        if algo_input in cracker.SLOW_ALGOS and salt_in:
+            return jsonify(error="LM and adaptive formats do not accept an external salt"), 400
         for selected_algo in algorithms:
             try:
                 valid_target = cracker.validate_hash_target(h, selected_algo)
@@ -667,7 +675,7 @@ else:
                         wl, max_bytes=10 * 1024 * 1024, max_entries=250_000)
                     if rules:
                         words = mutations.mutate_candidates(words, rules)
-                    if any(algo in cracker.ADAPTIVE_ALGOS for algo in algorithms) and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+                    if any(algo in cracker.SLOW_ALGOS for algo in algorithms) and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
                         raise ValueError(
                             f"Adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} dictionary candidates per run"
                         )
