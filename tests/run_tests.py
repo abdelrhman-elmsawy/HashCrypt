@@ -2293,7 +2293,7 @@ def t_webapp_checkpoint_api():
     with tempfile.TemporaryDirectory() as d:
         wordlist = os.path.join(d, "words.txt")
         with open(wordlist, "w", encoding="utf-8") as stream:
-            stream.write("alpha\\nbeta\\n")
+            stream.write("alpha\nbeta\n")
         webapp._CHECKPOINT_PATH = os.path.join(d, "checkpoint.json")
         client = webapp.app.test_client()
         empty = client.get("/checkpoint")
@@ -2376,7 +2376,7 @@ def t_dashboard_checkpoint_restart_resume():
     with tempfile.TemporaryDirectory() as d:
         wordlist = os.path.join(d, "resume-words.txt")
         with open(wordlist, "w", encoding="utf-8") as stream:
-            stream.write("alpha\\nbeta\\ngamma\\ndelta\\n")
+            stream.write("alpha\nbeta\ngamma\ndelta\n")
         db_path = os.path.join(d, "audit.db")
         webapp._CHECKPOINT_PATH = os.path.join(d, "dashboard-checkpoint.json")
         webapp.storage.AuditDB = lambda: original_audit_db(db_path)
