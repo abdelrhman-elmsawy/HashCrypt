@@ -774,3 +774,17 @@ html[data-theme="light"] button:disabled {
 html[data-theme="light"] button:disabled:hover {
   filter:none;
 }
+
+/* Additional light-theme text refinements for shared dashboard components */
+html[data-theme="light"] nav .author {
+  color:#475569;
+}
+html[data-theme="light"] th {
+  color:#475569;
+}
+html[data-theme="light"] .estimate-grid span {
+  color:#64748b;
+}
+html[data-theme="light"] .estimate-grid strong {
+  color:#1e293b;
+}
