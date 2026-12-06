@@ -2,7 +2,7 @@
 
 **Hash identification and password-auditing toolkit** built with Python. HashCrypt analyzes hash strings, runs dictionary and brute-force candidate searches, provides a command-line interface and an optional Flask dashboard, and stores local audit records in SQLite.
 
-**Current version: 2.2.0** · Supports Python 3.9–3.13.
+**Current version: 2.2.1** · Supports Python 3.9–3.13.
 
 > **Authorized-use notice:** HashCrypt is intended for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. Do not use it to access accounts, systems, or data without permission. You are responsible for complying with applicable laws and rules.
 
@@ -17,6 +17,7 @@
 - [Features](#features)
 - [Supported Algorithms and Formats](#supported-algorithms-and-formats)
 - [Requirements](#requirements)
+- [Binary Releases](#binary-releases)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [CLI Reference](#cli-reference)
@@ -95,6 +96,17 @@ The identifier recognizes additional formats and markers, including bcrypt, Unix
 - The optional `secure` extra installs `cryptography` for AES-GCM encrypted audit plaintext.
 - The optional `server` extra installs Waitress for production WSGI hosting.
 - No third-party dependencies are required for the core CLI and candidate-search engine; they use the Python standard library.
+
+## Binary Releases
+
+Download the latest portable Windows and Linux builds from the [GitHub Releases page](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/latest).
+
+- **Windows x64:** download and extract the `hashcrypt-*-windows-x64.zip` archive, then run `hashcrypt.exe` from PowerShell or Command Prompt.
+- **Linux x86_64:** download and extract the `hashcrypt-*-linux-x86_64.tar.gz` archive, then run `./hashcrypt` from a terminal. The Linux executable is built on Ubuntu 22.04.
+- Both portable builds include the CLI, Flask dashboard, bundled demo wordlist, and optional encrypted-audit support. Python does not need to be installed separately.
+- Start the local browser dashboard with `hashcrypt.exe web` on Windows or `./hashcrypt web` on Linux, then open `http://127.0.0.1:5000`. The dashboard remains loopback-only unless you deploy the separately protected remote service described in [Web Deployment](#web-deployment).
+
+These are console applications with a browser-based local dashboard, not native desktop GUI installers. The Windows executable is not code-signed, so Windows SmartScreen may show its standard unknown-publisher warning. Linux support targets x86_64 systems with a compatible glibc.
 
 ## Installation
 
