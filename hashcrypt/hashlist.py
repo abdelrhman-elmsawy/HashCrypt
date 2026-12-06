@@ -52,42 +52,61 @@ def load_hashlist(path: str, algorithm: str, max_bytes: int = MAX_HASHLIST_BYTES
 
 def search_hashlist(targets: list[str], algorithm: str, words: list[str],
                     salt: str = "", position: str = "append",
-                    stop: threading.Event | None = None, progress_callback=None) -> dict:
-    """Compare each candidate once against all remaining targets."""
+                    stop: threading.Event | None = None, progress_callback=None,
+                    pause_event: threading.Event | None = None,
+                    start_index: int = 0) -> dict:
+    """Compare each candidate once against all remaining targets.
+
+    Pause is cooperative and checked before every candidate. start_index and
+    candidate_offset make the exact next candidate explicit for safe resume.
+    """
     algorithm = cracker.resolve_algorithm(algorithm)
     if position not in ("append", "prepend"):
         raise ValueError("salt position must be append or prepend")
+    total = len(words)
+    if isinstance(start_index, bool) or not isinstance(start_index, int) or not 0 <= start_index <= total:
+        raise ValueError("start_index must be between zero and the wordlist length")
+
     remaining = set(target.lower() for target in targets)
     matches = {}
     started = time.perf_counter()
     attempts = 0
-    total = len(words)
-    for word in words:
+    candidate_offset = start_index
+    for index in range(start_index, total):
+        while pause_event is not None and pause_event.is_set():
+            if stop is not None and stop.is_set():
+                break
+            time.sleep(0.05)
         if stop is not None and stop.is_set():
+            candidate_offset = index
             break
+
+        word = words[index]
         candidate = (salt + word) if salt and position == "prepend" else (word + salt if salt else word)
         digest = cracker.compute_digest(candidate, algorithm)
         attempts += 1
+        candidate_offset = index + 1
         matched = (
             [target for target in remaining if digest.startswith(target)]
             if algorithm == "lm" else ([digest] if digest in remaining else [])
         )
         for target in matched:
-            # Store the original candidate, not the salt-decorated input bytes.
             matches[target] = word
             remaining.remove(target)
+        if progress_callback and (candidate_offset % 256 == 0 or candidate_offset == total):
+            progress_callback(candidate_offset, total)
         if not remaining:
             break
-        if progress_callback and (attempts % 256 == 0 or attempts == total):
-            progress_callback(attempts, total)
+
     if progress_callback:
-        progress_callback(attempts, total)
+        progress_callback(candidate_offset, total)
     elapsed = max(time.perf_counter() - started, 1e-9)
     return {
         "matches": matches,
         "unmatched": remaining,
         "attempts": attempts,
         "total_candidates": total,
+        "candidate_offset": candidate_offset,
         "elapsed": elapsed,
         "rate": attempts / elapsed,
         "aborted": bool(stop is not None and stop.is_set() and remaining),
@@ -163,8 +182,10 @@ def load_mixed_hashlist(path: str, default_algorithm: str | None = None,
 
 def search_mixed_hashlist(targets: list[tuple[str, str]], words: list[str],
                           stop: threading.Event | None = None,
-                          progress_callback=None) -> dict:
-    """Compare each candidate once against targets from multiple fast formats.
+                          progress_callback=None,
+                          pause_event: threading.Event | None = None,
+                          start_index: int = 0) -> dict:
+    """Compare candidates against multiple fast formats with pause/resume offsets.
 
     Attempt accounting is candidate-based: testing one word against several
     algorithms still counts as one candidate pass.
@@ -176,27 +197,34 @@ def search_mixed_hashlist(targets: list[tuple[str, str]], words: list[str],
             raise ValueError(f"{algorithm} is not supported in mixed hashlists")
         if not cracker.validate_hash_target(target, algorithm):
             raise ValueError(f"invalid {algorithm} target")
-        key = (algorithm, target.lower())
         remaining_by_algorithm.setdefault(algorithm, set()).add(target.lower())
     if not remaining_by_algorithm:
         raise ValueError("hashlist contains no valid targets")
+    total = len(words)
+    if isinstance(start_index, bool) or not isinstance(start_index, int) or not 0 <= start_index <= total:
+        raise ValueError("start_index must be between zero and the wordlist length")
 
     matches: dict[tuple[str, str], str] = {}
     started = time.perf_counter()
     attempts = 0
-    total = len(words)
-
-    for word in words:
+    candidate_offset = start_index
+    for index in range(start_index, total):
+        while pause_event is not None and pause_event.is_set():
+            if stop is not None and stop.is_set():
+                break
+            time.sleep(0.05)
         if stop is not None and stop.is_set():
+            candidate_offset = index
             break
+
+        word = words[index]
         attempts += 1
+        candidate_offset = index + 1
         for algorithm, active in remaining_by_algorithm.items():
             if not active:
                 continue
             digest = cracker.compute_digest(word, algorithm)
             if algorithm == "lm":
-                # LM targets may be either a full 32-hex digest or its
-                # 16-hex first-half form. Avoid scanning every target per word.
                 matched = []
                 first_half = digest[:16]
                 if first_half in active:
@@ -208,13 +236,13 @@ def search_mixed_hashlist(targets: list[tuple[str, str]], words: list[str],
             for target in matched:
                 matches[(algorithm, target)] = word
                 active.discard(target)
+        if progress_callback and (candidate_offset % 256 == 0 or candidate_offset == total):
+            progress_callback(candidate_offset, total)
         if not any(remaining_by_algorithm.values()):
             break
-        if progress_callback and (attempts % 256 == 0 or attempts == total):
-            progress_callback(attempts, total)
 
     if progress_callback:
-        progress_callback(attempts, total)
+        progress_callback(candidate_offset, total)
     remaining = {
         (algorithm, target)
         for algorithm, hashes in remaining_by_algorithm.items()
@@ -226,6 +254,7 @@ def search_mixed_hashlist(targets: list[tuple[str, str]], words: list[str],
         "unmatched": remaining,
         "attempts": attempts,
         "total_candidates": total,
+        "candidate_offset": candidate_offset,
         "elapsed": elapsed,
         "rate": attempts / elapsed,
         "aborted": bool(stop is not None and stop.is_set() and remaining),
