@@ -175,6 +175,36 @@ def t_storage():
         db.close()
 
 
+def t_webapp():
+    print("- Phase 5: web dashboard API")
+    from hashcrypt import webapp
+    if webapp.Flask is None:
+        check("Flask dashboard dependency available", False)
+        return
+    client = webapp.app.test_client()
+    webapp._job.clear()
+    webapp._job.update({"state": "idle"})
+    response = client.get("/")
+    check("dashboard page loads", response.status_code == 200)
+    response = client.get("/status")
+    check("initial job state is idle", response.status_code == 200 and response.get_json()["state"] == "idle")
+    response = client.post("/identify", json={"hash": hashlib.md5(b"demo").hexdigest()})
+    check("identify JSON request", response.status_code == 200)
+    response = client.post("/identify", data="not-json", content_type="text/plain")
+    check("identify handles non-JSON input", response.status_code == 400)
+    response = client.post("/crack", data={"hash": "abc", "threads": "invalid"})
+    check("crack rejects malformed worker count", response.status_code == 400)
+    response = client.post("/crack", data={"hash": "abc", "algo": "unknown-algorithm"})
+    check("crack rejects unsupported algorithm", response.status_code == 400)
+    response = client.post("/crack", data={"hash": "abc", "threads": "17"})
+    check("crack enforces worker limit", response.status_code == 400)
+    try:
+        webapp.run(host="0.0.0.0")
+        bind_rejected = False
+    except SystemExit:
+        bind_rejected = True
+    check("dashboard refuses non-loopback bind", bind_rejected)
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -182,6 +212,7 @@ if __name__ == "__main__":
     t_engines()
     t_md4_fallback()
     t_storage()
+    t_webapp()
 
     print(f"\n{PASS} passed, {FAIL} failed")
 
