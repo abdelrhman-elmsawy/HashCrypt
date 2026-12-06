@@ -55,7 +55,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Exact brute-force checkpoint offsets use the dashboard's single-worker execution path to preserve a contiguous, verifiable candidate prefix.
 - Optional Flask dashboard for submitting jobs and viewing their status.
 - SQLite audit history for completed attempts, including successful and unsuccessful results.
-- CLI utility for generating reference hashes during testing.\n- Local per-algorithm throughput benchmark using a synthetic sample; results are not persisted.
+- CLI utility for generating reference hashes during testing.\n- Local per-algorithm throughput benchmark in the CLI and dashboard using a synthetic sample; results are not persisted.
 
 ## Supported Algorithms and Formats
 
@@ -280,6 +280,8 @@ hashcrypt benchmark --seconds 1
 ```
 
 Select specific algorithms with `--algorithms md5 sha256 ntlm`. Duration is measured separately for each algorithm and must be between 0.01 and 60 seconds. The benchmark uses a fixed synthetic input, does not process target hashes or wordlists, and does not create audit records. Results depend on the machine and runtime; they are informational, not guaranteed cracking speeds.
+
+The local dashboard also includes a **Run benchmark** panel. Choose a bounded duration (0.05–0.5 seconds per algorithm) and run the synthetic benchmark from the browser. The dashboard endpoint accepts at most eight selected algorithms per request, restricts execution to loopback/same-origin requests, and never writes benchmark results to the audit database.
 
 ## Web Dashboard
 
