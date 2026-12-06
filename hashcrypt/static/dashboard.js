@@ -529,11 +529,10 @@ function refreshStatus() {
     $("st-engine").textContent = j.engine || "—";
     $("st-method").textContent = j.method || "—";
     $("st-eta").textContent = fmtEta(j.eta_seconds);
-    const hashlistMode = j.mode === "hashlist";
     const activeSession = ["running", "starting", "stopping", "paused"].includes(j.state);
     $("go").disabled = sessionActionInFlight || activeSession;
-    $("pausebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "running";
-    $("resumebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "paused";
+    $("pausebtn").disabled = sessionActionInFlight || j.state !== "running";
+    $("resumebtn").disabled = sessionActionInFlight || j.state !== "paused";
     $("stopbtn").disabled = sessionActionInFlight || !["running", "starting", "paused"].includes(j.state);
     $("resume-saved-btn").disabled = sessionActionInFlight || activeSession;
     $("discard-saved-btn").disabled = sessionActionInFlight || activeSession;
