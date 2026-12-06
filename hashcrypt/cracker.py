@@ -305,7 +305,7 @@ def _salted(word: str, salt: str, position: str) -> str:
 
 
 def _probe_block(words, target_hash: str, algorithm: str,
-                 salt: str, position: str, progress) -> str | None:
+                 salt: str, position: str, progress, pause_event=None) -> str | None:
     """Hash a block of candidates; return the plaintext on first match."""
     digest = compute_digest     # local binding for speed
     new_hash = hashlib.new
@@ -316,8 +316,11 @@ def _probe_block(words, target_hash: str, algorithm: str,
         # Check cancellation frequently enough for short blocks too. The old
         # 4096-candidate-only check could ignore a stop request for an entire
         # small multiprocessing task.
-        if index % 128 == 0 and _STOP_HIT():
-            raise SearchAborted()
+        if index % 128 == 0:
+            while pause_event is not None and pause_event.is_set() and not _STOP_HIT():
+                pause_event.wait(0.1)
+            if _STOP_HIT():
+                raise SearchAborted()
         candidate = _salted(word, salt, position)
         if algorithm == "md4":
             computed = _md4(candidate.encode("utf-8", "surrogatepass")).hex()
@@ -392,7 +395,8 @@ def _watch_stop(stop, mp_stop) -> None:
 def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
                      workers: int = 4, use_processes: bool = False,
                      salt: str = "", position: str = "append",
-                     progress_callback=None, stop: threading.Event | None = None) -> dict:
+                     progress_callback=None, stop: threading.Event | None = None,
+                     pause_event: threading.Event | None = None) -> dict:
     """
     Search a candidate list for `target_hash` (hex, lowercase).
 
@@ -420,7 +424,7 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
                 if stop is not None and stop.is_set():
                     aborted = True
                     break
-                found = _probe_block(block, target_hash, algorithm, salt, position, progress)
+                found = _probe_block(block, target_hash, algorithm, salt, position, progress, pause_event)
                 if found:
                     break
         except SearchAborted:
@@ -578,7 +582,8 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
                      min_len: int, max_len: int, workers: int = 4,
                      use_processes: bool = False, salt: str = "",
                      position: str = "append", progress_callback=None,
-                     stop: threading.Event | None = None) -> dict:
+                     stop: threading.Event | None = None,
+                     pause_event: threading.Event | None = None) -> dict:
     """Brute-force `target_hash` over every permutation of `charset`."""
     target_hash = target_hash.strip().lower()
     base = len(charset)
@@ -660,7 +665,8 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
             with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
                 futures = [
                     pool.submit(_probe_brute_slice, n, a, b, charset,
-                                target_hash, algorithm, salt, position, progress)
+                                target_hash, algorithm, salt, position, progress,
+                                pause_event)
                     for n, a, b in slices
                 ]
                 try:
@@ -709,15 +715,18 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
 
 
 def _probe_brute_slice(n, start, end, charset, target_hash, algorithm,
-                       salt, position, progress):
+                       salt, position, progress, pause_event=None):
     digest = compute_digest
     new_hash = hashlib.new
     salted = _salted
     bump_every = 4096
     since = 0
     for idx in range(start, end):
-        if (idx - start) % 128 == 0 and _STOP_HIT():
-            raise SearchAborted()
+        if (idx - start) % 128 == 0:
+            while pause_event is not None and pause_event.is_set() and not _STOP_HIT():
+                pause_event.wait(0.1)
+            if _STOP_HIT():
+                raise SearchAborted()
         word = _word_at_index(idx, charset, n)
         candidate = salted(word, salt, position)
         if algorithm == "md4":
