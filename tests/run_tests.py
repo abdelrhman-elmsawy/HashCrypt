@@ -1624,6 +1624,18 @@ def t_webapp():
                   and hashlist_state.get("match_count") == 1
                   and hashlist_state.get("matches", [{}])[0].get("plaintext") == "Dragon")
 
+            webapp._job.clear()
+            webapp._job.update({"state": "idle"})
+            over_budget_start = client.post("/crack", data={
+                "hash": hashlib.md5(b"never-start").hexdigest(),
+                "algo": "md5", "wordlist": wordlist_path,
+                "charset": "ab", "minlen": "1", "maxlen": "3",
+                "max_candidates": "10",
+            })
+            check("dashboard rejects over-budget jobs before starting a worker",
+                  over_budget_start.status_code == 400
+                  and "exceeds" in over_budget_start.get_json().get("error", ""))
+
             salted_word = "secret-candidate"
             salted_value = "known-salt"
             salted_target = hashlib.md5(
@@ -2196,6 +2208,25 @@ def t_webapp_estimate_and_stats():
           and large.get("warning_level") == "high"
           and "take a long time" in large.get("warning", "")
           and "eta" not in large)
+
+    response = client.post("/estimate", data={
+        "hash": md5_target, "algo": "md5", "charset": "ab",
+        "minlen": "1", "maxlen": "3", "candidate_budget": "10",
+    })
+    over_budget = response.get_json()
+    check("estimate reports candidate-budget overflow",
+          response.status_code == 200
+          and over_budget.get("within_budget") is False
+          and over_budget.get("candidate_budget") == 10
+          and "exceeds" in over_budget.get("warning", ""))
+
+    response = client.post("/estimate", data={
+        "hash": md5_target, "algo": "md5", "charset": "ab",
+        "minlen": "1", "maxlen": "3", "candidate_budget": "10000001",
+    })
+    check("estimate rejects candidate budgets above the hard maximum",
+          response.status_code == 400
+          and "10,000,000" in response.get_json().get("error", ""))
 
     response = client.post("/estimate", data={
         "hash": md5_target, "charset": "aab", "minlen": "1", "maxlen": "2",
