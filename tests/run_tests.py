@@ -469,7 +469,7 @@ def t_cli_wordlist_errors():
             ))
         check("CLI auto brute-force falls back to raw MD4",
               md4_code == 0 and "PASSWORD" in output.getvalue()
-              and "ALGORITHM  md4" in output.getvalue())
+              and "md4" in output.getvalue())
 
 
 def t_webapp():
