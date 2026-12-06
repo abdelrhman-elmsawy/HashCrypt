@@ -4,7 +4,7 @@ cd /d "%~dp0"
 title HashCrypt Dashboard Launcher
 
 set "HASHCRYPT_URL=http://127.0.0.1:5000/"
-set "HASHCRYPT_HEALTH=%HASHCRYPT_URL%healthz"
+set "HASHCRYPT_HEALTH=http://127.0.0.1:5000/healthz"
 
 if not exist "%~dp0hashcrypt.exe" (
   echo [HashCrypt] hashcrypt.exe was not found.
