@@ -5,6 +5,7 @@ All notable HashCrypt changes are documented here.
 ## Unreleased
 
 ### Added
+- Experimental native Rust crate with digest generation, mixed-format dictionary hashlists, a Clap CLI, a loopback-only Axum API, and SQLite audit writes using the Python schema; feature and encryption parity are not complete.
 - CLI audit-history export to CSV and JSON with algorithm, status, target-substring, and UTC date filters; recovered plaintext is excluded by default and CSV text is protected against spreadsheet-formula execution.
 - Transactional clear-all audit history in SQLite, including cached wordlist metadata, exposed through a protected Dashboard action that refuses to run during an active job.
 - Server-authoritative `GET /api/formats` catalog used by Dashboard algorithm selectors, with format families and hashlist capability metadata.
