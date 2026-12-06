@@ -585,7 +585,7 @@ function loadReports() {
   const requestId = ++reportRequestId;
   const days = $("report-days").value || "30";
   $("analytics-status").textContent = "Loading audit analytics…";
-  const analyticsPanel = $("analytics-panel");
+  const analyticsPanel = $("analytics");
   analyticsPanel.setAttribute("aria-busy", "true");
   fetch("/reports?days=" + encodeURIComponent(days)).then(r => {
     if (!r.ok) throw new Error("analytics unavailable");
