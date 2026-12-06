@@ -777,9 +777,17 @@ function resetUI() {
   $("pausebtn").disabled = true;
   $("resumebtn").disabled = true;
   $("jobstate").style.display = "none";
+  $("jobstate").textContent = "";
   $("st-state").textContent = "idle";
   $("st-state").setAttribute("data-state", "idle");
   $("session-label").textContent = "READY";
+  $("st-algo").textContent = "—";
+  $("st-count").textContent = "0";
+  $("st-total").textContent = "—";
+  $("st-rate").textContent = "0 h/s";
+  $("st-engine").textContent = "—";
+  $("st-method").textContent = "—";
+  $("st-eta").textContent = "—";
   $("bar").className = "progress-bar";
   $("bar").style.width = "0%";
   $("pct").textContent = "0.0";
