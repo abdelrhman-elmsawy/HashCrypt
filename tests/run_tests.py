@@ -8,6 +8,7 @@ import hashlib
 import os
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -101,6 +102,21 @@ def t_engines():
         cracker.compute_digest("nope", "md5"), "md5", ["a", "b", "c"]
     )
     check("no-match counted", not res["found"] and res["attempts"] == 3)
+
+    check("dictionary reports sequential engine",
+          res["engine"] == "sequential" and res["workers"] == 1)
+
+    previous_stop = cracker._STOP_HIT
+    stopped = threading.Event()
+    stopped.set()
+    res = cracker.crack_dictionary(
+        cracker.compute_digest("never", "md5"), "md5", ["a", "b", "c"],
+        stop=stopped
+    )
+    check("pre-cancelled dictionary stops immediately",
+          res["aborted"] and res["attempts"] == 0)
+    check("thread stop callback restored",
+          cracker._STOP_HIT is previous_stop)
 
     # Unified crack() with auto-identification + fallback chain
     res = cracker.universal_crack(
