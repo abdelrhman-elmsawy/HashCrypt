@@ -621,6 +621,10 @@
           <button class="btn-stop" id="stopbtn" type="button" disabled
                   onclick="requestStop()"><span aria-hidden="true">■</span> Stop</button>
         </div>
+        <div class="row" id="saved-checkpoint-row" hidden>
+          <button class="btn-refresh" id="resume-saved-btn" type="button" onclick="resumeSavedCheckpoint()">Resume saved checkpoint</button>
+          <button class="btn-refresh" id="discard-saved-btn" type="button" onclick="discardSavedCheckpoint()">Discard saved</button>
+        </div>
         <div class="security-note"><span aria-hidden="true">i</span><p>Only test hashes from accounts, systems, or datasets you own or have explicit permission to assess. The dashboard is designed for localhost use.</p></div>
       </form>
     </div>
@@ -930,6 +934,47 @@ function requestStop() {
       toast(err.message || "could not contact dashboard");
       if (!jobDone) button.disabled = false;
     });
+}
+
+
+async function checkSavedCheckpoint() {
+  try {
+    const response = await fetch("/checkpoint");
+    const state = await response.json();
+    $("saved-checkpoint-row").hidden = !response.ok || !state.available;
+    if (state.available) {
+      $("resume-saved-btn").textContent =
+        "Resume saved " + state.phase + " checkpoint · " + fmt(state.candidate_index) + " checked";
+    }
+  } catch (_) {
+    $("saved-checkpoint-row").hidden = true;
+  }
+}
+async function resumeSavedCheckpoint() {
+  try {
+    const response = await fetch("/resume-checkpoint", {method:"POST"});
+    const result = await response.json();
+    if (!response.ok || result.error) throw new Error(result.error || "resume failed");
+    $("saved-checkpoint-row").hidden = true;
+    jobDone = false;
+    $("result").className = "result";
+    $("result").replaceChildren();
+    pollStatus();
+    toast("Saved audit resumed", true);
+  } catch (err) {
+    toast(err.message || "could not resume saved audit");
+    checkSavedCheckpoint();
+  }
+}
+async function discardSavedCheckpoint() {
+  try {
+    const response = await fetch("/discard-checkpoint", {method:"POST"});
+    if (!response.ok) throw new Error("discard failed");
+    $("saved-checkpoint-row").hidden = true;
+    toast("Saved checkpoint discarded", true);
+  } catch (err) {
+    toast(err.message || "could not discard checkpoint");
+  }
 }
 
 /* ---------------- polling ---------------- */
@@ -1252,6 +1297,7 @@ function resetUI() {
 loadHistory();
 loadReports();
 scheduleEstimate();
+checkSavedCheckpoint();
 pollStatus();
 </script>
 </body>
