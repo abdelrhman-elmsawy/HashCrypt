@@ -178,7 +178,6 @@ Add `-p` / `--processes` to use worker processes instead of the default executio
 
 ```bash
 hashcrypt crack <TARGET_HASH> \
-  --wordlist wordlists/common_passwords.txt \
   --algo md5 \
   --threads 4 \
   --processes
@@ -190,7 +189,6 @@ HashCrypt can prepend or append a supplied salt to each candidate:
 
 ```bash
 hashcrypt crack <TARGET_HASH> \
-  --wordlist wordlists/common_passwords.txt \
   --algo sha256 \
   --salt 2024 \
   --salt-pos prepend
@@ -304,6 +302,8 @@ HashCrypt/
 │   ├── cracker.py              # Dictionary and brute-force engines
 │   ├── storage.py              # SQLite audit logging and statistics
 │   ├── webapp.py               # Optional Flask application
+│   ├── data/
+│   │   └── common_passwords.txt # Bundled demonstration wordlist
 │   └── templates/
 │       └── index.html          # Dashboard frontend
 ├── tests/
