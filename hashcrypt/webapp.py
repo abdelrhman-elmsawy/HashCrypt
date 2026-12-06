@@ -73,7 +73,9 @@ else:
 
     @app.route("/identify", methods=["POST"])
     def identify():
-        payload = request.get_json(silent=True) or {}
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            payload = {}
         h = (request.form.get("hash") or payload.get("hash") or "").strip()
         if not h:
             return jsonify(error="no hash supplied"), 400
