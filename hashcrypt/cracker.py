@@ -401,33 +401,44 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
         mp_stop = _mp.Event()
         if stop is not None and stop.is_set():
             mp_stop.set()
+        watcher = None
         if stop is not None:
-            threading.Thread(target=_watch_stop, args=(stop, mp_stop), daemon=True).start()
+            watcher = threading.Thread(
+                target=_watch_stop, args=(stop, mp_stop), daemon=True)
+            watcher.start()
         progress = _MultiprocessProgress(counter, lock, total, workers, progress_callback)
         tasks = _chunkify(words, workers)
-        with ProcessPoolExecutor(
-                max_workers=workers,
-                initializer=_mp_init,
-                initargs=(counter, lock, target_hash, algorithm, salt, position,
-                          mp_stop)) as pool:
-            futures = [pool.submit(_mp_probe_wordlist_block, block) for block in tasks]
-            found = None
-            pending = set(futures)
-            try:
-                while pending:
-                    done, pending = concurrent.futures.wait(
-                        pending, timeout=0.25,
-                        return_when=concurrent.futures.FIRST_COMPLETED)
-                    progress.sample()           # live progress from shared Value
-                    for fut in done:
-                        hit = fut.result()
-                        if hit and not found:
-                            found = hit[1]
-            except SearchAborted:
-                aborted = True
-                for f in futures:
-                    f.cancel()
-            attempts = counter.value
+        try:
+            with ProcessPoolExecutor(
+                    max_workers=workers,
+                    initializer=_mp_init,
+                    initargs=(counter, lock, target_hash, algorithm, salt, position,
+                              mp_stop)) as pool:
+                futures = [pool.submit(_mp_probe_wordlist_block, block) for block in tasks]
+                found = None
+                pending = set(futures)
+                try:
+                    while pending:
+                        done, pending = concurrent.futures.wait(
+                            pending, timeout=0.25,
+                            return_when=concurrent.futures.FIRST_COMPLETED)
+                        progress.sample()           # live progress from shared Value
+                        for fut in done:
+                            hit = fut.result()
+                            if hit and not found:
+                                found = hit[1]
+                except SearchAborted:
+                    aborted = True
+                    mp_stop.set()
+                    for f in futures:
+                        f.cancel()
+                attempts = counter.value
+        finally:
+            # Release the parent-side watcher even when the pool exits normally
+            # or raises; this event is also harmlessly observed by finished workers.
+            mp_stop.set()
+            if watcher is not None:
+                watcher.join(timeout=1.0)
         engine = "multiprocessing"
         worker_count = workers
     else:
@@ -546,26 +557,35 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
         mp_stop = _mp.Event()
         if stop is not None and stop.is_set():
             mp_stop.set()
+        watcher = None
         if stop is not None:
-            threading.Thread(target=_watch_stop, args=(stop, mp_stop), daemon=True).start()
+            watcher = threading.Thread(
+                target=_watch_stop, args=(stop, mp_stop), daemon=True)
+            watcher.start()
         self_prog = _MultiprocessProgress(counter, lock, total, workers, progress_callback)
-        with ProcessPoolExecutor(
-                max_workers=workers,
-                initializer=_mp_init,
-                initargs=(counter, lock, target_hash, algorithm, salt, position,
-                          mp_stop)) as pool:
-            futures = [pool.submit(_mp_probe_brute_slice, n, a, b, charset)
-                       for n, a, b in slices]
-            try:
-                for fut in futures:
-                    hit = fut.result()
-                    if hit and not found:
-                        found = hit
-                    self_prog.sample()
-            except SearchAborted:
-                aborted = True
-                for f in futures:
-                    f.cancel()
+        try:
+            with ProcessPoolExecutor(
+                    max_workers=workers,
+                    initializer=_mp_init,
+                    initargs=(counter, lock, target_hash, algorithm, salt, position,
+                              mp_stop)) as pool:
+                futures = [pool.submit(_mp_probe_brute_slice, n, a, b, charset)
+                           for n, a, b in slices]
+                try:
+                    for fut in futures:
+                        hit = fut.result()
+                        if hit and not found:
+                            found = hit
+                        self_prog.sample()
+                except SearchAborted:
+                    aborted = True
+                    mp_stop.set()
+                    for f in futures:
+                        f.cancel()
+        finally:
+            mp_stop.set()
+            if watcher is not None:
+                watcher.join(timeout=1.0)
         attempts = counter.value
         engine = "multiprocessing"
     else:
