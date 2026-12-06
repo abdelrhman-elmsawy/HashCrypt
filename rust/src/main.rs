@@ -80,6 +80,9 @@ enum Command {
         output: Option<PathBuf>,
         #[arg(long)]
         limit: Option<usize>,
+        /// Include plaintext explicitly retained by the Python backend.
+        #[arg(long)]
+        include_plaintext: bool,
         #[arg(long)]
         db: Option<PathBuf>,
     },
@@ -166,9 +169,18 @@ fn export_history(
     rows: &[db::AuditRow],
     format: ExportFormat,
     output: Option<&Path>,
+    include_plaintext: bool,
 ) -> Result<()> {
     let rendered = match format {
-        ExportFormat::Json => serde_json::to_string_pretty(rows)? + "\n",
+        ExportFormat::Json => {
+            let mut safe_rows = rows.to_vec();
+            if !include_plaintext {
+                for row in &mut safe_rows {
+                    row.plaintext = None;
+                }
+            }
+            serde_json::to_string_pretty(&safe_rows)? + "\n"
+        },
         ExportFormat::Csv => {
             let mut writer = csv::Writer::from_writer(Vec::new());
             writer.write_record([
@@ -185,7 +197,11 @@ fn export_history(
                     formula_safe(&row.target_hash),
                     formula_safe(&row.method),
                     if row.found { "recovered".to_string() } else { "failed".to_string() },
-                    row.plaintext.as_deref().map(formula_safe).unwrap_or_default(),
+                    if include_plaintext {
+                        row.plaintext.as_deref().map(formula_safe).unwrap_or_default()
+                    } else {
+                        String::new()
+                    },
                     row.plaintext_encrypted.to_string(),
                     row.attempts.to_string(),
                     row.total_candidates.to_string(),
@@ -282,11 +298,11 @@ async fn run() -> Result<()> {
             execute_search(targets, &wordlist, db_path.as_deref(), "dictionary")?;
         }
         Command::Hashlist { file, wordlist, algo, db: db_path } => {
-            let raw = fs::read_to_string(&file)
-                .with_context(|| format!("could not read hashlist: {}", file.display()))?;
             if fs::metadata(&file)?.len() > 10 * 1024 * 1024 {
                 return Err(anyhow!("hashlist exceeds the 10 MiB size limit"));
             }
+            let raw = fs::read_to_string(&file)
+                .with_context(|| format!("could not read hashlist: {}", file.display()))?;
             let targets = parse_hashlist(&raw, algo.as_deref())?;
             execute_search(targets, &wordlist, db_path.as_deref(), "hashlist")?;
         }
@@ -298,10 +314,10 @@ async fn run() -> Result<()> {
             let connection = open_audit(db_path.as_deref())?;
             println!("{}", serde_json::to_string_pretty(&db::stats(&connection)?)?);
         }
-        Command::Export { format, output, limit, db: db_path } => {
+        Command::Export { format, output, limit, db: db_path, include_plaintext } => {
             let connection = open_audit(db_path.as_deref())?;
             let rows = db::history(&connection, limit)?;
-            export_history(&rows, format, output.as_deref())?;
+            export_history(&rows, format, output.as_deref(), include_plaintext)?;
         }
         Command::Serve { bind } => {
             if !bind.ip().is_loopback() {
