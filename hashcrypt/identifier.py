@@ -77,7 +77,7 @@ STRUCTURAL_MARKERS: list[tuple[str, str, float]] = [
     (r"^\*[0-9a-f]{40}$",              "MySQL 4.1+",                              0.99),
     (r"^\$NT\$[0-9a-f]{32}$",         "NTLM (hashcat $NT$ form)",                0.99),
     (r"^\$lm\$[0-9a-f]{32}$",         "LAN Manager (LM)",                        0.99),
-    (r"^\$DCC2\$[1-9]\d*#[^#\r\n]+#[0-9a-f]{32}$",
+    (r"^\$DCC2\$[1-9]\d*#[^\r\n]+#[0-9a-f]{32}$",
                                         "MS Cache 2 (DCC2)",                        0.99),
     (r"^[0-9a-f]{32}:[0-9a-f]{32}$",  "NTLM hash pair (32-hex:32-hex)",             0.95),
 ]
