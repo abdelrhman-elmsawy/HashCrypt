@@ -333,6 +333,56 @@ async fn run() -> Result<()> {
     Ok(())
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn audit_exports_redact_existing_plaintext_by_default() {
+        let directory = tempfile::tempdir().unwrap();
+        let db_path = directory.path().join("python-audit.db");
+        let connection = db::open(Some(&db_path)).unwrap();
+        connection.execute(
+            r#"INSERT INTO crack_sessions
+               (ts_utc, hash_algo, target_hash, method, found, plaintext,
+                plaintext_encrypted, attempts, total_candidates, elapsed_sec,
+                rate_hps, workers, engine, wordlist, salt_used, user_note)
+               VALUES ('2026-12-01 00:00:00 UTC', 'md5',
+                       '5f4dcc3b5aa765d61d8327deb882cf99', 'dictionary', 1,
+                       'sensitive-from-python', NULL, 4, 4, 0.1, 40.0,
+                       1, 'sequential', NULL, NULL, '=1+1')"#,
+            [],
+        ).unwrap();
+        let rows = db::history(&connection, Some(10)).unwrap();
+
+        let redacted_path = directory.path().join("redacted.json");
+        export_history(&rows, ExportFormat::Json, Some(&redacted_path), false).unwrap();
+        let redacted = fs::read_to_string(&redacted_path).unwrap();
+        assert!(!redacted.contains("sensitive-from-python"));
+        assert!(redacted.contains(r#""plaintext": null"#));
+
+        let opted_in_path = directory.path().join("opted-in.json");
+        export_history(&rows, ExportFormat::Json, Some(&opted_in_path), true).unwrap();
+        let opted_in = fs::read_to_string(&opted_in_path).unwrap();
+        assert!(opted_in.contains("sensitive-from-python"));
+
+        let csv_path = directory.path().join("safe.csv");
+        export_history(&rows, ExportFormat::Csv, Some(&csv_path), false).unwrap();
+        let csv = fs::read_to_string(&csv_path).unwrap();
+        assert!(!csv.contains("sensitive-from-python"));
+        assert!(csv.contains("'=1+1"));
+    }
+
+    #[test]
+    fn csv_formula_safety_handles_leading_whitespace() {
+        assert_eq!(formula_safe("  =1+1"), "'  =1+1");
+        assert_eq!(formula_safe("@SUM(A1:A2)"), "'@SUM(A1:A2)");
+        assert_eq!(formula_safe("ordinary text"), "ordinary text");
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     if let Err(error) = run().await {
