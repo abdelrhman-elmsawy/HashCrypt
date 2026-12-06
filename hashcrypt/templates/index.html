@@ -484,9 +484,13 @@ function refreshStatus() {
 
 /* ---------------- history ---------------- */
 function loadHistory() {
-  fetch("/history").then(r => r.json()).then(j => {
+  fetch("/history").then(r => {
+    if (!r.ok) throw new Error("history unavailable");
+    return r.json();
+  }).then(j => {
     const tb = $("histrows");
     tb.innerHTML = "";
+    $("histempty").textContent = "no sessions yet — crack something 🙂";
     $("histempty").style.display = j.history.length ? "none" : "block";
     j.history.forEach(r => {
       const tr = document.createElement("tr");
@@ -501,7 +505,11 @@ function loadHistory() {
         `<td>${fmtRate(r.rate_hps)}</td>`;
       tb.appendChild(tr);
     });
-  }).catch(() => {});
+  }).catch(() => {
+    $("histrows").innerHTML = "";
+    $("histempty").textContent = "audit history is currently unavailable";
+    $("histempty").style.display = "block";
+  });
 }
 function escapeHtml(s) {
   return (s||"").replace(/[&<>"']/g, m =>
