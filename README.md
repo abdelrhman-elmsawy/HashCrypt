@@ -23,7 +23,7 @@
 - [CLI Reference](#cli-reference)
 - [Benchmark](#benchmark)
 - [Web Dashboard](#web-dashboard)
-- [Web Deployment](#web-deployment)
+- [GitHub Pages Website](#github-pages-website)
 - [Audit Database](#audit-database)
 - [Project Structure](#project-structure)
 - [Tests and Continuous Integration](#tests-and-continuous-integration)
@@ -57,7 +57,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Persistent dashboard checkpoints record configuration and candidate offsets only; recovered plaintext is not stored in the checkpoint.
 - Exact brute-force checkpoint offsets use the dashboard's single-worker execution path to preserve a contiguous, verifiable candidate prefix.
 - Optional Flask dashboard for submitting jobs and viewing their status.
-- Optional password-protected, single-operator remote deployment with persistent audit/checkpoint storage.
+- Optional password-protected, single-operator remote mode for self-managed hosting.
 - SQLite audit history for completed attempts, including successful and unsuccessful results.
 - Optional AES-GCM encryption for explicitly retained recovered plaintext, with passphrase-based CLI unlocking and environment-based dashboard unlocking.
 - CLI utility for generating reference hashes during testing.
@@ -104,7 +104,7 @@ Download the latest portable Windows and Linux builds from the [GitHub Releases 
 - **Windows x64:** download and extract the `hashcrypt-*-windows-x64.zip` archive, then run `hashcrypt.exe` from PowerShell or Command Prompt.
 - **Linux x86_64:** download and extract the `hashcrypt-*-linux-x86_64.tar.gz` archive, then run `./hashcrypt` from a terminal. The Linux executable is built on Ubuntu 22.04.
 - Both portable builds include the CLI, Flask dashboard, bundled demo wordlist, and optional encrypted-audit support. Python does not need to be installed separately.
-- Start the local browser dashboard with `hashcrypt.exe web` on Windows or `./hashcrypt web` on Linux, then open `http://127.0.0.1:5000`. The dashboard remains loopback-only unless you deploy the separately protected remote service described in [Web Deployment](#web-deployment).
+- Start the local browser dashboard with `hashcrypt.exe web` on Windows or `./hashcrypt web` on Linux, then open `http://127.0.0.1:5000`. The dashboard runs locally; GitHub Pages hosts only the static product and download website.
 
 These are console applications with a browser-based local dashboard, not native desktop GUI installers. The Windows executable is not code-signed, so Windows SmartScreen may show its standard unknown-publisher warning. Linux support targets x86_64 systems with a compatible glibc.
 
@@ -353,11 +353,13 @@ The dashboard handles one job at a time and is designed for one trusted operator
 
 Dashboard wordlist selections are matched against a server-built index of regular files found directly inside trusted directories; submitted text is never used to construct or open a filesystem path. Local mode indexes the current user's home directory, the process working directory, HashCrypt's data directory, and the bundled wordlist directory. Protected remote mode excludes the host home and working directories; it indexes the configured data directory, bundled data, and additional trusted directories listed in `HASHCRYPT_WEB_WORDLIST_DIRS`. Place wordlist files directly inside those directories, or add the specific subdirectory as another trusted root. Separate multiple directories with the platform path separator (semicolon on Windows, colon on Linux/macOS). Ambiguous bare filenames are rejected; use the full path when two trusted directories contain the same filename. Symbolic links are not followed.
 
-## Web Deployment
+## GitHub Pages Website
 
-The default dashboard remains local-only. For remote access, use the protected deployment configuration in [DEPLOYMENT.md](DEPLOYMENT.md) and the included [Render Blueprint](render.yaml). The remote mode requires a long, secret Basic Auth password, an exact hostname allowlist, HTTPS, and same-origin mutation requests. It is designed for one trusted operator, not public anonymous access or multiple customer accounts.
+The public static website is published from `docs/site` at [https://abdelrhman-elmsawy.github.io/HashCrypt/](https://abdelrhman-elmsawy.github.io/HashCrypt/). It provides project information and download links that are populated from the latest GitHub Release.
 
-The deployment uses a single Waitress process with multiple request threads because the current job manager is in-memory and supports one active job at a time. A persistent disk is required for SQLite audit history and saved checkpoints. Do not use a free ephemeral service for this workload.
+**GitHub Pages does not run the Python/Flask application, cracking engine, SQLite database, or background jobs.** The full dashboard is included in the Windows and Linux portable applications and runs locally at `http://127.0.0.1:5000`. The website is a static download and documentation portal only.
+
+The Pages deployment workflow is `.github/workflows/pages.yml`. For the first deployment, set the repository's Pages source to **GitHub Actions** in Settings → Pages. Subsequent changes to `docs/site` on `main` deploy automatically. To publish downloadable binaries, create a GitHub Release (for example `v2.2.1`); the existing release workflow builds the Windows/Linux archives and attaches their SHA-256 checksums.
 
 ## Audit Database
 
@@ -397,11 +399,14 @@ The dashboard history can be filtered by algorithm, result, a partial target has
 HashCrypt/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml              # GitHub Actions test workflow
+│       ├── ci.yml              # GitHub Actions test workflow
+│       ├── pages.yml           # GitHub Pages deployment
+│       └── release-build.yml   # Windows/Linux portable builds
 ├── data/
 │   └── .gitkeep                # Keeps the runtime data directory in Git
 ├── docs/
-│   └── dashboard.png           # Web dashboard screenshot
+│   ├── dashboard.png           # Web dashboard screenshot
+│   └── site/                   # Static GitHub Pages download website
 ├── hashcrypt/
 │   ├── __init__.py             # Package metadata and version
 │   ├── __main__.py             # Enables: python -m hashcrypt
@@ -420,7 +425,6 @@ HashCrypt/
 │   └── common_passwords.txt   # Small demonstration wordlist
 ├── .gitignore
 ├── LICENSE
-├── DEPLOYMENT.md            # Protected remote deployment guide
 ├── README.md
 ├── pyproject.toml              # Packaging and console entry point
 └── requirements.txt            # Optional web dependency reference
@@ -452,7 +456,7 @@ The GitHub Actions workflow is configured to test the supported Python matrix (3
 - Only test hashes you own or are authorized to assess.
 - Keep wordlists and audit databases out of public repositories unless you have verified that they contain no sensitive or restricted data.
 - Recovered plaintext is kept in memory during the active session and is not written to the audit database unless `--store-plaintext` is explicitly enabled. Treat any database created with that option as sensitive.
-- The default dashboard launcher has no authentication and must stay local-only. Remote hosting is supported only through the protected mode in `DEPLOYMENT.md`, which requires Basic Auth, an exact host allowlist, HTTPS, and same-origin state-changing requests.
+- The default dashboard launcher has no authentication and must stay local-only. The GitHub Pages website is static and does not expose the Flask API or run hash-search jobs. Do not expose the local dashboard directly to the public internet.
 - Do not use HashCrypt as a password-storage system. For application password storage, use a dedicated password-hashing scheme such as Argon2id, scrypt, or bcrypt with appropriate parameters.
 
 ## License
