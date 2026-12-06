@@ -614,6 +614,8 @@ html { scroll-behavior:smooth; scroll-padding-top:88px; }
   max-width:100%;
   overflow-x:auto;
   overscroll-behavior-inline:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
   border-radius:8px;
 }
 .responsive-table-wrap:focus-visible {
