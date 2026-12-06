@@ -36,6 +36,7 @@ Issues = "https://github.com/abdelrhman-elmsawy/HashCrypt/issues"
 
 [project.optional-dependencies]
 web = ["flask>=2.3"]
+secure = ["cryptography>=42"]
 
 [project.scripts]
 hashcrypt = "hashcrypt.cli:main"
