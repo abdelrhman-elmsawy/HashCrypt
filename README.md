@@ -2,7 +2,7 @@
 
 **Hash identification and password-auditing toolkit** built with Python. HashCrypt analyzes hash strings, runs dictionary and brute-force candidate searches, provides a command-line interface and an optional Flask dashboard, and stores local audit records in SQLite.
 
-**Current version: 2.2.2** · Supports Python 3.9–3.13.
+**Current version: 2.3.0** · Supports Python 3.9–3.13.
 
 > **Authorized-use notice:** HashCrypt is intended for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. Do not use it to access accounts, systems, or data without permission. You are responsible for complying with applicable laws and rules.
 
@@ -46,12 +46,17 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 
 - Hash analysis using digest length, character composition, and format markers.
 - Dictionary search using a supplied wordlist.
-- One-pass hashlist mode for multiple targets sharing one algorithm.
+- One-pass hashlist mode in both the CLI and dashboard for multiple targets sharing one algorithm.
 - Brute-force search over a user-defined character set and length range.
 - Thread-based brute-force execution and optional process-based execution.
 - Optional multiprocessing for dictionary searches with the `-p` flag.
-- Basic salt handling by prepending or appending a supplied salt to each candidate.
+- Eight explicit salted fast-hash formats: MD5, SHA-1, SHA-256, and SHA-512 with password+salt or salt+password ordering, plus generic manual salt handling.
 - Live CLI progress, attempt counts, speed, and estimated time remaining.
+- Dashboard ETA display and a bounded Auto-fit helper for brute-force ranges.
+- Dictionary mutation rules in the dashboard and CLI, with deduplication and a 250,000-candidate ceiling.
+- Optional Passlib-backed bcrypt, sha512crypt, and phpass verification, plus LM support; slow formats are limited to 128 candidates per run.
+- Manual light/dark dashboard theme with remembered local preference.
+- Windows one-click dashboard launcher (Start-HashCrypt.bat) included in the portable ZIP.
 - Cooperative cancellation using `Ctrl+C` in the CLI or the Stop control in the dashboard.
 - Dashboard pause/resume while the process remains open, plus crash-safe local checkpoints that can be resumed after restarting the dashboard.
 - Persistent dashboard checkpoints record configuration and candidate offsets only; recovered plaintext is not stored in the checkpoint.
@@ -79,12 +84,21 @@ The built-in engine supports the following digest algorithms. SHA-512/224 and SH
 | SHA-2 | SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224, SHA-512/256 |
 | SHA-3 | SHA3-224, SHA3-256, SHA3-384, SHA3-512 |
 | BLAKE2 | BLAKE2b, BLAKE2s |
+| LM | Legacy LM (16-character half hash or 32-character full hash; optional adaptive extra) |
 
 Raw MD4 hashes the UTF-8 candidate bytes directly. NTLM is a separate construction: it applies MD4 to the password encoded as UTF-16LE. HashCrypt includes a pure-Python MD4 fallback because some OpenSSL builds do not expose MD4 through Python's `hashlib`. RIPEMD-160 is also implemented portably in Python, so its candidate-search engine does not depend on whether the operating system's OpenSSL build exposes it.
 
+### Explicit salted fast-hash formats
+
+Select one of the following formats when the salt placement is known: md5_pass_salt, md5_salt_pass, sha1_pass_salt, sha1_salt_pass, sha256_pass_salt, sha256_salt_pass, sha512_pass_salt, or sha512_salt_pass. Their names define whether the candidate is constructed as password+salt or salt+password. These are raw digest concatenation formats, not the encoded formats used by bcrypt or Unix crypt.
+
+### Adaptive password-hash verification
+
+Install the optional adaptive extra to verify bcrypt, sha512crypt, and phpass hashes, and to enable LM hashing. The extra uses Passlib with its bcrypt support. Adaptive formats embed their salt and parameters in the target; do not pass an external --salt. To bound CPU use, adaptive and LM searches are capped at 128 candidates per run. HashCrypt rejects excessive work factors (bcrypt cost above 12, sha512crypt rounds above 1,000,000, or phpass cost above 12). Adaptive formats are supported for single-target dictionary checks, not multi-target hashlist runs.
+
 ### Identification only
 
-The identifier recognizes additional formats and markers, including bcrypt, Unix `md5crypt` / `sha256crypt` / `sha512crypt`, Apache APR1, Argon2, PBKDF2, SCRAM, MS Cache 2 (DCC2), LM, and selected MySQL formats. **Recognition does not mean the built-in engine can crack that format.** Formats that require a dedicated password-hashing/KDF implementation are reported as identification-only.
+The identifier also recognizes Unix `md5crypt` / `sha256crypt`, Apache APR1, Argon2, PBKDF2, SCRAM, MS Cache 2 (DCC2), and selected MySQL formats. These remain identification-only in this release. bcrypt, sha512crypt, phpass, and LM have the bounded candidate-verification support described above.
 
 > Hash identification is heuristic. Different algorithms can produce strings with the same length and character set (for example, MD5 and NTLM are both commonly represented by 32 hexadecimal characters, while SHA-1 and RIPEMD-160 are both 40 hex characters). Scores for length/character-set matches are ranking hints, not calibrated probabilities; complete structural formats receive higher confidence. Use `--algo ripemd160` when a 40-character target is known to be RIPEMD-160.
 
@@ -95,16 +109,17 @@ The identifier recognizes additional formats and markers, including bcrypt, Unix
 - Flask 2.3 or newer only if you want to use the web dashboard.
 - The optional `secure` extra installs `cryptography` for AES-GCM encrypted audit plaintext.
 - The optional `server` extra installs Waitress for production WSGI hosting.
-- No third-party dependencies are required for the core CLI and candidate-search engine; they use the Python standard library.
+- The optional `adaptive` extra installs Passlib and its bcrypt backend for bcrypt, sha512crypt, phpass, and LM support.
+- Core hashlib-based formats do not require Passlib; the optional adaptive extra is only needed for adaptive/LM formats.
 
 ## Binary Releases
 
 Download the latest portable Windows and Linux builds from the [GitHub Releases page](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/latest).
 
-- **Windows x64:** download and extract the `hashcrypt-*-windows-x64.zip` archive, then run `hashcrypt.exe` from PowerShell or Command Prompt.
+- **Windows x64:** download and extract the `hashcrypt-*-windows-x64.zip` archive. Double-click `Start-HashCrypt.bat` to start the local dashboard and open your browser automatically, or run `hashcrypt.exe` from PowerShell.
 - **Linux x86_64:** download and extract the `hashcrypt-*-linux-x86_64.tar.gz` archive, then run `./hashcrypt` from a terminal. The Linux executable is built on Ubuntu 22.04.
-- Both portable builds include the CLI, Flask dashboard, bundled demo wordlist, and optional encrypted-audit support. Python does not need to be installed separately.
-- Start the local browser dashboard with `hashcrypt.exe web` on Windows or `./hashcrypt web` on Linux, then open `http://127.0.0.1:5000`. The dashboard runs locally; GitHub Pages hosts only the static product and download website.
+- Both portable builds include the CLI, Flask dashboard, bundled demo wordlist, encrypted-audit support, and adaptive hash verification. Python does not need to be installed separately.
+- On Windows, `Start-HashCrypt.bat` opens the Dashboard automatically. On Linux, run `./hashcrypt web`, then open `http://127.0.0.1:5000`. The dashboard runs locally; GitHub Pages hosts only the static product and download website.
 
 These are console applications with a browser-based local dashboard, not native desktop GUI installers. The Windows executable is not code-signed, so Windows SmartScreen may show its standard unknown-publisher warning. Linux support targets x86_64 systems with a compatible glibc.
 
@@ -130,8 +145,11 @@ python -m pip install -e ".[web]"
 # Optional: encrypted audit plaintext storage
 python -m pip install -e ".[secure]"
 
-# Or install both optional features together
-python -m pip install -e ".[web,secure]"
+# Optional: adaptive bcrypt, sha512crypt, phpass and LM formats
+python -m pip install -e ".[adaptive]"
+
+# Install dashboard, encryption and adaptive features together
+python -m pip install -e ".[web,secure,adaptive]"
 ```
 
 ### Linux / Kali Linux
@@ -149,6 +167,9 @@ python -m pip install -e .
 
 # Optional: install Flask for the web dashboard
 python -m pip install -e ".[web]"
+
+# Optional: adaptive hash formats
+python -m pip install -e ".[adaptive]"
 ```
 
 After installation, the `hashcrypt` command is available in the active environment. You can also run it from the repository root without installing the console command:
@@ -229,7 +250,7 @@ hashcrypt crack <TARGET_HASH> \
   --salt-pos prepend
 ```
 
-This option models simple candidate concatenation. It is not a general implementation of salted password formats such as bcrypt, Argon2, or PBKDF2.
+For standardized concatenation formats, select an explicit algorithm name such as `sha256_pass_salt` or `sha256_salt_pass`; the selected format enforces the correct order. bcrypt, sha512crypt, and phpass embed their salt and parameters in the encoded hash and use the optional adaptive verifier instead.
 
 ### 7. Search multiple hashes in one pass
 
@@ -239,7 +260,7 @@ Prepare a text file with one hexadecimal target per line (blank lines and lines 
 hashcrypt hashlist targets.txt -w wordlist.txt --algo sha256
 ```
 
-Hashlist mode requires one explicit algorithm for the entire file, deduplicates targets, and hashes each dictionary candidate once for all remaining targets. It supports the same simple prepend/append salt model. Files are limited to 10 MiB and 100,000 unique targets. Each target receives its own audit record; plaintext remains excluded unless `--store-plaintext` is explicitly supplied.
+Hashlist mode requires one explicit algorithm for the entire file, deduplicates targets, and hashes each dictionary candidate once for all remaining targets. It supports the salted fast-hash formats and 16-/32-character LM targets; adaptive bcrypt/sha512crypt/phpass targets must be searched individually. Files are limited to 10 MiB and 100,000 unique targets. Each target receives its own audit record; plaintext remains excluded unless `--store-plaintext` is explicitly supplied.
 
 ### 8. Review audit history and statistics
 
@@ -331,10 +352,12 @@ The optional Flask dashboard provides:
 - Hash identification preview.
 - Dictionary and brute-force configuration.
 - Worker-count configuration.
-- Live status, progress, and attempt-rate display.
+- Single-target or multi-target Hashlist mode from the same workspace.
+- Explicit salted-format selection and dictionary mutation rules.
+- Live status, progress, attempt rate, and estimated time remaining.
 - A Stop control for a running job.
 - Recovered-result display and local audit-history view.
-- Pre-flight brute-force keyspace estimate, including multi-algorithm auto-mode passes and large-search warnings before a job starts.
+- Pre-flight brute-force keyspace estimate, including multi-algorithm auto-mode passes, large-search warnings, and a bounded Auto-fit action that selects a range under the 10-million-candidate budget.
 - Automatic local checkpoint saves during active searches, with a Resume saved checkpoint control after restarting the dashboard.
 - Checkpoint validation refuses to resume if the referenced wordlist has been removed or changed.
 - All-time audit-pass totals, recovered count, success rate, and total candidate attempts.
@@ -343,11 +366,12 @@ The optional Flask dashboard provides:
 - Audit-history search by a partial target hash, with algorithm, recovered/failed, and inclusive UTC date filters.
 - Latest 25 matching audit passes in the dashboard, with CSV and JSON exports containing every matching row.
 - CSV spreadsheet-formula protection and private, non-cacheable export responses.
-- Responsive dark workspace layout with manual audit-history refresh and filter reset controls.
+- Responsive workspace layout with dark and light themes; theme preference is remembered locally.
+- Adaptive bcrypt/sha512crypt/phpass verification using bounded work factors and a 128-candidate per-run ceiling.
 - Accessible progress and status announcements, keyboard-visible focus states, and reduced-motion support.
 - Clipboard feedback that confirms success only after the browser reports a completed copy.
 
-When auto mode evaluates an ambiguous 32-character hexadecimal digest, the dashboard tries MD5, NTLM, and raw MD4 in sequence. Progress totals and the local audit history include every attempted algorithm pass.
+When auto mode evaluates an ambiguous 32-character hexadecimal digest, the dashboard tries MD5, NTLM, and raw MD4 in sequence. LM remains explicitly selectable for known legacy LM targets; it is not included in the automatic 32-character pass to keep default runs fast. Progress totals and the local audit history include every attempted algorithm pass.
 
 The dashboard handles one job at a time and is designed for one trusted operator; it does not provide multi-user accounts or tenant isolation. By default, `hashcrypt web` remains unauthenticated and bound to localhost. The optional protected deployment mode adds HTTP Basic Authentication, an exact host allowlist, HTTPS-only same-origin mutations, and private non-cacheable responses. Keep remote access restricted to trusted operators; do not expose unauthenticated job-submission or cracking endpoints to the public internet. The local launcher keeps Flask debug mode and the reloader disabled.
 
@@ -359,7 +383,7 @@ The public static website is published from `docs/site` at [https://abdelrhman-e
 
 **GitHub Pages does not run the Python/Flask application, cracking engine, SQLite database, or background jobs.** The full dashboard is included in the Windows and Linux portable applications and runs locally at `http://127.0.0.1:5000`. The website is a static download and documentation portal only.
 
-The Pages deployment workflow is `.github/workflows/pages.yml`. For the first deployment, set the repository's Pages source to **GitHub Actions** in Settings → Pages. Subsequent changes to `docs/site` on `main` deploy automatically. To publish downloadable binaries, create a GitHub Release (for example `v2.2.1`); the existing release workflow builds the Windows/Linux archives and attaches their SHA-256 checksums.
+The Pages deployment workflow is `.github/workflows/pages.yml`. For the first deployment, set the repository's Pages source to **GitHub Actions** in Settings → Pages. Subsequent changes to `docs/site` on `main` deploy automatically. To publish downloadable binaries, create a GitHub Release (for example `v2.3.0`); the existing release workflow builds the Windows/Linux archives and attaches their SHA-256 checksums.
 
 ## Audit Database
 
@@ -407,12 +431,17 @@ HashCrypt/
 ├── docs/
 │   ├── dashboard.png           # Web dashboard screenshot
 │   └── site/                   # Static GitHub Pages download website
+├── Start-HashCrypt.bat         # One-click Windows local-dashboard launcher
+├── packaging/
+│   └── smoke_test_bundle.py    # Portable binary smoke tests
 ├── hashcrypt/
 │   ├── __init__.py             # Package metadata and version
 │   ├── __main__.py             # Enables: python -m hashcrypt
 │   ├── cli.py                  # Command-line interface
 │   ├── identifier.py           # Hash structure and format identification
-│   ├── cracker.py              # Dictionary and brute-force engines
+│   ├── cracker.py              # Dictionary, salted and adaptive hash engines
+│   ├── hashlist.py             # One-pass multi-target dictionary search
+│   ├── mutations.py            # Bounded dictionary candidate mutations
 │   ├── storage.py              # SQLite audit logging and statistics
 │   ├── webapp.py               # Optional Flask application
 │   ├── data/
@@ -445,10 +474,10 @@ The GitHub Actions workflow is configured to test the supported Python matrix (3
 ## Current Limitations
 
 - Hash identification produces ranked candidates; length and character format alone cannot prove which algorithm generated a hash.
-- bcrypt, Argon2, PBKDF2, Unix crypt, and other identification-only formats cannot be searched by the built-in engine.
+- Argon2, PBKDF2, md5crypt, sha256crypt, APR1, and other identification-only formats cannot be searched by the built-in engine. bcrypt, sha512crypt, and phpass require the optional adaptive extra and are restricted to bounded single-target searches.
 - Dictionary files are loaded into memory and de-duplicated before searching. Very large wordlists may require substantial RAM.
 - In the current implementation, dictionary mode uses multiprocessing when `-p` is supplied; without `-p`, it processes its chunks sequentially. Brute-force mode uses threads by default and can use processes with `-p`.
-- The tool is implemented in Python for educational use. Its throughput depends on the algorithm, machine, and execution mode; no fixed performance figure is guaranteed.
+- The candidate-search backend is Python only; a Rust backend is not implemented in this release. Its throughput depends on the algorithm, machine, and execution mode; no fixed performance figure is guaranteed.
 - GPU acceleration is not implemented.
 
 ## Security and Privacy
