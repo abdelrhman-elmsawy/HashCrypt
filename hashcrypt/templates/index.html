@@ -589,6 +589,7 @@ const fmtRate = n => !n ? "0 h/s" : (n>=1e6 ? (n/1e6).toFixed(1)+"M" :
 let idTimer = null;
 let identifyRequestId = 0;
 $("hash").addEventListener("input", () => {
+  scheduleEstimate();
   const requestId = ++identifyRequestId;
   clearTimeout(idTimer);
   const h = $("hash").value.trim();
@@ -628,6 +629,79 @@ $("hash").addEventListener("input", () => {
         box.append(scoreNote);
       }).catch(() => {});
   }, 350);
+});
+
+/* ---------------- pre-flight keyspace estimate ---------------- */
+let estimateTimer = null;
+let estimateRequestId = 0;
+function setEstimateState(state, note, level="") {
+  const box = $("estimate-box");
+  const chip = $("estimate-state");
+  box.className = "estimate-card" + (level ? " " + level : "");
+  chip.className = "estimate-state" + (level ? " " + level : "");
+  chip.textContent = state;
+  $("estimate-note").textContent = note;
+}
+function scheduleEstimate() {
+  const requestId = ++estimateRequestId;
+  clearTimeout(estimateTimer);
+  const hash = $("hash").value.trim();
+  const charset = $("charset").value.trim();
+  if (!hash) {
+    setEstimateState("WAITING", "Enter a target hash and charset to preview the search space.");
+    return;
+  }
+  if (!charset) {
+    $("estimate-each").textContent = "—";
+    $("estimate-algorithms").textContent = "—";
+    $("estimate-total").textContent = "—";
+    setEstimateState("NO CHARSET", "No brute-force fallback is configured. The dictionary phase can still run.");
+    return;
+  }
+  setEstimateState("CALCULATING", "Validating the charset and calculating the candidate space…");
+  estimateTimer = setTimeout(() => {
+    const body = new URLSearchParams({
+      hash: hash,
+      algo: $("algo").value.trim(),
+      charset: charset,
+      minlen: $("minlen").value,
+      maxlen: $("maxlen").value
+    });
+    fetch("/estimate", {
+      method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:body
+    }).then(async response => {
+      let data;
+      try { data = await response.json(); }
+      catch (_) { throw new Error("estimate service returned an invalid response"); }
+      if (!response.ok || data.error) {
+        throw new Error(data.error || ("estimate failed (HTTP " + response.status + ")"));
+      }
+      if (requestId !== estimateRequestId) return;
+      $("estimate-each").textContent = fmt(data.candidates_per_algorithm);
+      $("estimate-algorithms").textContent =
+        data.algorithm_count + " · " + data.algorithms.join(" / ");
+      $("estimate-total").textContent = fmt(data.total_candidates);
+      const level = data.warning_level === "high" ? "high" :
+                    data.warning_level === "warning" ? "warning" : "";
+      const note = data.note + " " + (data.warning ||
+        "No large-keyspace warning for these settings.");
+      setEstimateState(level === "high" ? "VERY LARGE" :
+                       level === "warning" ? "LARGE SPACE" : "ESTIMATE READY",
+                       note, level);
+    }).catch(error => {
+      if (requestId !== estimateRequestId) return;
+      $("estimate-each").textContent = "—";
+      $("estimate-algorithms").textContent = "—";
+      $("estimate-total").textContent = "—";
+      setEstimateState("CHECK INPUTS", error.message, "warning");
+    });
+  }, 220);
+}
+["algo", "charset", "minlen", "maxlen"].forEach(id => {
+  $(id).addEventListener("input", scheduleEstimate);
+  $(id).addEventListener("change", scheduleEstimate);
 });
 
 /* ---------------- submit ---------------- */
@@ -732,7 +806,7 @@ function refreshStatus() {
     if (j.state === "aborted") {
       box.className = "result bad";
       box.innerHTML = `<div class="pw">⏹ aborted</div>
-        <div class="sub">${fmt(j.attempts)} attempts scanned before stop.</div>`;
+        <div class="sub">${fmt(j.attempts)} attempts scanned across ${fmt(j.pass_count || 0)} pass(es) before stop.</div>`;
     } else if (j.found) {
       box.className = "result ok";
       const pw = document.createElement("div"); pw.className = "pw";
@@ -743,8 +817,8 @@ function refreshStatus() {
       cp.onclick = () => copyText(j.plaintext);
       pw.appendChild(cp);
       const sub = document.createElement("div"); sub.className = "sub";
-      sub.textContent = `algorithm: ${j.algorithm} · attempts: ` +
-        `${fmt(j.attempts)} · time: ${(j.elapsed||0).toFixed(2)}s · ` +
+      sub.textContent = `algorithm: ${j.algorithm} · passes: ${fmt(j.pass_count || 1)} · candidates: ` +
+        `${fmt(j.total)} · attempts: ${fmt(j.attempts)} · time: ${(j.elapsed||0).toFixed(2)}s · ` +
         `engine: ${j.engine||"—"} × ${j.workers||"—"}`;
       box.appendChild(pw); box.appendChild(sub);
     } else if (j.state === "error") {
@@ -759,8 +833,7 @@ function refreshStatus() {
     } else {
       box.className = "result bad";
       box.innerHTML = `<div class="pw">✗ not recovered</div>
-        <div class="sub">${fmt(j.attempts)} attempts · try a larger wordlist,
-        a --salt, or the brute-force charset.</div>`;
+        <div class="sub">${fmt(j.attempts)} attempts across ${fmt(j.pass_count || 1)} algorithm pass(es) · ${fmt(j.total)} candidates checked.</div>`;
     }
     loadHistory();
   }).catch(() => {
@@ -773,6 +846,7 @@ function refreshStatus() {
 
 /* ---------------- history ---------------- */
 function loadHistory() {
+  loadHistoryStats();
   fetch("/history").then(r => {
     if (!r.ok) throw new Error("history unavailable");
     return r.json();
@@ -798,6 +872,20 @@ function loadHistory() {
     $("histrows").innerHTML = "";
     $("histempty").textContent = "audit history is currently unavailable";
     $("histempty").style.display = "block";
+  });
+}
+function loadHistoryStats() {
+  fetch("/stats").then(r => {
+    if (!r.ok) throw new Error("statistics unavailable");
+    return r.json();
+  }).then(s => {
+    $("hs-sessions").textContent = fmt(s.sessions);
+    $("hs-recovered").textContent = fmt(s.recovered);
+    $("hs-success").textContent = (Number(s.success_rate) || 0).toFixed(1) + "%";
+    $("hs-attempts").textContent = fmt(s.total_attempts);
+  }).catch(() => {
+    ["hs-sessions", "hs-recovered", "hs-success", "hs-attempts"]
+      .forEach(id => { $(id).textContent = "—"; });
   });
 }
 function escapeHtml(s) {
@@ -843,6 +931,7 @@ function resetUI() {
   $("bar").className = "progress-bar";
 }
 loadHistory();
+scheduleEstimate();
 pollStatus();
 </script>
 </body>
