@@ -28,6 +28,7 @@ All notable HashCrypt changes are documented here.
 - Reject checkpoint deletion while an audit is starting, running, stopping, or paused.
 
 ### Tests
+- Verify the local dashboard health endpoint returns HTTP 200 with a JSON `status: ok` response.
 - Added a backend regression for stopping an audit while it is paused.
 - Verify dictionary and brute-force workers exit immediately when cancelled during a paused wait.
 - Added light-theme regression checks for analytics/filter contrast, visible disabled controls, refresh-button styling, and keyboard focus.
