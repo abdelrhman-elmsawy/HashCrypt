@@ -3815,6 +3815,140 @@ def t_webapp_hashlist_pause_resume():
             webapp._job.clear()
             webapp._job.update({"state": "idle"})
 
+
+def t_dashboard_hashlist_checkpoint_resume():
+    print("- Phase 14: dashboard hashlist checkpoint restart and resume")
+    from hashcrypt import webapp, hashlist as hashlist_module, checkpoint as checkpoint_store
+    if webapp.Flask is None:
+        check("dashboard hashlist checkpoint resume requires Flask", False)
+        return
+
+    original_path = webapp._CHECKPOINT_PATH
+    original_resolve = webapp._resolve_wordlist
+    original_search = hashlist_module.search_mixed_hashlist
+    original_audit_db = webapp.storage.AuditDB
+    original_job = dict(webapp._job)
+    with tempfile.TemporaryDirectory() as directory:
+        wordlist_path = os.path.join(directory, "resume-hashlist-words.txt")
+        hashlist_path = os.path.join(directory, "resume-hashlist-targets.txt")
+        checkpoint_path = os.path.join(directory, "hashlist-checkpoint.json")
+        db_path = os.path.join(directory, "hashlist-resume-audit.db")
+        words = ["alpha", "beta", "gamma", "delta"]
+        with open(wordlist_path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(words) + "\n")
+        first_target = cracker.compute_digest("alpha", "md5")
+        second_target = cracker.compute_digest("delta", "sha256")
+        targets = [("md5", first_target), ("sha256", second_target)]
+        with open(hashlist_path, "w", encoding="utf-8") as handle:
+            for algorithm, target in targets:
+                handle.write(f"{algorithm}:{target}\n")
+
+        webapp._CHECKPOINT_PATH = checkpoint_path
+        webapp._resolve_wordlist = lambda path: (
+            path if isinstance(path, str) and os.path.isfile(path) else None
+        )
+        webapp.storage.AuditDB = lambda: original_audit_db(db_path)
+        client = webapp.app.test_client()
+
+        def interrupted_search(active_targets, active_words, **kwargs):
+            match_callback = kwargs.get("match_callback")
+            if match_callback:
+                match_callback("md5", first_target, "alpha", 0)
+            progress = kwargs.get("progress_callback")
+            if progress:
+                progress(2, len(active_words))
+            return {
+                "matches": {("md5", first_target): "alpha"},
+                "unmatched": {("sha256", second_target)},
+                "attempts": 2, "total_candidates": len(active_words),
+                "candidate_offset": 2, "elapsed": 0.02, "rate": 100.0,
+                "aborted": True, "workers": 1, "engine": "sequential",
+            }
+
+        hashlist_module.search_mixed_hashlist = interrupted_search
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+        started = client.post("/hashlist", data={
+            "hashlist": hashlist_path, "wordlist": wordlist_path,
+        })
+        deadline = time.time() + 3
+        state = None
+        while time.time() < deadline:
+            state = client.get("/status").get_json()
+            if state and state.get("state") in ("aborted", "error", "done"):
+                break
+            time.sleep(0.01)
+
+        saved_state = client.get("/checkpoint").get_json()
+        raw_checkpoint = checkpoint_store.load_checkpoint(checkpoint_path)
+        raw_text = open(checkpoint_path, encoding="utf-8").read()
+        no_plaintext = (
+            "plaintext" not in raw_text.lower()
+            and "alpha" not in raw_text
+            and raw_checkpoint is not None
+            and raw_checkpoint.get("matches") == [{
+                "algorithm": "md5", "target": first_target,
+                "candidate_index": 0,
+            }]
+        )
+        check("aborted hashlist stores an exact checkpoint without plaintext",
+              started.status_code == 200 and state.get("state") == "aborted"
+              and saved_state.get("available") is True
+              and saved_state.get("phase") == "hashlist"
+              and saved_state.get("candidate_index") == 2
+              and no_plaintext)
+
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+        resume_calls = []
+
+        def resumed_search(active_targets, active_words, **kwargs):
+            resume_calls.append({
+                "offset": kwargs.get("start_index"),
+                "targets": list(active_targets),
+            })
+            match_callback = kwargs.get("match_callback")
+            if match_callback:
+                match_callback("sha256", second_target, "delta", 3)
+            progress = kwargs.get("progress_callback")
+            if progress:
+                progress(4, len(active_words))
+            return {
+                "matches": {("sha256", second_target): "delta"},
+                "unmatched": set(), "attempts": 2,
+                "total_candidates": len(active_words), "candidate_offset": 4,
+                "elapsed": 0.02, "rate": 100.0, "aborted": False,
+                "workers": 1, "engine": "sequential",
+            }
+
+        hashlist_module.search_mixed_hashlist = resumed_search
+        resumed = client.post("/resume-checkpoint")
+        deadline = time.time() + 3
+        final_state = None
+        while time.time() < deadline:
+            final_state = client.get("/status").get_json()
+            if final_state and final_state.get("state") in ("done", "error", "aborted"):
+                break
+            time.sleep(0.01)
+        check("reopened dashboard resumes only unmatched targets at the saved offset",
+              resumed.status_code == 200 and len(resume_calls) == 1
+              and resume_calls[0]["offset"] == 2
+              and resume_calls[0]["targets"] == [("sha256", second_target)]
+              and final_state.get("state") == "done"
+              and final_state.get("match_count") == 2
+              and {row.get("plaintext") for row in final_state.get("matches", [])}
+                  == {"alpha", "delta"})
+        check("completed resumed hashlist removes the saved checkpoint",
+              client.get("/checkpoint").get_json().get("available") is False)
+
+    webapp._CHECKPOINT_PATH = original_path
+    webapp._resolve_wordlist = original_resolve
+    hashlist_module.search_mixed_hashlist = original_search
+    webapp.storage.AuditDB = original_audit_db
+    webapp._job.clear()
+    webapp._job.update(original_job if original_job else {"state": "idle"})
+
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -3848,6 +3982,7 @@ if __name__ == "__main__":
     t_checkpoint_storage()
     t_webapp_checkpoint_api()
     t_dashboard_checkpoint_restart_resume()
+    t_dashboard_hashlist_checkpoint_resume()
     t_dashboard_bruteforce_checkpoint_resume()
 
     print(f"\n{PASS} passed, {FAIL} failed")
