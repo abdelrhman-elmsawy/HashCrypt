@@ -437,48 +437,63 @@ def cmd_history(args) -> int:
 
 
 def cmd_stats(args) -> int:
-    """Aggregate audit statistics for reporting / policy review."""
+    """Aggregate audit statistics across the complete audit database."""
     if not os.path.exists(args.db):
         print(f"{YELLOW}No audit database yet at {args.db}{RESET}")
         return 0
     db = storage.AuditDB(args.db)
     try:
-        rows = db.history(limit=10_000)
-        if not rows:
+        conn = db._conn
+        totals = conn.execute(
+            """SELECT COUNT(*) AS sessions,
+                      COALESCE(SUM(found), 0) AS cracked,
+                      COALESCE(SUM(attempts), 0) AS attempts,
+                      COALESCE(SUM(elapsed_sec), 0) AS elapsed
+               FROM crack_sessions"""
+        ).fetchone()
+        sessions = totals["sessions"]
+        if not sessions:
             print("No sessions recorded yet.")
             return 0
-        sessions = len(rows)
-        cracked = sum(r["found"] for r in rows)
-        attempts = sum(r["attempts"] for r in rows)
-        elapsed_sum = sum(r["elapsed_sec"] for r in rows)
-        best = max(rows, key=lambda r: r["rate_hps"])
-        by_algo: dict[str, int] = {}
-        by_method: dict[str, int] = {}
-        for r in rows:
-            by_algo[r["hash_algo"]] = by_algo.get(r["hash_algo"], 0) + 1
-            by_method[r["method"]] = by_method.get(r["method"], 0) + r["found"]
 
+        best = conn.execute(
+            """SELECT rate_hps, hash_algo, engine, workers
+               FROM crack_sessions ORDER BY rate_hps DESC, id DESC LIMIT 1"""
+        ).fetchone()
+        latest = conn.execute(
+            """SELECT ts_utc, found, plaintext
+               FROM crack_sessions ORDER BY id DESC LIMIT 1"""
+        ).fetchone()
+        by_algo = conn.execute(
+            """SELECT hash_algo, COUNT(*) AS count FROM crack_sessions
+               GROUP BY hash_algo ORDER BY count DESC, hash_algo"""
+        ).fetchall()
+        by_method = conn.execute(
+            """SELECT method, SUM(found) AS cracked FROM crack_sessions
+               GROUP BY method ORDER BY cracked DESC, method"""
+        ).fetchall()
+
+        cracked = totals["cracked"]
+        elapsed_sum = totals["elapsed"]
         print(f"{BOLD}HashCrypt session statistics{RESET}  ({args.db})")
         print(f"{'═' * 74}")
         print(f"  sessions        : {sessions:>10,}")
         print(f"  cracked         : {cracked:>10,}  "
               f"({cracked / sessions * 100:.1f}% success rate)")
         print(f"  failed          : {sessions - cracked:>10,}")
-        print(f"  total attempts  : {attempts:>10,}")
+        print(f"  total attempts  : {totals['attempts']:>10,}")
         print(f"  cpu time spent  : {elapsed_sum:>10,.1f}s "
               f"(≈ {time.strftime('%H:%M:%S', time.gmtime(elapsed_sum))})")
         print(f"  best rate       : {best['rate_hps']:>10,.0f} h/s   "
               f"[{best['hash_algo']} · {best['engine']} × {best['workers']}]")
         print(f"  ----------------")
         print(f"  by algorithm    : "
-              + ", ".join(f"{k} × {v}" for k, v in
-                          sorted(by_algo.items(), key=lambda kv: -kv[1])))
+              + ", ".join(f"{r['hash_algo']} × {r['count']}" for r in by_algo))
         print(f"  cracked by method: "
-              + ", ".join(f"{k} × {v}" for k, v in
-                          sorted(by_method.items(), key=lambda kv: -kv[1])))
-        print(f"  last session    : {rows[0]['ts_utc']} "
-              f"— {'CRACKED' if rows[0]['found'] else 'no match'}"
-              f" ({rows[0]['plaintext'] or '-'})")
+              + ", ".join(f"{r['method']} × {r['cracked'] or 0}" for r in by_method))
+        print(f"  last session    : {latest['ts_utc']} "
+              f"— {'CRACKED' if latest['found'] else 'no match'}"
+              f" ({latest['plaintext'] or '-'})")
         print(f"{'═' * 74}")
         print(f"{DIM}  wordlists tracked : {db.stats()['wordlists_tracked']}{RESET}")
         return 0
