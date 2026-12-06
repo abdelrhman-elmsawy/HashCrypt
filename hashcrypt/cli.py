@@ -541,25 +541,54 @@ def cmd_crack(args) -> int:
 
 
 def cmd_hashlist(args) -> int:
-    """Search one wordlist against many hashes in a single pass."""
-    from hashcrypt.hashlist import load_hashlist, search_hashlist
+    """Search one candidate stream against single- or mixed-algorithm targets."""
+    from hashcrypt.hashlist import (
+        load_hashlist, load_mixed_hashlist,
+        search_hashlist, search_mixed_hashlist,
+    )
+    algorithm_input = getattr(args, "algo", None)
+    salt = getattr(args, "salt", None) or ""
+    salt_pos = getattr(args, "salt_pos", "append")
     try:
-        algorithm = cracker.resolve_algorithm(args.algo)
-        if algorithm in cracker.ADAPTIVE_ALGOS:
-            raise ValueError("adaptive hashes must be audited one target at a time")
-        if algorithm in cracker.SALTED_ALGORITHMS and not args.salt:
-            raise ValueError("the selected salted format requires --salt")
-        if algorithm in cracker.SLOW_ALGOS and args.salt:
-            raise ValueError("LM and adaptive formats do not accept an external --salt")
-        targets = load_hashlist(args.hashlist, algorithm)
-        words = cracker.load_wordlist(args.wordlist)
-        if algorithm in cracker.SLOW_ALGOS and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
-            raise ValueError(
-                f"LM hashlist searches are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
-            )
+        fallback = cracker.resolve_algorithm(algorithm_input) if algorithm_input else None
+        # Keep the established salted single-algorithm workflow unchanged.
+        if salt or (fallback in cracker.SALTED_ALGORITHMS if fallback else False):
+            if fallback is None:
+                raise ValueError("--algo is required when using --salt")
+            if fallback in cracker.ADAPTIVE_ALGOS:
+                raise ValueError("adaptive hashes must be audited one target at a time")
+            if fallback in cracker.SALTED_ALGORITHMS and not salt:
+                raise ValueError("the selected salted format requires --salt")
+            if fallback in cracker.SLOW_ALGOS and salt:
+                raise ValueError("LM and adaptive formats do not accept an external --salt")
+            legacy_targets = load_hashlist(args.hashlist, fallback)
+            targets = [(fallback, target) for target in legacy_targets]
+            words = cracker.load_wordlist(args.wordlist)
+            if fallback in cracker.SLOW_ALGOS and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+                raise ValueError(
+                    f"LM hashlist searches are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
+                )
+            result = search_hashlist(
+                legacy_targets, fallback, words, salt=salt,
+                position=cracker.salt_position_for_algorithm(fallback) or salt_pos)
+            matches = {(fallback, target): plaintext
+                       for target, plaintext in result["matches"].items()}
+            unmatched = {(fallback, target) for target in result["unmatched"]}
+        else:
+            targets = load_mixed_hashlist(args.hashlist, default_algorithm=fallback)
+            words = cracker.load_wordlist(args.wordlist)
+            if any(algo in cracker.SLOW_ALGOS for algo, _ in targets):
+                if len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+                    raise ValueError(
+                        f"LM hashlist searches are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
+                    )
+            result = search_mixed_hashlist(targets, words)
+            matches = result["matches"]
+            unmatched = result["unmatched"]
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"{RED}[!] {exc}{RESET}")
         return 2
+
     encryption_passphrase = None
     if getattr(args, "encrypt_plaintext", False) and not args.no_log:
         try:
@@ -567,24 +596,20 @@ def cmd_hashlist(args) -> int:
         except ValueError as exc:
             print(f"{RED}[!] {exc}{RESET}")
             return 2
-    print(f"{c_C('[*] Targets')}    : {len(targets):,} unique {algorithm} hashes")
+
+    algorithms = sorted({algorithm for algorithm, _ in targets})
+    algorithm_label = algorithms[0] if len(algorithms) == 1 else f"{len(algorithms)} algorithms"
+    print(f"{c_C('[*] Targets')}    : {len(targets):,} unique hashes ({algorithm_label})")
     print(f"{c_C('[*] Wordlist')}   : {len(words):,} unique candidates")
-    stop = threading.Event()
-    try:
-        result = search_hashlist(
-            targets, algorithm, words, salt=args.salt or "",
-            position=cracker.salt_position_for_algorithm(algorithm) or args.salt_pos,
-            stop=stop)
-    except KeyboardInterrupt:
-        stop.set()
-        print(f"\\n{YELLOW}[⏹] interrupted by user{RESET}")
-        return 130
-    print(f"{c_C('[*] Attempts')}   : {result['attempts']:,} candidates (one pass)")
-    print(f"{c_C('[*] Recovered')}  : {len(result['matches']):,} / {len(targets):,}")
-    for target, plaintext in result["matches"].items():
-        print(f"{GREEN}[✓]{RESET} {target} -> {plaintext}")
-    if result["unmatched"]:
-        print(f"{YELLOW}[i] Unmatched targets: {len(result['unmatched']):,}{RESET}")
+    print(f"{c_C('[*] Attempts')}   : {result['attempts']:,} candidates (one shared pass)")
+    print(f"{c_C('[*] Recovered')}  : {len(matches):,} / {len(targets):,}")
+    for algorithm, target in targets:
+        plaintext = matches.get((algorithm, target))
+        if plaintext is not None:
+            print(f"{GREEN}[✓]{RESET} {algorithm}: {target} -> {plaintext}")
+    if unmatched:
+        print(f"{YELLOW}[i] Unmatched targets: {len(unmatched):,}{RESET}")
+
     if not args.no_log:
         db = None
         try:
@@ -592,15 +617,15 @@ def cmd_hashlist(args) -> int:
                 args.db, store_plaintext=getattr(args, "store_plaintext", False),
                 encryption_passphrase=encryption_passphrase)
             db.log_wordlist(args.wordlist, len(words))
-            for target in targets:
-                plaintext = result["matches"].get(target)
+            for algorithm, target in targets:
+                plaintext = matches.get((algorithm, target))
                 db.log_session(storage.AuditRecord(
                     algorithm=algorithm, target_hash=target, method="hashlist",
                     found=plaintext is not None, plaintext=plaintext,
                     attempts=result["attempts"], total_candidates=result["total_candidates"],
                     elapsed_sec=result["elapsed"], rate_hps=result["rate"],
                     workers=1, engine="sequential", wordlist=args.wordlist,
-                    salt_used=args.salt, user_note=args.note))
+                    salt_used=salt or None, user_note=getattr(args, "note", None)))
             print(f"{DIM}[i] Audit records saved to {args.db}{RESET}")
         except (OSError, sqlite3.Error, storage.AuditEncryptionError) as exc:
             print(f"{YELLOW}[!] Audit logging failed: {exc}{RESET}")
@@ -610,8 +635,7 @@ def cmd_hashlist(args) -> int:
                     db.close()
                 except (OSError, sqlite3.Error) as exc:
                     print(f"{YELLOW}[!] Could not close audit database cleanly: {exc}{RESET}")
-    return 0 if not result["unmatched"] else 1
-
+    return 0 if not unmatched else 1
 
 def cmd_history(args) -> int:
     if not os.path.exists(args.db):
@@ -789,7 +813,7 @@ def main(argv=None) -> int:
     p_hashlist = sub.add_parser("hashlist", help="search one wordlist against multiple hashes in one pass")
     p_hashlist.add_argument("hashlist", help="file containing one hexadecimal hash per line")
     p_hashlist.add_argument("-w", "--wordlist", required=True, help="dictionary wordlist path")
-    p_hashlist.add_argument("-a", "--algo", required=True, help="hash algorithm shared by all targets")
+    p_hashlist.add_argument("-a", "--algo", help="default algorithm for unprefixed lines; mixed files use algorithm:hash")
     p_hashlist.add_argument("--salt", help="prepend or append a simple salt to candidates")
     p_hashlist.add_argument("--salt-pos", choices=["append", "prepend"], default="append")
     p_hashlist.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
