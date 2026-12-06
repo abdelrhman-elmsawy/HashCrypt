@@ -269,6 +269,12 @@ def cmd_gen(args) -> int:
     return 0
 
 
+def _bundled_wordlist_path() -> str:
+    """Return the small demo wordlist shipped with the installed package."""
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "data", "common_passwords.txt")
+
+
 def cmd_crack(args) -> int:
     """Run a full cracking session: identify → attack → report → audit-log."""
     target = args.hash.strip().lower()
@@ -299,10 +305,11 @@ def cmd_crack(args) -> int:
 
     # ---- gather candidates ---------------------------------------------------
     words: list[str] | None = None
-    if args.wordlist:
+    wordlist_path = args.wordlist or _bundled_wordlist_path()
+    if wordlist_path:
         try:
-            words = cracker.load_wordlist(args.wordlist)
-            print(f"{c_C('[*] Wordlist')}   : {args.wordlist} "
+            words = cracker.load_wordlist(wordlist_path)
+            print(f"{c_C('[*] Wordlist')}   : {wordlist_path} "
                   f"({len(words):,} unique entries)")
         except OSError as e:
             print(f"{RED}[!] Could not read wordlist: {e}{RESET}")
@@ -392,7 +399,7 @@ def cmd_crack(args) -> int:
         # ---- audit log ---------------------------------------------------------
         if db is not None:
             if words:
-                db.log_wordlist(args.wordlist, len(words))
+                db.log_wordlist(wordlist_path, len(words))
             db.log_session(storage.AuditRecord(
                 algorithm=(all_found or total_result)["algorithm"],
                 target_hash=target,
