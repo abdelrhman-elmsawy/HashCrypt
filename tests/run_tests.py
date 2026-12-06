@@ -636,6 +636,13 @@ def t_storage():
         ))
 
         check("log_session returns id", sid == 1)
+        index_names = {
+            row["name"] for row in db._conn.execute(
+                "PRAGMA index_list('crack_sessions')").fetchall()
+        }
+        check("audit storage creates indexes for algorithm and date reports",
+              "idx_sessions_algo_found_ts" in index_names
+              and "idx_sessions_ts" in index_names)
         if os.name == "posix":
             db_mode = os.stat(db_path).st_mode & 0o777
             check("audit database file permissions are owner-only",
