@@ -1337,7 +1337,18 @@ def t_webapp():
     webapp._job.update({"state": "idle"})
     response = client.get("/")
     dashboard_html = response.get_data(as_text=True)
+    dashboard_css_response = client.get("/static/dashboard.css")
+    dashboard_js_response = client.get("/static/dashboard.js")
+    dashboard_css = dashboard_css_response.get_data(as_text=True)
+    dashboard_js = dashboard_js_response.get_data(as_text=True)
     check("dashboard page loads", response.status_code == 200)
+    check("dashboard styles and behavior load from packaged static assets",
+          dashboard_css_response.status_code == 200
+          and dashboard_js_response.status_code == 200
+          and 'rel="stylesheet"' in dashboard_html
+          and 'src="/static/dashboard.js"' in dashboard_html
+          and "<style>" not in dashboard_html
+          and "<script>" not in dashboard_html)
     check("dashboard explains heuristic identification scores",
           "Scores are heuristic rankings, not probabilities."
           in dashboard_html)
@@ -1354,11 +1365,11 @@ def t_webapp():
     check("dashboard exposes salted formats, mutation rules and auto-fit",
           'id="salt"' in dashboard_html and 'id="salt-pos"' in dashboard_html
           and 'id="rules"' in dashboard_html and 'id="autofit"' in dashboard_html
-          and 'function autoFit()' in dashboard_html)
+          and 'function autoFit()' in dashboard_js)
     check("dashboard exposes persistent light/dark theme and ETA",
           'id="theme-toggle"' in dashboard_html
-          and 'data-theme="light"' in dashboard_html
-          and 'id="st-eta"' in dashboard_html and 'const fmtEta = seconds =>' in dashboard_html)
+          and 'data-theme="light"' in dashboard_css
+          and 'id="st-eta"' in dashboard_html and 'const fmtEta = seconds =>' in dashboard_js)
     check("dashboard shows authorized-use and local-only guidance",
           "Only test hashes from accounts" in dashboard_html
           and "Local-only dashboard" in dashboard_html)
@@ -1366,31 +1377,31 @@ def t_webapp():
           'role="progressbar"' in dashboard_html
           and 'aria-valuenow="0"' in dashboard_html)
     check("dashboard includes responsive and reduced-motion styles",
-          "@media (max-width: 640px)" in dashboard_html
-          and "prefers-reduced-motion: reduce" in dashboard_html)
+          "@media (max-width: 640px)" in dashboard_css
+          and "prefers-reduced-motion: reduce" in dashboard_css)
     check("dashboard clipboard reports success only after copy resolves",
-          "await navigator.clipboard.writeText(t)" in dashboard_html
-          and "Copy failed. Select the value and copy it manually." in dashboard_html)
+          "await navigator.clipboard.writeText(t)" in dashboard_js
+          and "Copy failed. Select the value and copy it manually." in dashboard_js)
     check("dashboard renders the brute-force keyspace preview",
           "Search space preview" in dashboard_html
           and 'id="estimate-total"' in dashboard_html
-          and 'fetch("/estimate"' in dashboard_html)
+          and 'fetch("/estimate"' in dashboard_js)
     check("dashboard renders all-time audit summary metrics",
           'id="history-stats"' in dashboard_html
           and 'id="hs-success"' in dashboard_html
-          and 'fetch("/stats"' in dashboard_html)
+          and 'fetch("/stats"' in dashboard_js)
     check("dashboard renders history filters and CSV export controls",
           'id="history-q"' in dashboard_html
           and 'id="history-algo"' in dashboard_html
           and 'id="history-status"' in dashboard_html
           and 'id="history-from"' in dashboard_html
-          and 'function exportHistory()' in dashboard_html
-          and '"/history/export"' in dashboard_html)
+          and 'function exportHistory()' in dashboard_js
+          and '"/history/export"' in dashboard_js)
     check("dashboard renders algorithm comparison and daily trend reports",
           'id="algo-report-rows"' in dashboard_html
           and 'id="daily-trend"' in dashboard_html
           and 'id="report-days"' in dashboard_html
-          and 'fetch("/reports?days="' in dashboard_html)
+          and 'fetch("/reports?days="' in dashboard_js)
     response = client.get("/status")
     check("initial job state is idle", response.status_code == 200 and response.get_json()["state"] == "idle")
     response = client.get("/status", headers={"Host": "attacker.example"})
