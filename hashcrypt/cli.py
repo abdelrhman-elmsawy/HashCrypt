@@ -340,8 +340,8 @@ def cmd_crack(args) -> int:
                 words = mutate_candidates(words, args.rules)
                 print(f"{c_C('[*] Mutations')}  : {', '.join(args.rules)} "
                       f"({len(words) - original_count:,} added; {len(words):,} total)")
-        except OSError as e:
-            print(f"{RED}[!] Could not read wordlist: {e}{RESET}")
+        except (OSError, ValueError) as e:
+            print(f"{RED}[!] Could not load or expand wordlist: {e}{RESET}")
             return 2
 
     if not words and not args.brute:
