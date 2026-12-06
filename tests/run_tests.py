@@ -2977,6 +2977,7 @@ def t_webapp_checkpoint_api():
         return
     original_path = webapp._CHECKPOINT_PATH
     original_start = webapp._start_crack
+    original_job = dict(webapp._job)
     with tempfile.TemporaryDirectory() as d:
         wordlist = os.path.join(d, "words.txt")
         with open(wordlist, "w", encoding="utf-8") as stream:
@@ -3041,12 +3042,25 @@ def t_webapp_checkpoint_api():
         refused = client.post("/resume-checkpoint")
         check("resume endpoint refuses changed wordlists",
               refused.status_code == 409)
+        with webapp._job_lock:
+            webapp._job.clear()
+            webapp._job.update({"state": "running"})
+        blocked_discard = client.post("/discard-checkpoint")
+        check("discard endpoint refuses to clear checkpoints during active audits",
+              blocked_discard.status_code == 409
+              and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is not None)
+        with webapp._job_lock:
+            webapp._job.clear()
+            webapp._job.update(original_job if original_job else {"state": "idle"})
         discarded = client.post("/discard-checkpoint")
-        check("discard endpoint removes the saved checkpoint",
+        check("discard endpoint removes the saved checkpoint when idle",
               discarded.status_code == 200
               and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is None)
     webapp._CHECKPOINT_PATH = original_path
     webapp._start_crack = original_start
+    with webapp._job_lock:
+        webapp._job.clear()
+        webapp._job.update(original_job if original_job else {"state": "idle"})
 
 
 
