@@ -528,6 +528,7 @@ function refreshStatus() {
       box.innerHTML = `<div class="pw">✗ not recovered</div>
         <div class="sub">${fmt(j.attempts)} attempts across ${fmt(j.pass_count || 1)} algorithm pass(es) · ${fmt(j.total)} candidates checked.</div>`;
     }
+    loadHistoryStats();
     loadHistory();
   }).catch(() => {
     if (requestVersion !== statusRequestVersion || sessionActionInFlight) return;
@@ -600,7 +601,6 @@ function historyQueryString(includeLimit=true) {
 }
 
 function loadHistory() {
-  loadHistoryStats();
   const requestId = ++historyRequestId;
   const query = historyQueryString(true);
   const tableWrap = $("history-table-wrap");
@@ -809,6 +809,7 @@ function toast(msg, okStyle) {
   clearTimeout(t._h);
   t._h = setTimeout(() => t.style.display = "none", 3200);
 }
+loadHistoryStats();
 loadHistory();
 loadReports();
 scheduleEstimate();
