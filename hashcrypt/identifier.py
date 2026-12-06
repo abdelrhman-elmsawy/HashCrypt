@@ -183,7 +183,7 @@ def _pick_engine(algorithm: str, s: str) -> tuple[str, str | None]:
     if algorithm == "md5":
         return algorithm, "md5"
     if algorithm == "md4":
-        return algorithm, "ntlm"      # MD4 hex == NTLM implementation-wise
+        return algorithm, "md4"
     if algorithm in {"sha1", "sha224", "sha256", "sha384", "sha512",
                      "sha3_224", "sha3_256", "sha3_384", "sha3_512",
                      "blake2b", "blake2s"}:
