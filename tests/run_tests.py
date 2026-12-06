@@ -1453,7 +1453,8 @@ def t_webapp():
           and '["pausebtn", "resumebtn", "stopbtn", "resume-saved-btn", "discard-saved-btn"]' in dashboard_js
           and 'sessionActionInFlight || j.state !== "running"' in dashboard_js
           and 'sessionActionInFlight || j.state !== "paused"' in dashboard_js
-          and "hashlistMode" not in dashboard_js
+          and 'sessionActionInFlight || hashlistMode' not in dashboard_js
+          and '$("pausebtn").disabled = hashlistMode || currentState !== "running";' not in dashboard_js
           and 'sessionActionInFlight || !["running", "starting", "paused"].includes(j.state)' in dashboard_js)
     check("checkpoint resume and discard share the session action lock",
           "async function resumeSavedCheckpoint()" in dashboard_js
@@ -1474,8 +1475,9 @@ def t_webapp():
           and '["running", "starting", "stopping", "paused"].includes(currentState)' in dashboard_js
           and dashboard_js.count('const currentState = $("st-state").getAttribute("data-state");') == 2)
     check("status polling assigns live session button states once",
-          dashboard_js.count('$("pausebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "running";') == 1
-          and dashboard_js.count('$("resumebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "paused";') == 1
+          dashboard_js.count('$("pausebtn").disabled = sessionActionInFlight || j.state !== "running";') == 1
+          and dashboard_js.count('$("resumebtn").disabled = sessionActionInFlight || j.state !== "paused";') == 1
+          and '|| hashlistMode || j.state' not in dashboard_js
           and dashboard_js.count('$("stopbtn").disabled = sessionActionInFlight || !["running", "starting", "paused"].includes(j.state);') == 1
           and '$("pausebtn").disabled = j.state !== "running";' not in dashboard_js)
     check("server-reported active sessions lock new audit submission",
