@@ -24,6 +24,10 @@ jobs:
       - name: Run self-tests
         run: |
           python tests/run_tests.py
+      - name: Validate dashboard JavaScript syntax
+        run: |
+          python -c "from pathlib import Path; import re; html=Path('hashcrypt/templates/index.html').read_text(encoding='utf-8'); scripts=re.findall(r'<script>(.*?)</script>', html, re.S); assert len(scripts) == 1, 'expected one inline dashboard script'; Path('/tmp/hashcrypt-dashboard.js').write_text(scripts[0], encoding='utf-8')"
+          node --check /tmp/hashcrypt-dashboard.js
       - name: Smoke test CLI (identify + history)
         run: |
           python -m hashcrypt --version
