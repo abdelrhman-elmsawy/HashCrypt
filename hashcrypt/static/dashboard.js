@@ -1,0 +1,719 @@
+const $ = id => document.getElementById(id);
+const fmt = n => (n===undefined||n===null) ? "—" : Number(n).toLocaleString();
+const fmtRate = n => !n ? "0 h/s" : (n>=1e6 ? (n/1e6).toFixed(1)+"M" :
+                     n>=1e3 ? (n/1e3).toFixed(1)+"k" : Math.round(n)) + " h/s";
+const fmtEta = seconds => {
+  if (seconds === undefined || seconds === null || !Number.isFinite(Number(seconds))) return "—";
+  const value = Math.max(0, Math.floor(Number(seconds)));
+  if (value < 60) return value + "s";
+  if (value < 3600) return Math.floor(value/60) + "m " + (value%60) + "s";
+  const hours = Math.floor(value/3600), minutes = Math.floor((value%3600)/60);
+  return hours + "h " + minutes + "m";
+};
+
+/* ---------------- appearance and audit mode ---------------- */
+const themeButton = $("theme-toggle");
+function applyTheme(theme) {
+  const selected = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = selected;
+  themeButton.textContent = selected === "dark" ? "☼ Light" : "☾ Dark";
+  themeButton.setAttribute("aria-label", selected === "dark" ? "Switch to light theme" : "Switch to dark theme");
+}
+let initialTheme = "dark";
+try { initialTheme = localStorage.getItem("hashcrypt-theme") || "dark"; } catch (_) {}
+applyTheme(initialTheme);
+themeButton.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  applyTheme(next);
+  try { localStorage.setItem("hashcrypt-theme", next); } catch (_) {}
+});
+
+function syncAuditMode() {
+  const hashlistMode = $("audit-mode").value === "hashlist";
+  $("hash-target-fields").hidden = hashlistMode;
+  $("hashlist-fields").hidden = !hashlistMode;
+  $("hash").required = !hashlistMode;
+  $("hashlist").required = hashlistMode;
+  const currentState = $("st-state").textContent;
+  $("pausebtn").disabled = hashlistMode || currentState !== "running";
+  $("resumebtn").disabled = hashlistMode || currentState !== "paused";
+  if (hashlistMode) {
+    $("idbox").style.display = "none";
+    setEstimateState("HASHLIST MODE", "Hashlist mode scans one selected wordlist against many hashes in a single pass.");
+  } else {
+    scheduleEstimate();
+  }
+}
+$("audit-mode").addEventListener("change", syncAuditMode);
+
+/* ---------------- live identification preview ---------------- */
+let idTimer = null;
+let identifyRequestId = 0;
+$("hash").addEventListener("input", () => {
+  scheduleEstimate();
+  const requestId = ++identifyRequestId;
+  clearTimeout(idTimer);
+  const h = $("hash").value.trim();
+  if (h.length < 6) { $("idbox").style.display = "none"; return; }
+  idTimer = setTimeout(() => {
+    fetch("/identify", {method:"POST",
+        headers:{"Content-Type":"application/x-www-form-urlencoded"},
+        body:new URLSearchParams({hash:h})})
+      .then(r => {
+        if (!r.ok) throw new Error("identification request failed");
+        return r.json();
+      }).then(j => {
+        if (requestId !== identifyRequestId || j.error) return;
+        const box = $("idbox");
+        box.style.display = "block";
+        box.replaceChildren();
+        const best = document.createElement("span");
+        best.className = "best";
+        best.textContent = j.best || "unknown";
+        box.append(best, document.createTextNode(
+          ` length: ${j.length} · ${j.charset}`));
+        const candidates = document.createElement("div");
+        candidates.className = "cands";
+        j.candidates.slice(0,4).forEach((candidate, index) => {
+          if (index) candidates.append(document.createTextNode(" · "));
+          candidates.append(document.createTextNode(String(candidate.name || "")));
+          const confidence = document.createElement("span");
+          confidence.style.opacity = ".6";
+          confidence.textContent = ` ${Math.round(candidate.confidence*100)}%`;
+          candidates.append(confidence);
+        });
+        box.append(candidates);
+        const scoreNote = document.createElement("div");
+        scoreNote.className = "score-note";
+        scoreNote.textContent =
+          "Scores are heuristic rankings, not probabilities.";
+        box.append(scoreNote);
+      }).catch(() => {});
+  }, 350);
+});
+
+/* ---------------- pre-flight keyspace estimate ---------------- */
+let estimateTimer = null;
+let estimateRequestId = 0;
+function setEstimateState(state, note, level="") {
+  const box = $("estimate-box");
+  const chip = $("estimate-state");
+  box.className = "estimate-card" + (level ? " " + level : "");
+  chip.className = "estimate-state" + (level ? " " + level : "");
+  chip.textContent = state;
+  $("estimate-note").textContent = note;
+}
+function scheduleEstimate() {
+  const requestId = ++estimateRequestId;
+  clearTimeout(estimateTimer);
+  if ($("audit-mode").value === "hashlist") {
+    setEstimateState("HASHLIST MODE", "Brute-force estimates are available in single-target mode.");
+    return;
+  }
+  const hash = $("hash").value.trim();
+  const charset = $("charset").value.trim();
+  if (!hash) {
+    setEstimateState("WAITING", "Enter a target hash and charset to preview the search space.");
+    return;
+  }
+  if (!charset) {
+    $("estimate-each").textContent = "—";
+    $("estimate-algorithms").textContent = "—";
+    $("estimate-total").textContent = "—";
+    setEstimateState("NO CHARSET", "No brute-force fallback is configured. The dictionary phase can still run.");
+    return;
+  }
+  setEstimateState("CALCULATING", "Validating the charset and calculating the candidate space…");
+  estimateTimer = setTimeout(() => {
+    const body = new URLSearchParams({
+      hash: hash,
+      algo: $("algo").value.trim(),
+      charset: charset,
+      minlen: $("minlen").value,
+      maxlen: $("maxlen").value
+    });
+    fetch("/estimate", {
+      method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:body
+    }).then(async response => {
+      let data;
+      try { data = await response.json(); }
+      catch (_) { throw new Error("estimate service returned an invalid response"); }
+      if (!response.ok || data.error) {
+        throw new Error(data.error || ("estimate failed (HTTP " + response.status + ")"));
+      }
+      if (requestId !== estimateRequestId) return;
+      $("estimate-each").textContent = fmt(data.candidates_per_algorithm);
+      $("estimate-algorithms").textContent =
+        data.algorithm_count + " · " + data.algorithms.join(" / ");
+      $("estimate-total").textContent = fmt(data.total_candidates);
+      const level = data.warning_level === "high" ? "high" :
+                    data.warning_level === "warning" ? "warning" : "";
+      const note = data.note + " " + (data.warning ||
+        "No large-keyspace warning for these settings.");
+      setEstimateState(level === "high" ? "VERY LARGE" :
+                       level === "warning" ? "LARGE SPACE" : "ESTIMATE READY",
+                       note, level);
+    }).catch(error => {
+      if (requestId !== estimateRequestId) return;
+      $("estimate-each").textContent = "—";
+      $("estimate-algorithms").textContent = "—";
+      $("estimate-total").textContent = "—";
+      setEstimateState("CHECK INPUTS", error.message, "warning");
+    });
+  }, 220);
+}
+["algo", "charset", "minlen", "maxlen"].forEach(id => {
+  $(id).addEventListener("input", scheduleEstimate);
+  $(id).addEventListener("change", scheduleEstimate);
+});
+
+function autoFit() {
+  if ($("audit-mode").value === "hashlist") {
+    toast("Auto-fit is available for single-target brute-force mode.");
+    return;
+  }
+  const hash = $("hash").value.trim();
+  if (!hash) { toast("Paste a target hash before using Auto-fit."); return; }
+  const algorithm = $("algo").value.trim().toLowerCase().replaceAll("-", "").replaceAll("_", "");
+  if (["bcrypt", "sha512crypt", "phpass", "lm"].includes(algorithm)) {
+    toast("Auto-fit is not offered for adaptive or LM formats; use a small, deliberate candidate range.");
+    return;
+  }
+  const charset = $("charset").value.trim() || "abcdefghijklmnopqrstuvwxyz0123456789";
+  $("charset").value = charset;
+  const algorithmCount = !algorithm && hash.length === 32 ? 3 : 1;
+  const limit = 10000000;
+  let total = 0, maxLength = 0;
+  for (let length = 1; length <= 8; length++) {
+    const next = total + Math.pow(charset.length, length) * algorithmCount;
+    if (next > limit) break;
+    total = next;
+    maxLength = length;
+  }
+  if (!maxLength) {
+    toast("The selected charset is too large for the 10-million candidate Auto-fit budget.");
+    return;
+  }
+  $("minlen").value = "1";
+  $("maxlen").value = String(maxLength);
+  scheduleEstimate();
+  toast(`Auto-fit set lengths 1–${maxLength} within ${fmt(total)} candidates.`, true);
+}
+$("autofit").addEventListener("click", autoFit);
+
+/* ---------------- submit ---------------- */
+function submitHash(ev) {
+  ev.preventDefault();
+  jobDone = false;
+  const mode = $("audit-mode").value;
+  const body = new URLSearchParams({
+    wordlist: $("wordlist").value.trim(),
+    algo: $("algo").value.trim(),
+    threads: $("threads").value,
+    charset: $("charset").value.trim(),
+    minlen: $("minlen").value,
+    maxlen: $("maxlen").value,
+    salt: $("salt").value,
+    salt_pos: $("salt-pos").value
+  });
+  if (mode === "hashlist") body.set("hashlist", $("hashlist").value.trim());
+  else body.set("hash", $("hash").value.trim());
+  Array.from($("rules").selectedOptions).forEach(option => body.append("rules", option.value));
+  $("go").disabled = true; $("stopbtn").disabled = false;
+  $("pausebtn").disabled = mode === "hashlist"; $("resumebtn").disabled = true;
+  $("result").className = "result";
+  $("result").replaceChildren();
+  $("histempty").textContent = "";
+  const endpoint = mode === "hashlist" ? "/hashlist" : "/crack";
+  fetch(endpoint, {method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"}, body})
+    .then(async r => {
+      let j;
+      try { j = await r.json(); }
+      catch (_) { throw new Error("dashboard returned an invalid response"); }
+      if (!r.ok || j.error) {
+        throw new Error(j.error || `request failed (HTTP ${r.status})`);
+      }
+      pollStatus();
+    }).catch(err => {
+      toast(err.message || "dashboard unreachable");
+      resetUI();
+    });
+  return false;
+}
+
+function requestPause() {
+  fetch("/pause", {method:"POST"}).then(async r => {
+    const j = await r.json();
+    if (!r.ok || j.error) throw new Error(j.error || "pause request failed");
+    toast("Audit paused");
+  }).catch(err => toast(err.message || "could not pause audit"));
+}
+function requestResume() {
+  fetch("/resume", {method:"POST"}).then(async r => {
+    const j = await r.json();
+    if (!r.ok || j.error) throw new Error(j.error || "resume request failed");
+    toast("Audit resumed", true);
+  }).catch(err => toast(err.message || "could not resume audit"));
+}
+
+function requestStop() {
+  const button = $("stopbtn");
+  button.disabled = true;
+  fetch("/stop", {method:"POST"})
+    .then(async r => {
+      const j = await r.json();
+      if (!r.ok || j.error) throw new Error(j.error || "stop request failed");
+      $("st-state").textContent = "stopping…";
+    })
+    .catch(err => {
+      toast(err.message || "could not contact dashboard");
+      if (!jobDone) button.disabled = false;
+    });
+}
+
+
+async function checkSavedCheckpoint() {
+  try {
+    const response = await fetch("/checkpoint");
+    const state = await response.json();
+    $("saved-checkpoint-row").hidden = !response.ok || !state.available;
+    if (state.available) {
+      $("resume-saved-btn").textContent =
+        "Resume saved " + state.phase + " checkpoint · " + fmt(state.candidate_index) + " checked";
+    }
+  } catch (_) {
+    $("saved-checkpoint-row").hidden = true;
+  }
+}
+async function resumeSavedCheckpoint() {
+  try {
+    const response = await fetch("/resume-checkpoint", {method:"POST"});
+    const result = await response.json();
+    if (!response.ok || result.error) throw new Error(result.error || "resume failed");
+    $("saved-checkpoint-row").hidden = true;
+    jobDone = false;
+    $("result").className = "result";
+    $("result").replaceChildren();
+    pollStatus();
+    toast("Saved audit resumed", true);
+  } catch (err) {
+    toast(err.message || "could not resume saved audit");
+    checkSavedCheckpoint();
+  }
+}
+async function discardSavedCheckpoint() {
+  try {
+    const response = await fetch("/discard-checkpoint", {method:"POST"});
+    if (!response.ok) throw new Error("discard failed");
+    $("saved-checkpoint-row").hidden = true;
+    toast("Saved checkpoint discarded", true);
+  } catch (err) {
+    toast(err.message || "could not discard checkpoint");
+  }
+}
+
+/* ---------------- polling ---------------- */
+let pollTimer = null;
+let jobDone = false;                     // guards duplicate terminal renders
+let pollNetworkErrorShown = false;
+function pollStatus() {
+  if (!pollTimer) pollTimer = setInterval(refreshStatus, 450);
+  refreshStatus();
+}
+function refreshStatus() {
+  fetch("/status").then(r => {
+    if (!r.ok) throw new Error("status request failed");
+    return r.json();
+  }).then(j => {
+    pollNetworkErrorShown = false;
+    $("pct").textContent = (j.percent || 0).toFixed(1);
+    $("bar").style.width = (j.percent || 0) + "%";
+    $("bar").className = "progress-bar" +
+      ((j.state === "running" || j.state === "starting") ? " busy" : "");
+    $("pausebtn").disabled = j.state !== "running";
+    $("resumebtn").disabled = j.state !== "paused";
+    $("stopbtn").disabled = !["running", "starting", "paused"].includes(j.state);
+    $("st-state").textContent = j.state;
+    $("st-state").setAttribute("data-state", j.state);
+    $("session-label").textContent = ({
+      idle: "READY", starting: "STARTING", running: "RUNNING",
+      stopping: "STOPPING", paused: "PAUSED", done: "COMPLETED", aborted: "STOPPED", error: "ERROR"
+    })[j.state] || String(j.state).toUpperCase();
+    $("st-algo").textContent = j.algorithm || "—";
+    $("progress-shell").setAttribute("aria-valuenow", String(j.percent || 0));
+    const terminal = ["done", "aborted", "error"].includes(j.state);
+    $("st-count").textContent = fmt(terminal ? (j.attempts ?? j.progress) : j.progress);
+    $("st-total").textContent = fmt(j.total) || "—";
+    $("st-rate").textContent = j.rate ? fmtRate(j.rate) : "0 h/s";
+    $("st-engine").textContent = j.engine || "—";
+    $("st-method").textContent = j.method || "—";
+    $("st-eta").textContent = fmtEta(j.eta_seconds);
+    const hashlistMode = j.mode === "hashlist";
+    $("pausebtn").disabled = hashlistMode || j.state !== "running";
+    $("resumebtn").disabled = hashlistMode || j.state !== "paused";
+    $("jobstate").style.display =
+      (j.state === "running" || j.state === "starting" ||
+       j.state === "stopping" || j.state === "paused") ? "" : "none";
+    if (j.state === "stopping") $("jobstate").textContent = "STOPPING";
+    else if (j.state === "starting") $("jobstate").textContent = "STARTING";
+    else if (j.state === "running") $("jobstate").textContent = "RUNNING";
+    else if (j.state === "paused") $("jobstate").textContent = "PAUSED";
+
+    // The initial dashboard state is idle, not a completed search.
+    if (j.state === "idle") {
+      jobDone = true;
+      clearInterval(pollTimer); pollTimer = null;
+      $("go").disabled = false; $("stopbtn").disabled = true;
+      $("pausebtn").disabled = true; $("resumebtn").disabled = true;
+      return;
+    }
+    if (jobDone) return;
+    if (j.state === "running" || j.state === "starting" || j.state === "stopping" || j.state === "paused") return;
+    jobDone = true;
+    clearInterval(pollTimer); pollTimer = null;
+    $("go").disabled = false; $("stopbtn").disabled = true;
+    $("pausebtn").disabled = true; $("resumebtn").disabled = true;
+    $("bar").className = "progress-bar";
+    const box = $("result");
+    if (j.state === "aborted") {
+      box.className = "result bad";
+      box.innerHTML = `<div class="pw">⏹ aborted</div>
+        <div class="sub">${fmt(j.attempts)} attempts scanned across ${fmt(j.pass_count || 0)} pass(es) before stop.</div>`;
+    } else if (j.state !== "error" && j.mode === "hashlist" && Array.isArray(j.matches)) {
+      box.className = j.matches.length ? "result ok" : "result bad";
+      const heading = document.createElement("div");
+      heading.className = "pw";
+      heading.textContent = `${fmt(j.match_count || 0)} / ${fmt(j.hashlist_targets || 0)} hashes matched`;
+      const summary = document.createElement("div");
+      summary.className = "sub";
+      summary.textContent = `${fmt(j.unmatched_count || 0)} unmatched · ${fmt(j.attempts)} candidates checked · ${(j.elapsed || 0).toFixed(2)}s`;
+      const list = document.createElement("div");
+      list.className = "hashlist-results";
+      j.matches.slice(0, 100).forEach(item => {
+        const row = document.createElement("div");
+        row.className = "hashlist-result-row";
+        const hash = document.createElement("span");
+        hash.textContent = `${item.algorithm || "hash"} · ${item.hash}`;
+        const plaintext = document.createElement("code");
+        plaintext.textContent = item.plaintext;
+        const copy = document.createElement("button");
+        copy.className = "copy";
+        copy.textContent = "COPY";
+        copy.onclick = () => copyText(item.plaintext);
+        row.append(hash, plaintext, copy);
+        list.appendChild(row);
+      });
+      if (j.matches.length > 100) {
+        const more = document.createElement("div");
+        more.className = "sub";
+        more.textContent = `Showing first 100 of ${fmt(j.matches.length)} matches.`;
+        list.appendChild(more);
+      }
+      box.append(heading, summary, list);
+    } else if (j.found) {
+      box.className = "result ok";
+      const pw = document.createElement("div"); pw.className = "pw";
+      pw.innerHTML = `<span class="pwtext"></span>`;
+      pw.querySelector(".pwtext").textContent = "🔓 " + j.plaintext;
+      const cp = document.createElement("button");
+      cp.className = "copy"; cp.textContent = "COPY";
+      cp.onclick = () => copyText(j.plaintext);
+      pw.appendChild(cp);
+      const sub = document.createElement("div"); sub.className = "sub";
+      sub.textContent = `algorithm: ${j.algorithm} · passes: ${fmt(j.pass_count || 1)} · candidates: ` +
+        `${fmt(j.total)} · attempts: ${fmt(j.attempts)} · time: ${(j.elapsed||0).toFixed(2)}s · ` +
+        `engine: ${j.engine||"—"} × ${j.workers||"—"}`;
+      box.appendChild(pw); box.appendChild(sub);
+    } else if (j.state === "error") {
+      box.className = "result bad";
+      const heading = document.createElement("div");
+      heading.className = "pw";
+      heading.textContent = "⚠ error";
+      const detail = document.createElement("div");
+      detail.className = "sub";
+      detail.textContent = j.error || "unknown";
+      box.append(heading, detail);
+    } else {
+      box.className = "result bad";
+      box.innerHTML = `<div class="pw">✗ not recovered</div>
+        <div class="sub">${fmt(j.attempts)} attempts across ${fmt(j.pass_count || 1)} algorithm pass(es) · ${fmt(j.total)} candidates checked.</div>`;
+    }
+    loadHistory();
+  }).catch(() => {
+    if (!pollNetworkErrorShown) {
+      toast("connection to dashboard lost; retrying status…");
+      pollNetworkErrorShown = true;
+    }
+  });
+}
+
+/* ---------------- local benchmark ---------------- */
+async function runDashboardBenchmark() {
+  const button = $("benchmark-run");
+  const resultsBox = $("benchmark-results");
+  button.disabled = true;
+  $("benchmark-status").textContent = "Benchmark running…";
+  resultsBox.replaceChildren();
+  try {
+    const response = await fetch("/benchmark", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({seconds: Number($("benchmark-seconds").value)})
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "benchmark failed");
+    const table = document.createElement("table");
+    table.innerHTML = "<thead><tr><th>Algorithm</th><th>Candidates</th><th>Elapsed</th><th>Speed</th></tr></thead>";
+    const body = document.createElement("tbody");
+    (payload.results || []).forEach(item => {
+      const row = document.createElement("tr");
+      [item.name, fmt(item.candidates), Number(item.elapsed).toFixed(3) + "s",
+       fmtRate(item.rate)].forEach(value => {
+        const cell = document.createElement("td");
+        cell.textContent = String(value);
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+    resultsBox.appendChild(table);
+    $("benchmark-status").textContent =
+      `Measured ${fmt(payload.count)} algorithm(s) · ${payload.seconds}s each · synthetic sample · no audit writes`;
+  } catch (error) {
+    $("benchmark-status").textContent = error.message || "Benchmark unavailable.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/* ---------------- history ---------------- */
+let historyRequestId = 0;
+let historySearchTimer = null;
+
+function historyQueryString(includeLimit=true) {
+  const params = new URLSearchParams();
+  const query = $("history-q").value.trim();
+  const algo = $("history-algo").value;
+  const status = $("history-status").value;
+  const dateFrom = $("history-from").value;
+  const dateTo = $("history-to").value;
+  if (query) params.set("q", query);
+  if (algo && algo !== "all") params.set("algo", algo);
+  if (status && status !== "all") params.set("status", status);
+  if (dateFrom) params.set("from", dateFrom);
+  if (dateTo) params.set("to", dateTo);
+  if (includeLimit) params.set("limit", "25");
+  return params.toString();
+}
+
+function loadHistory() {
+  loadHistoryStats();
+  const requestId = ++historyRequestId;
+  const query = historyQueryString(true);
+  fetch("/history" + (query ? "?" + query : "")).then(r => {
+    if (!r.ok) throw new Error("history unavailable");
+    return r.json();
+  }).then(j => {
+    if (requestId !== historyRequestId) return;
+    const tb = $("histrows");
+    tb.innerHTML = "";
+    $("histempty").textContent = "no audit passes match these filters";
+    $("histempty").style.display = j.history.length ? "none" : "block";
+    $("history-count").textContent =
+      `Showing ${fmt(j.history.length)} matching pass(es), newest first (up to ${fmt(j.limit)}). CSV export includes every match.`;
+    j.history.forEach(r => {
+      const tr = document.createElement("tr");
+      const badge = r.found ? `<span class="badge cracked">RECOVERED</span>`
+                            : `<span class="badge failed">FAILED</span>`;
+      tr.innerHTML =
+        `<td>${fmt(r.id)}</td><td>${escapeHtml(String(r.ts_utc || ""))}</td>` +
+        `<td><span class="algo">${escapeHtml(String(r.hash_algo || ""))}</span></td>` +
+        `<td class="mono">${escapeHtml(String(r.target_hash || "").slice(0,12))}…</td><td>${badge}</td>` +
+        `<td class="mono">${r.found ? escapeHtml(r.plaintext || (r.plaintext_encrypted ? "[encrypted]" : "")) : "—"}</td>` +
+        `<td>${fmt(r.attempts)}</td><td>${(r.elapsed_sec||0).toFixed(2)}s</td>` +
+        `<td>${fmtRate(r.rate_hps)}</td>`;
+      tb.appendChild(tr);
+    });
+  }).catch(() => {
+    if (requestId !== historyRequestId) return;
+    $("histrows").innerHTML = "";
+    $("history-count").textContent = "The audit history could not be loaded.";
+    $("histempty").textContent = "audit history is currently unavailable";
+    $("histempty").style.display = "block";
+  });
+}
+
+function exportHistory() {
+  const query = historyQueryString(false);
+  window.location.assign("/history/export" + (query ? "?" + query : ""));
+}
+
+
+function exportHistoryJSON() {
+  const query = historyQueryString(false);
+  window.location.assign("/history/export.json" + (query ? "?" + query : ""));
+}
+
+function resetHistoryFilters() {
+  $("history-q").value = "";
+  $("history-algo").value = "all";
+  $("history-status").value = "all";
+  $("history-from").value = "";
+  $("history-to").value = "";
+  loadHistory();
+}
+
+$("history-q").addEventListener("input", () => {
+  clearTimeout(historySearchTimer);
+  historySearchTimer = setTimeout(loadHistory, 250);
+});
+["history-algo", "history-status", "history-from", "history-to"]
+  .forEach(id => $(id).addEventListener("change", loadHistory));
+
+let reportRequestId = 0;
+function loadReports() {
+  const requestId = ++reportRequestId;
+  const days = $("report-days").value || "30";
+  $("analytics-status").textContent = "Loading audit analytics…";
+  fetch("/reports?days=" + encodeURIComponent(days)).then(r => {
+    if (!r.ok) throw new Error("analytics unavailable");
+    return r.json();
+  }).then(report => {
+    if (requestId !== reportRequestId) return;
+    const rows = $("algo-report-rows");
+    rows.replaceChildren();
+    const algorithms = report.algorithms || [];
+    $("algo-report-empty").hidden = algorithms.length > 0;
+    algorithms.forEach(item => {
+      const tr = document.createElement("tr");
+      const name = document.createElement("td");
+      name.className = "algo-name";
+      name.textContent = item.algorithm;
+      const passes = document.createElement("td");
+      passes.textContent = fmt(item.passes);
+      const outcomes = document.createElement("td");
+      outcomes.textContent = `${fmt(item.recovered)} / ${fmt(item.failed)}`;
+      const rate = document.createElement("td");
+      const rateText = document.createElement("span");
+      rateText.className = "algo-rate-value";
+      rateText.textContent = (Number(item.success_rate) || 0).toFixed(1) + "%";
+      const track = document.createElement("div");
+      track.className = "algo-rate-track";
+      const fill = document.createElement("span");
+      fill.style.width = Math.max(0, Math.min(100, Number(item.success_rate) || 0)) + "%";
+      track.appendChild(fill);
+      rate.append(rateText, track);
+      const attempts = document.createElement("td");
+      attempts.textContent = fmt(item.attempts);
+      const elapsed = document.createElement("td");
+      elapsed.textContent = (Number(item.average_elapsed) || 0).toFixed(3) + "s";
+      const speed = document.createElement("td");
+      speed.textContent = fmtRate(item.average_rate);
+      tr.append(name, passes, outcomes, rate, attempts, elapsed, speed);
+      rows.appendChild(tr);
+    });
+
+    const trend = $("daily-trend");
+    trend.replaceChildren();
+    const daily = report.daily || [];
+    const maxPasses = Math.max(1, ...daily.map(day => Number(day.passes) || 0));
+    daily.forEach(day => {
+      const column = document.createElement("div");
+      column.className = "trend-day";
+      const recovered = Number(day.recovered) || 0;
+      const failed = Number(day.failed) || 0;
+      const passes = Number(day.passes) || 0;
+      column.title = `${day.day}: ${passes} pass(es), ${recovered} recovered, ${failed} not recovered, ${fmt(day.attempts)} attempts`;
+      column.setAttribute("aria-label", column.title);
+      const stack = document.createElement("div");
+      stack.className = "trend-stack";
+      const failPart = document.createElement("div");
+      failPart.className = "trend-failed";
+      failPart.style.height = (failed / maxPasses * 100) + "%";
+      const recoveredPart = document.createElement("div");
+      recoveredPart.className = "trend-recovered";
+      recoveredPart.style.height = (recovered / maxPasses * 100) + "%";
+      stack.append(failPart, recoveredPart);
+      const label = document.createElement("small");
+      label.textContent = day.day.slice(5).replace("-", "/");
+      column.append(stack, label);
+      trend.appendChild(column);
+    });
+    $("trend-empty").hidden = daily.some(day => Number(day.passes) > 0);
+    $("analytics-status").textContent =
+      `Showing ${fmt(algorithms.length)} algorithm(s) · ${fmt(report.days)} UTC days · ${report.from} to ${report.to}`;
+  }).catch(() => {
+    if (requestId !== reportRequestId) return;
+    $("algo-report-rows").replaceChildren();
+    $("daily-trend").replaceChildren();
+    $("algo-report-empty").hidden = false;
+    $("trend-empty").hidden = false;
+    $("analytics-status").textContent = "Audit analytics are currently unavailable.";
+  });
+}
+$("report-days").addEventListener("change", loadReports);
+
+function loadHistoryStats() {
+  fetch("/stats").then(r => {
+    if (!r.ok) throw new Error("statistics unavailable");
+    return r.json();
+  }).then(s => {
+    $("hs-sessions").textContent = fmt(s.sessions);
+    $("hs-recovered").textContent = fmt(s.recovered);
+    $("hs-success").textContent = (Number(s.success_rate) || 0).toFixed(1) + "%";
+    $("hs-attempts").textContent = fmt(s.total_attempts);
+  }).catch(() => {
+    ["hs-sessions", "hs-recovered", "hs-success", "hs-attempts"]
+      .forEach(id => { $(id).textContent = "—"; });
+  });
+}
+function escapeHtml(s) {
+  return (s||"").replace(/[&<>"']/g, m =>
+    ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+}
+
+/* ---------------- helpers ---------------- */
+async function copyText(t) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(t);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = t;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const copied = document.execCommand("copy");
+      ta.remove();
+      if (!copied) throw new Error("clipboard unavailable");
+    }
+    toast("Copied to clipboard", true);
+  } catch (_) {
+    toast("Copy failed. Select the value and copy it manually.");
+  }
+}
+function toast(msg, okStyle) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.style.display = "block";
+  if (okStyle) { t.style.color = "var(--ok)"; t.style.borderColor =
+                 "rgba(52,211,153,.4)"; t.style.background = "#0f2018"; }
+  else { t.style.color = "var(--bad)"; t.style.borderColor =
+         "rgba(248,113,113,.4)"; t.style.background = "#1c0f14"; }
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.style.display = "none", 3200);
+}
+function resetUI() {
+  $("go").disabled = false; $("stopbtn").disabled = true;
+  $("bar").className = "progress-bar";
+}
+loadHistory();
+loadReports();
+scheduleEstimate();
+checkSavedCheckpoint();
+pollStatus();
