@@ -394,7 +394,13 @@ def salt_position_for_algorithm(algorithm: str) -> str | None:
 def validate_hash_target(target_hash: str, algorithm: str) -> bool:
     """Validate a raw digest shape or a complete encoded adaptive hash."""
     if algorithm == "lm":
-        return len(target_hash) in (16, 32) and all(ch in "0123456789abcdefABCDEF" for ch in target_hash)
+        valid_shape = len(target_hash) in (16, 32) and all(
+            ch in "0123456789abcdefABCDEF" for ch in target_hash
+        )
+        if not valid_shape:
+            return False
+        _adaptive_handler("lm")
+        return True
     if algorithm in ADAPTIVE_ALGOS:
         if algorithm == "bcrypt":
             match = re.match(r"^\\$2[abyx]\\$(\\d{2})\\$", target_hash)
