@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -331,6 +332,37 @@ def t_webapp():
     check("dashboard refuses non-loopback bind", bind_rejected)
     check("invalid explicit wordlist is not silently replaced",
           webapp._resolve_wordlist("definitely-missing-wordlist.txt") is None)
+
+    original_resolve = webapp._resolve_wordlist
+    original_loader = cracker.load_wordlist
+    webapp._resolve_wordlist = lambda path: path
+    def oversized_wordlist(*args, **kwargs):
+        raise ValueError("wordlist exceeds the configured size limit")
+    cracker.load_wordlist = oversized_wordlist
+    try:
+        response = client.post("/crack", data={
+            "hash": hashlib.md5(b"demo").hexdigest(),
+            "wordlist": "oversized-test-wordlist.txt",
+        })
+        deadline = time.time() + 3
+        state = None
+        while time.time() < deadline:
+            state = client.get("/status").get_json()
+            if state.get("state") == "error":
+                break
+            time.sleep(0.01)
+        check("dashboard reports wordlist resource-limit errors",
+              response.status_code == 200 and state is not None
+              and state.get("state") == "error"
+              and "size limit" in state.get("error", ""))
+        check("dashboard clears stale result fields after job error",
+              state is not None and not state.get("found")
+              and state.get("plaintext") is None)
+    finally:
+        webapp._resolve_wordlist = original_resolve
+        cracker.load_wordlist = original_loader
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
 
 if __name__ == "__main__":
     print("HashCrypt self-tests")
