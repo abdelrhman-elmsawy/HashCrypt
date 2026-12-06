@@ -1341,6 +1341,18 @@ def t_webapp():
     check("dashboard renders the refreshed workspace heading",
           "Hash auditing workspace" in dashboard_html
           and "LOCAL WORKSPACE" in dashboard_html)
+    check("dashboard exposes the multi-target and single-target modes",
+          'id="audit-mode"' in dashboard_html
+          and 'id="hashlist-fields"' in dashboard_html
+          and 'id="hash-target-fields"' in dashboard_html)
+    check("dashboard exposes salted formats, mutation rules and auto-fit",
+          'id="salt"' in dashboard_html and 'id="salt-pos"' in dashboard_html
+          and 'id="rules"' in dashboard_html and 'id="autofit"' in dashboard_html
+          and 'function autoFit()' in dashboard_html)
+    check("dashboard exposes persistent light/dark theme and ETA",
+          'id="theme-toggle"' in dashboard_html
+          and 'data-theme="light"' in dashboard_html
+          and 'id="st-eta"' in dashboard_html and 'function fmtEta(' in dashboard_html)
     check("dashboard shows authorized-use and local-only guidance",
           "Only test hashes from accounts" in dashboard_html
           and "Local-only dashboard" in dashboard_html)
@@ -1381,6 +1393,88 @@ def t_webapp():
     response = client.get("/history", headers={"Host": "attacker.example"})
     check("dashboard rejects non-loopback Host on history reads",
           response.status_code == 403)
+
+    # Exercise the actual Dashboard hashlist + mutation route against trusted
+    # temporary files, then exercise a single-target salted format.
+    original_wordlist_dirs = os.environ.get("HASHCRYPT_WEB_WORDLIST_DIRS")
+    original_audit_db = webapp.storage.AuditDB
+    webapp_db_path = None
+    original_dashboard_job = dict(webapp._job)
+    try:
+        with tempfile.TemporaryDirectory(prefix="hashcrypt-dashboard-form-") as data_dir:
+            os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = data_dir
+            webapp_db_path = os.path.join(data_dir, "dashboard-test.db")
+            webapp.storage.AuditDB = lambda: original_audit_db(webapp_db_path)
+
+            wordlist_path = os.path.join(data_dir, "words.txt")
+            with open(wordlist_path, "w", encoding="utf-8") as handle:
+                handle.write("dragon\nsecret-candidate\n")
+
+            expected_hash = hashlib.md5(b"Dragon").hexdigest()
+            hashlist_path = os.path.join(data_dir, "targets.txt")
+            with open(hashlist_path, "w", encoding="utf-8") as handle:
+                handle.write(expected_hash + "\n")
+
+            webapp._job.clear()
+            webapp._job.update({"state": "idle"})
+            started_hashlist = client.post("/hashlist", data={
+                "algo": "md5",
+                "hashlist": hashlist_path,
+                "wordlist": wordlist_path,
+                "rules": ["capitalize"],
+            })
+            deadline = time.time() + 4
+            hashlist_state = None
+            while time.time() < deadline:
+                hashlist_state = client.get("/status").get_json()
+                if hashlist_state.get("state") in ("done", "error", "aborted"):
+                    break
+                time.sleep(0.01)
+            check("dashboard hashlist route runs bounded mutation rules and records matches",
+                  started_hashlist.status_code == 200
+                  and hashlist_state.get("state") == "done"
+                  and hashlist_state.get("match_count") == 1
+                  and hashlist_state.get("matches", [{}])[0].get("plaintext") == "Dragon")
+
+            salted_word = "secret-candidate"
+            salted_value = "known-salt"
+            salted_target = hashlib.md5(
+                (salted_word + salted_value).encode("utf-8")
+            ).hexdigest()
+            with open(wordlist_path, "w", encoding="utf-8") as handle:
+                handle.write(salted_word + "\n")
+            webapp._job.clear()
+            webapp._job.update({"state": "idle"})
+            started_salted = client.post("/crack", data={
+                "hash": salted_target,
+                "algo": "md5_pass_salt",
+                "wordlist": wordlist_path,
+                "salt": salted_value,
+                "salt_pos": "prepend",  # format enforces password + salt
+                "threads": "1",
+                "minlen": "1",
+                "maxlen": "2",
+            })
+            deadline = time.time() + 4
+            salted_state = None
+            while time.time() < deadline:
+                salted_state = client.get("/status").get_json()
+                if salted_state.get("state") in ("done", "error", "aborted"):
+                    break
+                time.sleep(0.01)
+            check("dashboard single-target route applies salted algorithm ordering",
+                  started_salted.status_code == 200
+                  and salted_state.get("state") == "done"
+                  and salted_state.get("found") is True
+                  and salted_state.get("plaintext") == salted_word)
+    finally:
+        webapp.storage.AuditDB = original_audit_db
+        if original_wordlist_dirs is None:
+            os.environ.pop("HASHCRYPT_WEB_WORDLIST_DIRS", None)
+        else:
+            os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = original_wordlist_dirs
+        webapp._job.clear()
+        webapp._job.update(original_dashboard_job if original_dashboard_job else {"state": "idle"})
 
     # Protected remote mode must require a long secret, an exact Host allowlist,
     # HTTPS, and same-origin mutations while preserving the local-only default.
