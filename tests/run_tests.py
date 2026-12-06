@@ -1374,14 +1374,25 @@ def t_webapp():
     check("live session controls serialize pause, resume and stop requests",
           "sessionActionInFlight" in dashboard_js
           and "async function postSessionAction(" in dashboard_js
-          and '["pausebtn", "resumebtn", "stopbtn"]' in dashboard_js
+          and '["pausebtn", "resumebtn", "stopbtn", "resume-saved-btn", "discard-saved-btn"]' in dashboard_js
           and 'sessionActionInFlight || hashlistMode' in dashboard_js
           and 'sessionActionInFlight || !["running", "starting", "paused"].includes(j.state)' in dashboard_js)
+    check("checkpoint resume and discard serialize with other session actions",
+          "async function resumeSavedCheckpoint()" in dashboard_js
+          and "async function discardSavedCheckpoint()" in dashboard_js
+          and dashboard_js.count("if (sessionActionInFlight) return;") >= 3
+          and "await checkSavedCheckpoint();" in dashboard_js
+          and "sessionActionInFlight = true;" in dashboard_js)
+    check("status polling assigns live session button states once",
+          dashboard_js.count('$("pausebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "running";') == 1
+          and dashboard_js.count('$("resumebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "paused";') == 1
+          and dashboard_js.count('$("stopbtn").disabled = sessionActionInFlight || !["running", "starting", "paused"].includes(j.state);') == 1
+          and '$("pausebtn").disabled = j.state !== "running";' not in dashboard_js)
     check("new session controls stay locked until the server accepts the job",
-          '// Keep session controls locked until the server confirms the job exists.' in dashboard_js
-          and '$("stopbtn").disabled = true;' in dashboard_js
-          and '$("pausebtn").disabled = true;' in dashboard_js
-          and '$("resumebtn").disabled = true;' in dashboard_js)
+          "// Serialize job creation with pause, resume, stop and checkpoint actions." in dashboard_js
+          and "sessionActionInFlight = true;" in dashboard_js
+          and "setSessionActionControlsDisabled(true);" in dashboard_js
+          and '$("go").disabled = true;' in dashboard_js)
     check("failed session startup restores a clean idle dashboard state",
           'function resetUI()' in dashboard_js
           and '$("st-state").textContent = "idle";' in dashboard_js
