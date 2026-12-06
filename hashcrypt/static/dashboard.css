@@ -623,3 +623,60 @@ html { scroll-behavior:smooth; scroll-padding-top:88px; }
   outline-offset:3px;
 }
 [aria-busy="true"] { cursor:progress; }
+
+/* ---------- compact-screen workspace layout ---------- */
+@media (max-width: 480px) {
+  .page-head, main, main > section, .card, .analytics-panel { min-width:0; }
+  .local-card { width:100%; min-width:0; }
+  .local-card > div { min-width:0; }
+  .local-card strong, .local-card small { overflow-wrap:anywhere; }
+
+  .grid3, .grid3 > div { min-width:0; }
+  .grid3 input { width:100%; min-width:0; padding-inline:8px; font-size:11px; }
+
+  #crackform > .row:not(#saved-checkpoint-row) {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:8px;
+  }
+  #crackform > .row:not(#saved-checkpoint-row) .btn-primary { grid-column:1/-1; }
+  #crackform > .row:not(#saved-checkpoint-row) button {
+    width:100%; min-width:0; padding-inline:6px;
+    font-size:11px; white-space:nowrap;
+  }
+  #saved-checkpoint-row:not([hidden]) {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:8px;
+  }
+  #saved-checkpoint-row button {
+    width:100%; min-width:0; padding:8px 6px; white-space:normal;
+  }
+
+  .estimate-head { flex-direction:column; align-items:stretch; }
+  .estimate-actions { justify-content:flex-start; flex-wrap:wrap; }
+  .estimate-state { max-width:100%; white-space:normal; }
+
+  .analytics-head { flex-direction:column; align-items:stretch; gap:10px; }
+  .analytics-head > div:last-child { width:100%; }
+  .analytics-head select { width:100%; }
+  .benchmark-controls { width:100%; align-items:stretch; flex-direction:column; }
+  .benchmark-controls select, .benchmark-controls button { width:100%; }
+
+  .history-actions {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  .history-actions button { width:100%; min-width:0; white-space:normal; }
+  .history-actions button:last-child { grid-column:1/-1; }
+}
+
+@media (max-width: 360px) {
+  .grid2 { grid-template-columns:minmax(0,1fr); }
+  .grid3 { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .grid3 > div:first-child { grid-column:1/-1; }
+  .history-filters { grid-template-columns:minmax(0,1fr); }
+  .history-actions { grid-template-columns:minmax(0,1fr); }
+  .history-actions button:last-child { grid-column:auto; }
+}
+
