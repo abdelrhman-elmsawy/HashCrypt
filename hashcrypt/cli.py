@@ -512,21 +512,28 @@ def cmd_hashlist(args) -> int:
     if result["unmatched"]:
         print(f"{YELLOW}[i] Unmatched targets: {len(result['unmatched']):,}{RESET}")
     if not args.no_log:
+        db = None
         try:
-            with storage.AuditDB(args.db, store_plaintext=args.store_plaintext) as db:
-                db.log_wordlist(args.wordlist, len(words))
-                for target in targets:
-                    plaintext = result["matches"].get(target)
-                    db.log_session(storage.AuditRecord(
-                        algorithm=algorithm, target_hash=target, method="hashlist",
-                        found=plaintext is not None, plaintext=plaintext,
-                        attempts=result["attempts"], total_candidates=result["total_candidates"],
-                        elapsed_sec=result["elapsed"], rate_hps=result["rate"],
-                        workers=1, engine="sequential", wordlist=args.wordlist,
-                        salt_used=args.salt, user_note=args.note))
+            db = storage.AuditDB(args.db, store_plaintext=args.store_plaintext)
+            db.log_wordlist(args.wordlist, len(words))
+            for target in targets:
+                plaintext = result["matches"].get(target)
+                db.log_session(storage.AuditRecord(
+                    algorithm=algorithm, target_hash=target, method="hashlist",
+                    found=plaintext is not None, plaintext=plaintext,
+                    attempts=result["attempts"], total_candidates=result["total_candidates"],
+                    elapsed_sec=result["elapsed"], rate_hps=result["rate"],
+                    workers=1, engine="sequential", wordlist=args.wordlist,
+                    salt_used=args.salt, user_note=args.note))
             print(f"{DIM}[i] Audit records saved to {args.db}{RESET}")
         except (OSError, sqlite3.Error) as exc:
             print(f"{YELLOW}[!] Audit logging failed: {exc}{RESET}")
+        finally:
+            if db is not None:
+                try:
+                    db.close()
+                except (OSError, sqlite3.Error) as exc:
+                    print(f"{YELLOW}[!] Could not close audit database cleanly: {exc}{RESET}")
     return 0 if not result["unmatched"] else 1
 
 
