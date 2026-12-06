@@ -945,10 +945,26 @@ def t_webapp():
     webapp._job.clear()
     webapp._job.update({"state": "idle"})
     response = client.get("/")
+    dashboard_html = response.get_data(as_text=True)
     check("dashboard page loads", response.status_code == 200)
     check("dashboard explains heuristic identification scores",
           "Scores are heuristic rankings, not probabilities."
-          in response.get_data(as_text=True))
+          in dashboard_html)
+    check("dashboard renders the refreshed workspace heading",
+          "Hash auditing workspace" in dashboard_html
+          and "LOCAL WORKSPACE" in dashboard_html)
+    check("dashboard shows authorized-use and local-only guidance",
+          "Only test hashes from accounts" in dashboard_html
+          and "Local-only dashboard" in dashboard_html)
+    check("dashboard progress indicator exposes accessible values",
+          'role="progressbar"' in dashboard_html
+          and 'aria-valuenow="0"' in dashboard_html)
+    check("dashboard includes responsive and reduced-motion styles",
+          "@media (max-width: 640px)" in dashboard_html
+          and "prefers-reduced-motion: reduce" in dashboard_html)
+    check("dashboard clipboard reports success only after copy resolves",
+          "await navigator.clipboard.writeText(t)" in dashboard_html
+          and "Copy failed. Select the value and copy it manually." in dashboard_html)
     response = client.get("/status")
     check("initial job state is idle", response.status_code == 200 and response.get_json()["state"] == "idle")
     response = client.get("/status", headers={"Host": "attacker.example"})
