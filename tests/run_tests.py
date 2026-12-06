@@ -1309,6 +1309,29 @@ def t_webapp():
         webapp._job.clear()
         webapp._job.update({"state": "idle"})
 
+def t_webapp_resources():
+    print("- Phase 5: cybersecurity resource center")
+    from hashcrypt import webapp
+    if webapp.Flask is None:
+        check("resource center requires Flask", False)
+        return
+
+    client = webapp.app.test_client()
+    response = client.get("/resources")
+    page = response.get_data(as_text=True)
+    check("resource center route renders successfully",
+          response.status_code == 200
+          and response.mimetype == "text/html")
+    check("resource center includes curated categories and author credit",
+          "CyberSec Resource Center" in page
+          and "Learning Labs &amp; CTF" in page
+          and "Abdelrhman Elmsawy" in page
+          and "https://abdelrhman-elmsawy.github.io/" in page)
+    check("resource center rejects non-loopback Host headers",
+          client.get("/resources",
+                      headers={"Host": "attacker.example"}).status_code == 403)
+
+
 def t_webapp_estimate_and_stats():
     print("- Phase 5: dashboard estimate and lifetime statistics")
     from hashcrypt import webapp
@@ -1768,6 +1791,7 @@ if __name__ == "__main__":
     t_cli_input_validation()
     t_cli_wordlist_errors()
     t_webapp()
+    t_webapp_resources()
     t_webapp_estimate_and_stats()
     t_webapp_history_filters_and_export()
     t_webapp_reports()
