@@ -414,7 +414,7 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
                 return False
         elif algorithm == "phpass":
             alphabet = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-            if len(target_hash) < 4 or target_hash[3] not in alphabet or alphabet.index(target_hash[3]) > 12:
+            if len(target_hash) < 4 or target_hash[3] not in alphabet or alphabet.index(target_hash[3]) > 13:
                 return False
         try:
             return bool(_adaptive_handler(algorithm).identify(target_hash))
