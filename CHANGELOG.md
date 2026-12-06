@@ -7,6 +7,10 @@ All notable HashCrypt changes are documented here.
 ### Added
 - Bounded dictionary mutation rules (case variants, leetspeak, numeric and year suffixes) with deduplication and a 250,000-candidate cap.
 - Local synthetic per-algorithm benchmark command with bounded duration and no audit persistence.
+- Crash-safe dashboard checkpoints with automatic periodic saves and explicit resume/discard controls after a dashboard restart.
+- Exact dictionary and brute-force candidate offsets; dashboard brute-force checkpoints use one worker to guarantee contiguous progress.
+- Wordlist fingerprint validation prevents resuming a checkpoint against a changed or missing wordlist.
+- Checkpoint restart/resume lifecycle tests for dictionary and brute-force dashboard jobs.
 
 ## 2.2.0 — 2026-12-06
 
