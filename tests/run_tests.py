@@ -3042,13 +3042,14 @@ def t_webapp_checkpoint_api():
         refused = client.post("/resume-checkpoint")
         check("resume endpoint refuses changed wordlists",
               refused.status_code == 409)
-        with webapp._job_lock:
-            webapp._job.clear()
-            webapp._job.update({"state": "running"})
-        blocked_discard = client.post("/discard-checkpoint")
-        check("discard endpoint refuses to clear checkpoints during active audits",
-              blocked_discard.status_code == 409
-              and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is not None)
+        for active_state in ("starting", "running", "stopping", "paused"):
+            with webapp._job_lock:
+                webapp._job.clear()
+                webapp._job.update({"state": active_state})
+            blocked_discard = client.post("/discard-checkpoint")
+            check(f"discard endpoint preserves checkpoints while audit is {active_state}",
+                  blocked_discard.status_code == 409
+                  and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is not None)
         with webapp._job_lock:
             webapp._job.clear()
             webapp._job.update(original_job if original_job else {"state": "idle"})
