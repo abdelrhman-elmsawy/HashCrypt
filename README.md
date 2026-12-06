@@ -69,17 +69,18 @@ The built-in engine supports the following digest algorithms. SHA-512/224 and SH
 | MD4 | Raw MD4 digest |
 | Windows credentials | NTLM |
 | SHA-1 | SHA-1 |
+| RIPEMD | RIPEMD-160 |
 | SHA-2 | SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224, SHA-512/256 |
 | SHA-3 | SHA3-224, SHA3-256, SHA3-384, SHA3-512 |
 | BLAKE2 | BLAKE2b, BLAKE2s |
 
-Raw MD4 hashes the UTF-8 candidate bytes directly. NTLM is a separate construction: it applies MD4 to the password encoded as UTF-16LE. HashCrypt includes a pure-Python MD4 fallback because some OpenSSL builds do not expose MD4 through Python's `hashlib`.
+Raw MD4 hashes the UTF-8 candidate bytes directly. NTLM is a separate construction: it applies MD4 to the password encoded as UTF-16LE. HashCrypt includes a pure-Python MD4 fallback because some OpenSSL builds do not expose MD4 through Python's `hashlib`. RIPEMD-160 is also implemented portably in Python, so its candidate-search engine does not depend on whether the operating system's OpenSSL build exposes it.
 
 ### Identification only
 
 The identifier recognizes additional formats and markers, including bcrypt, Unix `md5crypt` / `sha256crypt` / `sha512crypt`, Apache APR1, Argon2, PBKDF2, SCRAM, MS Cache 2 (DCC2), LM, and selected MySQL formats. **Recognition does not mean the built-in engine can crack that format.** Formats that require a dedicated password-hashing/KDF implementation are reported as identification-only.
 
-> Hash identification is heuristic. Different algorithms can produce strings with the same length and character set (for example, MD5 and NTLM are both commonly represented by 32 hexadecimal characters). Scores for length/character-set matches are ranking hints, not calibrated probabilities; complete structural formats receive higher confidence. Use `--algo` to select the algorithm when it is known.
+> Hash identification is heuristic. Different algorithms can produce strings with the same length and character set (for example, MD5 and NTLM are both commonly represented by 32 hexadecimal characters, while SHA-1 and RIPEMD-160 are both 40 hex characters). Scores for length/character-set matches are ranking hints, not calibrated probabilities; complete structural formats receive higher confidence. Use `--algo ripemd160` when a 40-character target is known to be RIPEMD-160.
 
 ## Requirements
 
