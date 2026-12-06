@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sqlite3
+import struct
 import sys
 import time
 from dataclasses import dataclass
@@ -117,11 +118,14 @@ def _validate_encryption_passphrase(passphrase: str) -> None:
         raise AuditEncryptionError("encryption passphrase must contain at least 12 characters")
 
 
-def _derive_encryption_key(passphrase: str, salt: bytes) -> bytes:
+def _derive_encryption_key(passphrase: str, salt: bytes,
+                           iterations: int = _ENCRYPTION_KDF_ITERATIONS) -> bytes:
     _validate_encryption_passphrase(passphrase)
+    if isinstance(iterations, bool) or not isinstance(iterations, int) \
+            or not 100_000 <= iterations <= 2_000_000:
+        raise AuditEncryptionError("encrypted audit KDF work factor is invalid")
     return hashlib.pbkdf2_hmac(
-        "sha256", passphrase.encode("utf-8"), salt,
-        _ENCRYPTION_KDF_ITERATIONS, dklen=32)
+        "sha256", passphrase.encode("utf-8"), salt, iterations, dklen=32)
 
 
 def _encrypt_plaintext(value: str, passphrase: str, algorithm: str, target_hash: str) -> bytes:
@@ -135,10 +139,11 @@ def _encrypt_plaintext(value: str, passphrase: str, algorithm: str, target_hash:
         ) from exc
     salt = os.urandom(16)
     nonce = os.urandom(12)
-    key = _derive_encryption_key(passphrase, salt)
+    key = _derive_encryption_key(passphrase, salt, _ENCRYPTION_KDF_ITERATIONS)
     ciphertext = AESGCM(key).encrypt(
         nonce, value.encode("utf-8"), _plaintext_aad(algorithm, target_hash))
-    return _ENCRYPTION_MAGIC + salt + nonce + ciphertext
+    return (_ENCRYPTION_MAGIC + salt
+            + struct.pack(">I", _ENCRYPTION_KDF_ITERATIONS) + nonce + ciphertext)
 
 
 def _decrypt_plaintext(envelope: bytes, passphrase: str, algorithm: str, target_hash: str) -> str:
@@ -146,7 +151,7 @@ def _decrypt_plaintext(envelope: bytes, passphrase: str, algorithm: str, target_
     _validate_encryption_passphrase(passphrase)
     if not isinstance(envelope, (bytes, bytearray)) or not envelope.startswith(_ENCRYPTION_MAGIC):
         raise AuditEncryptionError("encrypted audit value has an unknown or invalid format")
-    minimum = len(_ENCRYPTION_MAGIC) + 16 + 12 + 16
+    minimum = len(_ENCRYPTION_MAGIC) + 16 + 4 + 12 + 16
     if len(envelope) < minimum:
         raise AuditEncryptionError("encrypted audit value is truncated")
     try:
@@ -157,9 +162,10 @@ def _decrypt_plaintext(envelope: bytes, passphrase: str, algorithm: str, target_
         ) from exc
     offset = len(_ENCRYPTION_MAGIC)
     salt = bytes(envelope[offset:offset + 16])
-    nonce = bytes(envelope[offset + 16:offset + 28])
-    ciphertext = bytes(envelope[offset + 28:])
-    key = _derive_encryption_key(passphrase, salt)
+    iterations = struct.unpack(">I", envelope[offset + 16:offset + 20])[0]
+    nonce = bytes(envelope[offset + 20:offset + 32])
+    ciphertext = bytes(envelope[offset + 32:])
+    key = _derive_encryption_key(passphrase, salt, iterations)
     try:
         return AESGCM(key).decrypt(
             nonce, ciphertext, _plaintext_aad(algorithm, target_hash)).decode("utf-8")
