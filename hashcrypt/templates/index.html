@@ -477,6 +477,9 @@
   .empty { padding:18px 5px; color:#8995a9; font-size:12px; }
   #toast { right:24px; bottom:24px; border-radius:12px; backdrop-filter:blur(12px); }
   footer { padding:8px 20px 36px; color:#788497; font-size:11px; }
+  .creator-credit { margin-top:8px; font-size:11px; }
+  .creator-credit a { color:var(--accent2); font-weight:700; }
+  .creator-credit a:hover { text-decoration:underline; }
   .footer-separator { color:#4f5a6b; padding:0 4px; }
   footer .warn { color:#c5a36a; }
   button:focus-visible, input:focus-visible {
@@ -736,6 +739,7 @@
 
 <footer>
   HashCrypt v{{ version }} <span class="footer-separator">·</span> MIT License <span class="footer-separator">·</span> <span class="warn">Authorized security testing only</span>.
+  <div class="creator-credit">Designed &amp; developed by <a href="https://abdelrhman-elmsawy.github.io/" target="_blank" rel="noopener noreferrer">Abdelrhman Elmsawy</a> · <a href="https://abdelrhman-elmsawy.github.io/" target="_blank" rel="noopener noreferrer">Personal Portfolio ↗</a></div>
 </footer>
 
 <div id="toast"></div>
