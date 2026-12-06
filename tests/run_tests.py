@@ -184,7 +184,8 @@ def t_engines():
         ("SHA-1", "sha1"), ("SHA-224", "sha224"),
         ("SHA-256", "sha256"), ("SHA-384", "sha384"),
         ("SHA-512", "sha512"), ("SHA-512/224", "sha512_224"),
-        ("SHA-512/256", "sha512_256"), ("SHA3-224", "sha3_224"),
+        ("SHA-512/256", "sha512_256"), ("RIPEMD-160", "ripemd160"),
+        ("rmd160", "ripemd160"), ("SHA3-224", "sha3_224"),
         ("SHA3-256", "sha3_256"), ("SHA3-384", "sha3_384"),
         ("SHA3-512", "sha3_512"), ("BLAKE2b-512", "blake2b"),
         ("BLAKE2s-256", "blake2s"), ("NTLM", "ntlm"),
@@ -216,6 +217,21 @@ def t_engines():
         result = cracker.crack_dictionary(target, algorithm, ["wrong", word])
         check(f"{algorithm} works in dictionary candidate search",
               result.get("found") and result.get("plaintext") == word)
+    # RIPEMD-160 is implemented in pure Python so it is independent of
+    # OpenSSL provider availability on Windows and Linux.
+    ripemd_vectors = {
+        "": "9c1185a5c5e9fc54612808977ee8f548b2258d31",
+        "a": "0bdc9d2d256b3ee9daae347be6f4dc835a467ffe",
+        "abc": "8eb208f7e05d987a9b044a8e98c6b087f15a0bfc",
+        "message digest": "5d0689ef49d2fae572b881b123a85ffa21595f36",
+    }
+    for sample, expected in ripemd_vectors.items():
+        actual = cracker.compute_digest(sample, "ripemd160")
+        check(f"RIPEMD-160 standard vector {sample!r}",
+              actual == expected, actual)
+    check("RIPEMD-160 identification maps to its candidate engine",
+          identifier._pick_engine("ripemd160", ripemd_vectors["abc"])
+          == ("ripemd160", "ripemd160"))
     try:
         cracker.resolve_algorithm("SHA-512-crypt")
         sha512crypt_rejected = False
@@ -283,6 +299,7 @@ def t_engines():
         ("sha224", "football-224"),
         ("sha384", "football-384"),
         ("sha512", "monkey"),
+        ("ripemd160", "ripemd-160-check"),
         ("sha3_224", "sha3-224"),
         ("sha3_256", "sha3-256"),
         ("sha3_384", "sha3-384"),
@@ -1959,6 +1976,16 @@ def t_hashlist():
         except ValueError:
             size_rejected = True
         check("hashlist loader enforces byte limits", size_rejected)
+
+        ripemd_target = cracker.compute_digest("alpha", "ripemd160")
+        ripemd_path = os.path.join(d, "ripemd-targets.txt")
+        with open(ripemd_path, "w", encoding="utf-8") as fh:
+            fh.write(ripemd_target + "\n")
+        ripemd_loaded = load_hashlist(ripemd_path, "RIPEMD-160")
+        ripemd_search = search_hashlist(ripemd_loaded, "ripemd160", words)
+        check("hashlist supports RIPEMD-160 without hashlib provider dependence",
+              ripemd_loaded == [ripemd_target]
+              and ripemd_search["matches"].get(ripemd_target) == "alpha")
 
         # Exercise the actual CLI persistence path, not only the search helper.
         with open(path, "w", encoding="utf-8") as fh:
