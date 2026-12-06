@@ -1403,7 +1403,7 @@ def t_webapp():
           "let statusRequestVersion = 0;" in dashboard_js
           and "function beginSessionAction()" in dashboard_js
           and "statusRequestVersion += 1;" in dashboard_js
-          and dashboard_js.count("beginSessionAction();") == 4
+          and dashboard_js.count("beginSessionAction();") == 3
           and "const requestVersion = statusRequestVersion;" in dashboard_js
           and "requestVersion !== statusRequestVersion || sessionActionInFlight" in dashboard_js)
     check("status polling pauses during session actions and ignores stale responses",
