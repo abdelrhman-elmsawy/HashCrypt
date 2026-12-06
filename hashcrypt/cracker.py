@@ -757,10 +757,10 @@ def universal_crack(target_hash: str, words: list[str], workers: int = 4,
     engine_name = analysis.crackable
     if engine_name is None:
         return None
-    aliases = {"md5": ["md5"], "ntlm": ["ntlm"], "md4": ["ntlm"]}
+    aliases = {"md5": ["md5"], "ntlm": ["ntlm"], "md4": ["md4"]}
     candidates = aliases.get(engine_name, [engine_name])
     if len(target_hash) == 32:
-        candidates = ["md5", "ntlm"]          # ambiguous: try both
+        candidates = ["md5", "ntlm", "md4"]  # ambiguous: try all raw 128-bit digest engines
     for algo in candidates:
         res = crack_dictionary(target_hash, algo, words, workers, use_processes)
         if res["found"]:
