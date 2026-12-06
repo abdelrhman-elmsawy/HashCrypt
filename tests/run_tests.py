@@ -646,7 +646,7 @@ def t_salted_and_adaptive_formats():
     adaptive_vectors = (
         ("bcrypt", bcrypt_handler.using(rounds=4).hash(adaptive_word)),
         ("sha512crypt", sha512crypt_handler.using(rounds=5000).hash(adaptive_word)),
-        ("phpass", phpass_handler.hash(adaptive_word)),
+        ("phpass", phpass_handler.using(rounds=12).hash(adaptive_word)),
     )
     for algorithm, target in adaptive_vectors:
         check(f"{algorithm} encoded target is identified as supported",
@@ -661,16 +661,12 @@ def t_salted_and_adaptive_formats():
 
     expensive_bcrypt = adaptive_vectors[0][1].replace("$04$", "$17$", 1)
     expensive_sha512crypt = adaptive_vectors[1][1].replace(
-        "$rounds=5000$", "$rounds=1000001$", 1)
+        "$6$", "$6$rounds=1000001$", 1)
     check("bcrypt target with excessive cost is rejected",
           not cracker.validate_hash_target(expensive_bcrypt, "bcrypt"))
     check("sha512crypt target with excessive rounds is rejected",
           not cracker.validate_hash_target(expensive_sha512crypt, "sha512crypt"))
-    alphabet = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-    expensive_phpass = (
-        adaptive_vectors[2][1][:3] + alphabet[14]
-        + adaptive_vectors[2][1][4:]
-    )
+    expensive_phpass = phpass_handler.using(rounds=14).hash(adaptive_word)
     check("phpass target with excessive cost is rejected",
           not cracker.validate_hash_target(expensive_phpass, "phpass"))
 
