@@ -222,7 +222,7 @@ hashcrypt crack <TARGET_SHA256> \
   --threads 4
 ```
 
-Replace `<TARGET_SHA256>` with a SHA-256 hash generated for a test value in the allowed candidate space. The total keyspace is:
+Replace `<TARGET_SHA256>` with a SHA-256 hash generated for a test value in the allowed candidate space. HashCrypt refuses plans above the configured `--max-candidates` budget (default 1,000,000; hard maximum 10,000,000). The total keyspace is:
 
 \[
 N = \sum_{k=m}^{n} |C|^k
@@ -321,6 +321,7 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser.
 | `-b`, `--brute CHARSET` | Enable brute-force search with the supplied characters. |
 | `-l`, `--lengths MIN MAX` | Minimum and maximum candidate lengths (default: `1 6`). |
 | `-t`, `--threads N` | Number of worker threads or processes (default: `4`). |
+| `--max-candidates N` | Bound the planned work across algorithm passes (default: `1,000,000`; hard maximum: `10,000,000`). |
 | `-p`, `--processes` | Use multiprocessing. |
 | `--salt VALUE` | Prepend or append a salt to each candidate. |
 | `--salt-pos append\|prepend` | Choose where the salt is added (default: `append`). |
