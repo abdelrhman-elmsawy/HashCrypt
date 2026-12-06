@@ -113,7 +113,7 @@ class HashAnalysis:
             f"Length          : {self.length}",
             f"Character set   : {self.charset}",
             f"Best guess      : {self.best or 'unknown'}",
-            "Candidates      :",
+            "Candidates (heuristic scores; not probabilities):",
         ]
         if not self.candidates:
             lines.append("    (no known signature matched)")
