@@ -2012,6 +2012,90 @@ def t_webapp_checkpoint_api():
     webapp._start_crack = original_start
 
 
+
+def t_dashboard_checkpoint_restart_resume():
+    print("- Phase 12: dashboard close-and-resume lifecycle")
+    from hashcrypt import webapp
+    if webapp.Flask is None:
+        check("dashboard restart resume requires Flask", False)
+        return
+    original_path = webapp._CHECKPOINT_PATH
+    original_dictionary = cracker.crack_dictionary
+    original_audit_db = webapp.storage.AuditDB
+    original_job = dict(webapp._job)
+    with tempfile.TemporaryDirectory() as d:
+        wordlist = os.path.join(d, "resume-words.txt")
+        with open(wordlist, "w", encoding="utf-8") as stream:
+            stream.write("alpha\\nbeta\\ngamma\\ndelta\\n")
+        db_path = os.path.join(d, "audit.db")
+        webapp._CHECKPOINT_PATH = os.path.join(d, "dashboard-checkpoint.json")
+        webapp.storage.AuditDB = lambda: original_audit_db(db_path)
+        first_calls = []
+        def interrupted_search(target, algorithm, words, **kwargs):
+            first_calls.append(kwargs.get("start_index", 0))
+            callback = kwargs.get("progress_callback")
+            if callback:
+                callback(2, len(words))
+            return {"found": False, "plaintext": None, "attempts": 2,
+                    "total_candidates": len(words), "candidate_offset": 2,
+                    "elapsed": 0.01, "rate": 200.0, "workers": 1,
+                    "engine": "sequential", "aborted": True}
+        cracker.crack_dictionary = interrupted_search
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+        client = webapp.app.test_client()
+        target = hashlib.sha256(b"gamma").hexdigest()
+        started = client.post("/crack", data={
+            "hash": target, "algo": "sha256", "wordlist": wordlist,
+            "threads": "1",
+        })
+        deadline = time.time() + 3
+        state = None
+        while time.time() < deadline:
+            state = client.get("/status").get_json()
+            if state and state.get("state") in ("aborted", "error", "done"):
+                break
+            time.sleep(0.01)
+        saved = client.get("/checkpoint").get_json()
+        check("interrupted dashboard job writes a persistent candidate checkpoint",
+              started.status_code == 200 and state.get("state") == "aborted"
+              and saved.get("available") is True
+              and saved.get("candidate_index") == 2)
+
+        # Simulate closing and reopening the Flask dashboard process.
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+        resumed_calls = []
+        def resumed_search(target_hash, algorithm, words, **kwargs):
+            offset = kwargs.get("start_index", 0)
+            resumed_calls.append(offset)
+            return {"found": True, "plaintext": "gamma", "attempts": 1,
+                    "total_candidates": len(words), "candidate_offset": offset + 1,
+                    "elapsed": 0.01, "rate": 100.0, "workers": 1,
+                    "engine": "sequential", "aborted": False}
+        cracker.crack_dictionary = resumed_search
+        resumed = client.post("/resume-checkpoint")
+        deadline = time.time() + 3
+        final_state = None
+        while time.time() < deadline:
+            final_state = client.get("/status").get_json()
+            if final_state and final_state.get("state") in ("done", "error", "aborted"):
+                break
+            time.sleep(0.01)
+        check("reopened dashboard resumes from the saved dictionary offset",
+              resumed.status_code == 200 and resumed_calls == [2]
+              and final_state.get("state") == "done"
+              and final_state.get("found") is True
+              and final_state.get("plaintext") == "gamma")
+        check("completed resumed job clears its checkpoint",
+              client.get("/checkpoint").get_json().get("available") is False)
+    webapp._CHECKPOINT_PATH = original_path
+    cracker.crack_dictionary = original_dictionary
+    webapp.storage.AuditDB = original_audit_db
+    webapp._job.clear()
+    webapp._job.update(original_job if original_job else {"state": "idle"})
+
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -2034,6 +2118,7 @@ if __name__ == "__main__":
     t_dictionary_resume_offset()
     t_bruteforce_resume_offset()
     t_webapp_checkpoint_api()
+    t_dashboard_checkpoint_restart_resume()
 
     print(f"\n{PASS} passed, {FAIL} failed")
 
