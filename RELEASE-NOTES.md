@@ -1,11 +1,11 @@
-# HashCrypt 2.2.1
+# HashCrypt 2.2.2
 
-HashCrypt 2.2.1 is the first published portable release for Windows x64 and Linux x86_64.
+HashCrypt 2.2.2 is the portable release for Windows x64 and Linux x86_64.
 
 ## Downloads
 
-- **Windows x64:** `hashcrypt-2.2.1-windows-x64.zip` — portable `hashcrypt.exe`, local dashboard, demo wordlist, README, and license.
-- **Linux x86_64:** `hashcrypt-2.2.1-linux-x86_64.tar.gz` — portable `hashcrypt` executable, local dashboard, demo wordlist, README, and license.
+- **Windows x64:** `hashcrypt-2.2.2-windows-x64.zip` — portable `hashcrypt.exe`, local dashboard, demo wordlist, README, and license.
+- **Linux x86_64:** `hashcrypt-2.2.2-linux-x86_64.tar.gz` — portable `hashcrypt` executable, local dashboard, demo wordlist, README, and license.
 - **SHA-256:** `SHA256SUMS.txt` verifies both archives.
 
 ## Included
@@ -18,7 +18,7 @@ HashCrypt 2.2.1 is the first published portable release for Windows x64 and Linu
 
 ## Security and quality
 
-- Resolved all 13 CodeQL code-scanning alerts reported during the 2.2.1 release preparation.
+- Resolved all 13 CodeQL code-scanning alerts reported during the 2.2.2 release preparation.
 - CI tests pass across Python 3.9–3.13, including Windows compatibility jobs.
 - Packaged builds are smoke-tested for version output, hash identification, multiprocessing, and local dashboard startup.
 
