@@ -128,6 +128,12 @@ else:
                 algo_input = cracker.resolve_algorithm(algo_input)
             except (ValueError, KeyError):
                 return jsonify(error="unsupported algorithm"), 400
+        analysis = identifier.analyze_hash(h)
+        if algo_input is None and analysis.crackable is None:
+            return jsonify(
+                error=("could not infer a supported digest algorithm; "
+                       "select one explicitly or use a supported raw digest")
+            ), 400
         wordlist_in = (request.form.get("wordlist") or "").strip()
         charset_in = (request.form.get("charset") or "").strip()
         if len(charset_in) > 32:
@@ -184,15 +190,12 @@ else:
                         wl, max_bytes=10 * 1024 * 1024, max_entries=250_000)
                     with _job_lock:
                         _job["total"] = len(words)
-                    analysis = identifier.analyze_hash(h)
                     if algo_input:
-                        algos = [cracker.resolve_algorithm(algo_input)]
-                    elif analysis.crackable and len(h) == 32:
+                        algos = [algo_input]
+                    elif len(h) == 32:
                         algos = ["md5", "ntlm", "md4"]
-                    elif analysis.crackable:
-                        algos = [analysis.crackable]
                     else:
-                        algos = ["md5"]
+                        algos = [analysis.crackable]
                     for algo in algos:
                         with _job_lock:
                             _job["algorithm"] = algo
@@ -207,13 +210,12 @@ else:
                 # ---- brute-force phase (charset given, no dictionary hit) ----
                 if charset and not (result and (result["found"] or
                                                 result.get("aborted"))):
-                    analysis = identifier.analyze_hash(h)
                     if algo_input:
-                        brute_algos = [cracker.resolve_algorithm(algo_input)]
-                    elif analysis.crackable and len(h) == 32:
+                        brute_algos = [algo_input]
+                    elif len(h) == 32:
                         brute_algos = ["md5", "ntlm", "md4"]
                     else:
-                        brute_algos = [analysis.crackable or "md5"]
+                        brute_algos = [analysis.crackable]
                     for algo in brute_algos:
                         with _job_lock:
                             _job["algorithm"] = algo
