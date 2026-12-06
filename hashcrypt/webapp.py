@@ -304,8 +304,58 @@ else:
         return tuple(allowed)
 
 
+    def _wordlist_lookup_key(value: str) -> str:
+        """Normalize a display path for comparison without touching the filesystem."""
+        return os.path.normcase(os.path.normpath(os.path.expanduser(value.strip())))
+
+
+    def _trusted_wordlist_lookup() -> dict[str, str]:
+        """Index regular files discovered inside trusted roots.
+
+        Paths used for filesystem operations come only from directory entries
+        under server-configured roots. Request data is used solely as a lookup
+        key and is never passed to Path, open, stat, or another filesystem API.
+        """
+        matches: dict[str, set[str]] = {}
+        for root in _wordlist_allowed_roots():
+            try:
+                with os.scandir(root) as entries:
+                    for index, entry in enumerate(entries):
+                        if index >= 5000:
+                            break
+                        try:
+                            # Do not follow symbolic links supplied by users.
+                            if not entry.is_file(follow_symlinks=False):
+                                continue
+                            candidate = Path(entry.path).resolve(strict=True)
+                            if not candidate.is_relative_to(root):
+                                continue
+                        except (OSError, RuntimeError, ValueError):
+                            continue
+
+                        trusted_path = str(candidate)
+                        aliases = (
+                            entry.path,
+                            trusted_path,
+                            os.path.relpath(trusted_path, str(root)),
+                            entry.name,
+                        )
+                        for alias in aliases:
+                            key = _wordlist_lookup_key(alias)
+                            matches.setdefault(key, set()).add(trusted_path)
+            except OSError:
+                continue
+
+        # A basename/relative alias is accepted only when it names one file.
+        return {
+            key: next(iter(paths))
+            for key, paths in matches.items()
+            if len(paths) == 1
+        }
+
+
     def _resolve_wordlist(path: str | None) -> str | None:
-        """Resolve a dashboard wordlist only inside explicitly trusted directories."""
+        """Resolve a dashboard wordlist from the server-built trusted-file index."""
         bundled = Path(__file__).resolve().parent / "data" / "common_passwords.txt"
         if not path:
             try:
@@ -317,13 +367,9 @@ else:
         if not isinstance(path, str) or not path.strip() or len(path) > 4096:
             return None
         try:
-            candidate = Path(path).expanduser().resolve(strict=True)
-            if not any(candidate.is_relative_to(root)
-                       for root in _wordlist_allowed_roots()):
-                return None
-            if not candidate.is_file():
-                return None
-            return str(candidate)
+            # The submitted value is only compared with pre-discovered aliases.
+            # The returned path is created from a trusted directory entry.
+            return _trusted_wordlist_lookup().get(_wordlist_lookup_key(path))
         except (OSError, RuntimeError, ValueError):
             return None
 
