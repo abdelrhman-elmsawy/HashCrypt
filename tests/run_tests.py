@@ -1772,6 +1772,16 @@ def t_webapp():
     check("stop endpoint marks startup job as stopping",
           response.status_code == 200 and stop_event.is_set()
           and webapp._job.get("state") == "stopping")
+    paused_stop_event = threading.Event()
+    webapp._job.clear()
+    webapp._job.update({
+        "state": "paused", "stop_event": paused_stop_event,
+        "pause_event": threading.Event(),
+    })
+    response = client.post("/stop")
+    check("stop endpoint moves paused job to stopping",
+          response.status_code == 200 and paused_stop_event.is_set()
+          and webapp._job.get("state") == "stopping")
     webapp._job.clear()
     webapp._job.update({"state": "idle"})
 
