@@ -3470,6 +3470,48 @@ def t_dashboard_formats_and_clear_history():
             webapp._job.clear()
             webapp._job.update(original_job if original_job else {"state": "idle"})
 
+
+def t_cli_candidate_budget():
+    print("- Phase 5: CLI candidate budget")
+    from hashcrypt import cli
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    with tempfile.TemporaryDirectory() as directory:
+        wordlist = os.path.join(directory, "budget-words.txt")
+        with open(wordlist, "w", encoding="utf-8") as handle:
+            handle.write("dragon\n")
+        target = hashlib.md5(b"dragon").hexdigest()
+
+        output = StringIO()
+        with redirect_stdout(output):
+            rejected = cli.main([
+                "crack", target, "--algo", "md5", "-w", wordlist,
+                "--brute", "ab", "--lengths", "1", "3",
+                "--max-candidates", "10", "--no-log",
+            ])
+        check("CLI rejects a planned workload above the configured candidate budget",
+              rejected == 2 and "15 > 10" in output.getvalue())
+
+        output = StringIO()
+        with redirect_stdout(output):
+            accepted = cli.main([
+                "crack", target, "--algo", "md5", "-w", wordlist,
+                "--brute", "ab", "--lengths", "1", "3",
+                "--max-candidates", "15", "--no-log",
+            ])
+        check("CLI accepts a workload exactly at the configured budget",
+              accepted == 0 and "PASSWORD" in output.getvalue())
+
+        output = StringIO()
+        with redirect_stdout(output):
+            hard_limit = cli.main([
+                "crack", target, "--algo", "md5", "-w", wordlist,
+                "--max-candidates", "10000001", "--no-log",
+            ])
+        check("CLI enforces the ten-million hard candidate budget",
+              hard_limit == 2 and "10,000,000" in output.getvalue())
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -3479,6 +3521,7 @@ if __name__ == "__main__":
     t_md4_fallback()
     t_storage()
     t_cli_database_errors()
+    t_cli_candidate_budget()
     t_export_and_clear_history()
     t_dashboard_formats_and_clear_history()
     t_cli_encrypted_audit()
