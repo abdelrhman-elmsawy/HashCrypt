@@ -337,6 +337,33 @@
     color:var(--warn); font-size:10px; font-weight:800;
   }
   .security-note p { margin:0; color:#b7a98e; font-size:10px; line-height:1.5; }
+  .estimate-card {
+    margin-top:16px; padding:13px; border:1px solid rgba(148,160,179,.16);
+    border-radius:12px; background:rgba(8,12,19,.38);
+  }
+  .estimate-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+  .estimate-head strong, .estimate-head small { display:block; }
+  .estimate-head strong { font-size:11px; color:#e6ebf3; }
+  .estimate-head small { margin-top:3px; color:var(--muted); font-size:9px; }
+  .estimate-state {
+    flex:0 0 auto; color:#8e9bb0; border:1px solid rgba(148,160,179,.18);
+    border-radius:20px; padding:4px 8px; font-size:8px; font-weight:800; letter-spacing:.10em;
+  }
+  .estimate-state.warning { color:var(--warn); border-color:rgba(233,189,105,.35); background:rgba(233,189,105,.06); }
+  .estimate-state.high { color:var(--bad); border-color:rgba(241,120,120,.35); background:rgba(241,120,120,.06); }
+  .estimate-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:12px; }
+  .estimate-grid > div { min-width:0; }
+  .estimate-grid span, .estimate-grid strong { display:block; }
+  .estimate-grid span { color:#8490a4; font-size:9px; }
+  .estimate-grid strong { margin-top:4px; color:#e8edf5; font:600 11px var(--mono); overflow-wrap:anywhere; }
+  #estimate-note { margin:10px 0 0; color:#8793a7; font-size:9.5px; line-height:1.5; }
+  .estimate-card.warning { border-color:rgba(233,189,105,.32); }
+  .estimate-card.high { border-color:rgba(241,120,120,.34); background:rgba(241,120,120,.035); }
+  .history-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:0 0 14px; }
+  .history-stat { min-width:0; padding:10px 11px; border:1px solid rgba(148,160,179,.13); border-radius:10px; background:rgba(8,12,19,.40); }
+  .history-stat span, .history-stat strong { display:block; }
+  .history-stat span { color:#8692a6; font-size:9px; letter-spacing:.06em; text-transform:uppercase; }
+  .history-stat strong { margin-top:4px; color:#e7ecf4; font:600 13px var(--mono); overflow-wrap:anywhere; }
   .idbox { border-color:rgba(240,100,93,.28); background:rgba(240,100,93,.035); border-style:solid; }
   .idbox .best { color:#ff9289; }
   .pct-row { margin-top:0; align-items:center; }
@@ -383,6 +410,7 @@
     main { padding:0 15px; gap:14px; }
     .card { padding:17px; }
     .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .history-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .history-heading { align-items:center; }
     .pct { font-size:32px; }
     #toast { left:15px; right:15px; bottom:15px; text-align:center; }
@@ -480,6 +508,19 @@
           </div>
         </div>
 
+        <div class="estimate-card" id="estimate-box" aria-live="polite">
+          <div class="estimate-head">
+            <div><strong>Search space preview</strong><small>Brute-force fallback · before launch</small></div>
+            <span class="estimate-state" id="estimate-state">WAITING</span>
+          </div>
+          <div class="estimate-grid">
+            <div><span>Per algorithm</span><strong id="estimate-each">—</strong></div>
+            <div><span>Algorithms</span><strong id="estimate-algorithms">—</strong></div>
+            <div><span>Total candidates</span><strong id="estimate-total">—</strong></div>
+          </div>
+          <p id="estimate-note">Enter a target hash and charset to preview the search space.</p>
+        </div>
+
         <div class="row">
           <button class="btn-primary" id="go" type="submit"><span aria-hidden="true">▶</span> Start audit</button>
           <button class="btn-stop" id="stopbtn" type="button" disabled
@@ -512,6 +553,12 @@
 
     <div class="card">
       <div class="card-heading history-heading"><div><h2>Audit history</h2><p class="card-subtitle">Latest 25 algorithm passes recorded locally</p></div><button class="btn-refresh" type="button" onclick="loadHistory()">Refresh</button></div>
+      <div class="history-stats" id="history-stats" aria-label="All-time audit statistics">
+        <div class="history-stat"><span>Audit passes</span><strong id="hs-sessions">—</strong></div>
+        <div class="history-stat"><span>Recovered</span><strong id="hs-recovered">—</strong></div>
+        <div class="history-stat"><span>Success rate</span><strong id="hs-success">—</strong></div>
+        <div class="history-stat"><span>Total attempts</span><strong id="hs-attempts">—</strong></div>
+      </div>
       <div style="overflow-x:auto;">
         <table>
           <thead><tr>
