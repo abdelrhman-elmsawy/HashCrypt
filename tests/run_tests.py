@@ -255,6 +255,8 @@ def t_webapp():
     check("dashboard rejects cross-origin POSTs", response.status_code == 403)
     response = client.post("/identify", data="not-json", content_type="text/plain")
     check("identify handles non-JSON input", response.status_code == 400)
+    response = client.post("/identify", json=["not", "an", "object"])
+    check("identify handles JSON arrays safely", response.status_code == 400)
     response = client.post("/crack", data={"hash": "abc", "threads": "invalid"})
     check("crack rejects malformed worker count", response.status_code == 400)
     response = client.post("/crack", data={"hash": "abc", "algo": "unknown-algorithm"})
