@@ -4,6 +4,8 @@
 
 **Current version: 2.3.0** · Supports Python 3.9–3.13.
 
+[![CI](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abdelrhman-elmsawy/HashCrypt/actions)
+
 > **Authorized-use notice:** HashCrypt is intended for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. Do not use it to access accounts, systems, or data without permission. You are responsible for complying with applicable laws and rules.
 
 <p align="center">
@@ -478,7 +480,7 @@ python tests/run_tests.py
 
 The tests cover hash identification, supported dictionary and brute-force paths, multiprocessing, salt handling, mixed-algorithm one-pass hashlist mode, NTLM/MD4 fallback reference vectors, and SQLite audit storage.
 
-The GitHub Actions workflow is configured to test the supported Python matrix (3.9 through 3.13). A green workflow indicates that the automated checks completed successfully for the configured environments.
+The GitHub Actions workflow is configured to test the supported Python matrix (3.9 through 3.13). A green workflow indicates that the automated checks completed successfully for the configured environments. See the [latest GitHub Actions runs](https://github.com/abdelrhman-elmsawy/HashCrypt/actions) for live status and job logs.
 
 ## Current Limitations
 
