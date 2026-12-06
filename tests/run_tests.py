@@ -288,6 +288,8 @@ def t_webapp():
     except SystemExit:
         bind_rejected = True
     check("dashboard refuses non-loopback bind", bind_rejected)
+    check("invalid explicit wordlist is not silently replaced",
+          webapp._resolve_wordlist("definitely-missing-wordlist.txt") is None)
 
 if __name__ == "__main__":
     print("HashCrypt self-tests")
