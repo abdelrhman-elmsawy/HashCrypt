@@ -367,20 +367,25 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
     aborted = False
 
     if workers <= 1 or total <= 1 or (not use_processes):
-        globals()["_STOP_HIT"] = (stop.is_set if stop is not None else _STOP_HIT)
+        previous_stop_hit = _STOP_HIT
+        globals()["_STOP_HIT"] = (stop.is_set if stop is not None else previous_stop_hit)
         progress = _ThreadProgress(total, progress_callback)
         found = None
         try:
             for block in _chunkify(words, workers * 4):
+                if stop is not None and stop.is_set():
+                    aborted = True
+                    break
                 found = _probe_block(block, target_hash, algorithm, salt, position, progress)
                 if found:
                     break
         except SearchAborted:
             aborted = True
-        globals()["_STOP_HIT"] = _STOP_HIT  # restore
+        finally:
+            globals()["_STOP_HIT"] = previous_stop_hit
         attempts = progress.count
-        engine = "threading"
-        worker_count = max(1, workers)
+        engine = "sequential"
+        worker_count = 1
     elif use_processes:
         if not _MP_AVAILABLE:
             raise RuntimeError("multiprocessing unavailable on this platform")
@@ -557,24 +562,29 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
         attempts = counter.value
         engine = "multiprocessing"
     else:
-        globals()["_STOP_HIT"] = (stop.is_set if stop is not None else _STOP_HIT)
+        previous_stop_hit = _STOP_HIT
+        globals()["_STOP_HIT"] = (stop.is_set if stop is not None else previous_stop_hit)
         progress = _ThreadProgress(total, progress_callback)
-        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-            futures = [
-                pool.submit(_probe_brute_slice, n, a, b, charset,
-                            target_hash, algorithm, salt, position, progress)
-                for n, a, b in slices
-            ]
-            try:
-                for fut in futures:
-                    hit = fut.result()
-                    if hit and not found:
-                        found = hit
-            except SearchAborted:
-                aborted = True
-                for f in futures:
-                    f.cancel()
-        globals()["_STOP_HIT"] = _STOP_HIT
+        try:
+            with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+                futures = [
+                    pool.submit(_probe_brute_slice, n, a, b, charset,
+                                target_hash, algorithm, salt, position, progress)
+                    for n, a, b in slices
+                ]
+                try:
+                    for fut in futures:
+                        hit = fut.result()
+                        if hit and not found:
+                            found = hit
+                except SearchAborted:
+                    aborted = True
+                    if stop is not None:
+                        stop.set()
+                    for f in futures:
+                        f.cancel()
+        finally:
+            globals()["_STOP_HIT"] = previous_stop_hit
         attempts = progress.count
         engine = "threading"
 
