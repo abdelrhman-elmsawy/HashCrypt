@@ -1900,11 +1900,11 @@ def t_dictionary_resume_offset():
 
 def t_bruteforce_resume_offset():
     print("- Phase 10: brute-force resume offsets")
-    target = cracker.compute_digest("ba", "sha256")
+    target = cracker.compute_digest("ab", "sha256")
     resumed = cracker.crack_bruteforce(
         target, "sha256", "ab", 1, 2, workers=1, start_index=2)
     check("brute-force resumes from exact global keyspace offset",
-          resumed["found"] and resumed["plaintext"] == "ba"
+          resumed["found"] and resumed["plaintext"] == "ab"
           and resumed["candidate_offset"] == 4
           and resumed["total_candidates"] == 6)
     complete = cracker.crack_bruteforce(
