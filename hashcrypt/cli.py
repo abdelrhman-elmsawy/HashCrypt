@@ -334,7 +334,7 @@ def cmd_crack(args) -> int:
         # ---- dictionary passes ------------------------------------------------
         passes = []
         if words:
-            passes = ["md5", "ntlm"] if algos is None else [algos[0]]
+            passes = ["md5", "ntlm", "md4"] if algos is None else [algos[0]]
 
         all_found = None
         for algo in passes:
