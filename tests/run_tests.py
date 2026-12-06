@@ -640,6 +640,28 @@ def t_webapp():
           and webapp._job.get("state") == "stopping")
     webapp._job.clear()
     webapp._job.update({"state": "idle"})
+
+    original_thread = webapp.threading.Thread
+    class FailingWorkerThread:
+        def __init__(self, *args, **kwargs):
+            pass
+        def start(self):
+            raise RuntimeError("simulated worker startup failure")
+    webapp.threading.Thread = FailingWorkerThread
+    try:
+        response = client.post("/crack", data={
+            "hash": hashlib.md5(b"demo").hexdigest(),
+        })
+        check("dashboard reports worker thread startup failures",
+              response.status_code == 503
+              and webapp._job.get("state") == "error"
+              and "simulated worker startup failure" in
+              webapp._job.get("error", ""))
+    finally:
+        webapp.threading.Thread = original_thread
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+
     response = client.post("/identify", json={"hash": hashlib.md5(b"demo").hexdigest()})
     check("identify JSON request", response.status_code == 200)
     response = client.post(
