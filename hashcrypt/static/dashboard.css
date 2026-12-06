@@ -820,3 +820,15 @@ html[data-theme="light"] .estimate-grid strong {
   .changelog-release-head h2{font-size:18px}
   .changelog-back{display:none}
 }
+
+
+/* ---------- controlled dashboard uploads ---------- */
+.file-upload-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 12px}
+.file-upload-row input[type=file]{min-width:0;max-width:100%;flex:1 1 220px;color:var(--muted);font:10px var(--mono)}
+.file-upload-row input[type=file]::file-selector-button{
+  margin-right:8px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;
+  background:var(--panel2);color:var(--txt);font:700 10px var(--mono);cursor:pointer
+}
+.file-upload-row button{padding:8px 11px;font-size:10px;white-space:nowrap}
+.upload-status{flex:1 1 100%;min-width:0;color:var(--muted);font:10px/1.5 var(--mono);overflow-wrap:anywhere}
+.upload-status:empty{display:none}
