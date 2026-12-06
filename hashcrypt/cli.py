@@ -276,6 +276,28 @@ def _bundled_wordlist_path() -> str:
                         "data", "common_passwords.txt")
 
 
+def _prompt_encryption_passphrase(confirm: bool = False) -> str:
+    """Get a passphrase without putting it in shell history or process arguments."""
+    passphrase = os.environ.get("HASHCRYPT_ENCRYPTION_PASSPHRASE")
+    if not passphrase:
+        from getpass import getpass
+        passphrase = getpass("HashCrypt audit encryption passphrase: ")
+        if confirm:
+            repeated = getpass("Confirm encryption passphrase: ")
+            if passphrase != repeated:
+                raise ValueError("passphrases do not match")
+    if len(passphrase) < 12:
+        raise ValueError("encryption passphrase must contain at least 12 characters")
+    try:
+        import cryptography  # noqa: F401
+    except ImportError as exc:
+        raise ValueError(
+            "encrypted audit storage requires the optional dependency; "
+            "install with: pip install hashcrypt[secure]"
+        ) from exc
+    return passphrase
+
+
 def cmd_crack(args) -> int:
     """Run a full cracking session: identify → attack → report → audit-log."""
     # Validate CLI values before loading files, opening the audit DB, or starting work.
@@ -350,10 +372,20 @@ def cmd_crack(args) -> int:
         return 2
 
     stop = threading.Event()
+    encryption_passphrase = None
+    if getattr(args, "encrypt_plaintext", False) and not args.no_log:
+        try:
+            encryption_passphrase = _prompt_encryption_passphrase(confirm=True)
+        except ValueError as e:
+            print(f"{RED}[!] {e}{RESET}")
+            return 2
+
     db = None
     if not args.no_log:
         try:
-            db = storage.AuditDB(args.db, store_plaintext=args.store_plaintext)
+            db = storage.AuditDB(
+                args.db, store_plaintext=getattr(args, "store_plaintext", False),
+                encryption_passphrase=encryption_passphrase)
         except (OSError, sqlite3.Error) as e:
             print(f"{YELLOW}[!] Could not open audit DB ({e}); continuing without "
                   "logging.{RESET}")
@@ -469,7 +501,7 @@ def cmd_crack(args) -> int:
                     ))
                 if all_found:
                     print(f"{DIM}[i] Audit pass record(s) saved to {args.db}{RESET}")
-            except (OSError, sqlite3.Error) as e:
+            except (OSError, sqlite3.Error, storage.AuditEncryptionError) as e:
                 print(f"{YELLOW}[!] Audit logging failed ({e}); "
                       "the scan result is still available but was not fully saved.{RESET}")
         return ret
@@ -495,6 +527,13 @@ def cmd_hashlist(args) -> int:
     except (OSError, ValueError) as exc:
         print(f"{RED}[!] {exc}{RESET}")
         return 2
+    encryption_passphrase = None
+    if getattr(args, "encrypt_plaintext", False) and not args.no_log:
+        try:
+            encryption_passphrase = _prompt_encryption_passphrase(confirm=True)
+        except ValueError as exc:
+            print(f"{RED}[!] {exc}{RESET}")
+            return 2
     print(f"{c_C('[*] Targets')}    : {len(targets):,} unique {algorithm} hashes")
     print(f"{c_C('[*] Wordlist')}   : {len(words):,} unique candidates")
     stop = threading.Event()
@@ -514,7 +553,9 @@ def cmd_hashlist(args) -> int:
     if not args.no_log:
         db = None
         try:
-            db = storage.AuditDB(args.db, store_plaintext=args.store_plaintext)
+            db = storage.AuditDB(
+                args.db, store_plaintext=getattr(args, "store_plaintext", False),
+                encryption_passphrase=encryption_passphrase)
             db.log_wordlist(args.wordlist, len(words))
             for target in targets:
                 plaintext = result["matches"].get(target)
@@ -526,7 +567,7 @@ def cmd_hashlist(args) -> int:
                     workers=1, engine="sequential", wordlist=args.wordlist,
                     salt_used=args.salt, user_note=args.note))
             print(f"{DIM}[i] Audit records saved to {args.db}{RESET}")
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error, storage.AuditEncryptionError) as exc:
             print(f"{YELLOW}[!] Audit logging failed: {exc}{RESET}")
         finally:
             if db is not None:
@@ -542,8 +583,13 @@ def cmd_history(args) -> int:
         print(f"{YELLOW}No audit database yet at {args.db}{RESET}")
         return 0
     try:
-        storage.print_history(args.db, args.limit, args.found_only, args.algo)
-    except (OSError, sqlite3.Error) as e:
+        encryption_passphrase = None
+        if getattr(args, "decrypt_plaintext", False):
+            encryption_passphrase = _prompt_encryption_passphrase(confirm=False)
+        storage.print_history(
+            args.db, args.limit, args.found_only, args.algo,
+            encryption_passphrase=encryption_passphrase)
+    except (OSError, sqlite3.Error, storage.AuditEncryptionError, ValueError) as e:
         print(f"{RED}[!] Could not read audit history: {e}{RESET}")
         return 2
     return 0
@@ -556,7 +602,7 @@ def cmd_stats(args) -> int:
         return 0
     try:
         db = storage.AuditDB(args.db)
-    except (OSError, sqlite3.Error) as e:
+    except (OSError, sqlite3.Error, storage.AuditEncryptionError) as e:
         print(f"{RED}[!] Could not open audit database: {e}{RESET}")
         return 2
     try:
@@ -683,8 +729,11 @@ def main(argv=None) -> int:
     p_crack.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
     p_crack.add_argument("--no-log", action="store_true",
                          help="skip writing to the audit database")
-    p_crack.add_argument("--store-plaintext", action="store_true",
-                         help="explicitly store recovered plaintext in the audit database (sensitive)")
+    p_crack_privacy = p_crack.add_mutually_exclusive_group()
+    p_crack_privacy.add_argument("--store-plaintext", action="store_true",
+                                 help="store recovered plaintext without encryption (highly sensitive)")
+    p_crack_privacy.add_argument("--encrypt-plaintext", action="store_true",
+                                 help="encrypt recovered plaintext at rest using a passphrase prompt")
     p_crack.add_argument("--note", help="free-text note stored with the audit record")
     p_crack.add_argument("--rules", nargs="+", choices=list(RULES) + ["all"],
                          help="apply bounded dictionary mutations: " + ", ".join(RULES) + ", all")
@@ -697,8 +746,11 @@ def main(argv=None) -> int:
     p_hashlist.add_argument("--salt-pos", choices=["append", "prepend"], default="append")
     p_hashlist.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
     p_hashlist.add_argument("--no-log", action="store_true", help="skip audit database writes")
-    p_hashlist.add_argument("--store-plaintext", action="store_true",
-                            help="explicitly store recovered plaintext (sensitive)")
+    p_hashlist_privacy = p_hashlist.add_mutually_exclusive_group()
+    p_hashlist_privacy.add_argument("--store-plaintext", action="store_true",
+                                    help="store recovered plaintext without encryption (highly sensitive)")
+    p_hashlist_privacy.add_argument("--encrypt-plaintext", action="store_true",
+                                    help="encrypt recovered plaintext at rest using a passphrase prompt")
     p_hashlist.add_argument("--note", help="free-text audit note")
 
     p_hist = sub.add_parser("history", help="review saved audit records")
@@ -706,6 +758,8 @@ def main(argv=None) -> int:
     p_hist.add_argument("--algo")
     p_hist.add_argument("--limit", type=int, default=25)
     p_hist.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
+    p_hist.add_argument("--decrypt-plaintext", action="store_true",
+                        help="prompt for a passphrase to unlock encrypted audit plaintext")
 
     p_stats = sub.add_parser("stats", help="aggregate audit-pass statistics")
     p_stats.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
