@@ -2484,6 +2484,28 @@ def t_hashlist():
               ripemd_loaded == [ripemd_target]
               and ripemd_search["matches"].get(ripemd_target) == "alpha")
 
+        # Salted hashlist entries use a single explicit algorithm and ordering.
+        salted_hash = hashlib.sha1(("known-salt" + "beta").encode("utf-8")).hexdigest()
+        salted_path = os.path.join(d, "salted-targets.txt")
+        with open(salted_path, "w", encoding="utf-8") as fh:
+            fh.write(salted_hash + "\\n")
+        salted_loaded = load_hashlist(salted_path, "sha1_salt_pass")
+        salted_search = search_hashlist(
+            salted_loaded, "sha1_salt_pass", words,
+            salt="known-salt", position="prepend")
+        check("hashlist supports explicit salt+password format",
+              salted_search["matches"].get(salted_hash) == "known-saltbeta")
+
+        lm_full = cracker.compute_digest("secret7", "lm")
+        lm_short_path = os.path.join(d, "lm-short-targets.txt")
+        with open(lm_short_path, "w", encoding="utf-8") as fh:
+            fh.write(lm_full[:16] + "\\n")
+        lm_short_loaded = load_hashlist(lm_short_path, "lm")
+        lm_short_search = search_hashlist(lm_short_loaded, "lm", ["wrong", "secret7"])
+        check("hashlist accepts and verifies a 16-character LM half hash",
+              lm_short_loaded == [lm_full[:16]]
+              and lm_short_search["matches"].get(lm_full[:16]) == "secret7")
+
         # Exercise the actual CLI persistence path, not only the search helper.
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(targets[0] + "\n" + targets[1] + "\n")
