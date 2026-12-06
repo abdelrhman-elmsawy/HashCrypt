@@ -87,6 +87,7 @@ The identifier recognizes additional formats and markers, including bcrypt, Unix
 - Python 3.9 or newer.
 - Git (to clone the repository).
 - Flask 2.3 or newer only if you want to use the web dashboard.
+- The optional `secure` extra installs `cryptography` for AES-GCM encrypted audit plaintext.
 - No third-party dependencies are required for the core CLI and candidate-search engine; they use the Python standard library.
 
 ## Installation
@@ -106,6 +107,12 @@ python -m pip install -e .
 
 # Optional: install Flask for the web dashboard
 python -m pip install -e ".[web]"
+
+# Optional: encrypted audit plaintext storage
+python -m pip install -e ".[secure]"
+
+# Or install both optional features together
+python -m pip install -e ".[web,secure]"
 ```
 
 ### Linux / Kali Linux
@@ -333,7 +340,13 @@ The audit data includes fields such as:
 - Worker count, execution engine, and wordlist path.
 - Optional salt and user note.
 
-The database is created automatically when an audit pass is logged. In auto mode, a single user-requested run may produce one audit row for each algorithm/search pass. Recovered plaintext is kept in memory during the active run but is omitted from the audit database by default. To explicitly opt in for a controlled lab, pass `--store-plaintext` to `hashcrypt crack`; treat that database as sensitive. Existing database rows are not retroactively modified. The database is intentionally excluded from version control.
+The database is created automatically when an audit pass is logged. In auto mode, a single user-requested run may produce one audit row for each algorithm/search pass. Recovered plaintext is kept in memory during the active run but is omitted from the audit database by default.
+
+For a controlled lab that needs to retain recovered values, install the optional encryption support with `python -m pip install -e ".[secure]"` and use `--encrypt-plaintext` with `hashcrypt crack` or `hashcrypt hashlist`. HashCrypt prompts for a passphrase twice (or reads `HASHCRYPT_ENCRYPTION_PASSPHRASE` from the process environment), requires at least 12 characters, and encrypts each value using AES-256-GCM with a fresh random nonce and salt. The key is derived with PBKDF2-HMAC-SHA256 (600,000 iterations); the encrypted record is authenticated against its algorithm and target hash. The passphrase is never written to SQLite.
+
+Use `hashcrypt history --decrypt-plaintext` to unlock encrypted values in CLI history. For the dashboard and exports, set `HASHCRYPT_ENCRYPTION_PASSPHRASE` before starting HashCrypt; without it, encrypted values remain hidden and the history shows `[encrypted]`. Losing the passphrase means the encrypted plaintext cannot be recovered. Existing database rows are not retroactively encrypted or modified.
+
+The older `--store-plaintext` flag remains available for explicit unencrypted storage and is mutually exclusive with `--encrypt-plaintext`; treat such a database as highly sensitive. Encryption applies to recovered plaintext values only, not to target hashes, notes, wordlist paths, or other audit metadata. The database is intentionally excluded from version control.
 
 The dashboard history can be filtered by algorithm, result, a partial target hash, and an inclusive UTC date range. The table displays the newest 25 matches; **Export CSV** downloads every row matching the active filters. The export contains all audit columns, including plaintext only when it was explicitly stored, and should be handled as sensitive local audit data.
 
