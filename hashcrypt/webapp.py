@@ -309,8 +309,13 @@ else:
 
 
     def _wordlist_lookup_key(value: str) -> str:
-        """Normalize a display path for comparison without touching the filesystem."""
-        return os.path.normcase(os.path.normpath(os.path.expanduser(value.strip())))
+        """Normalize a display string for dictionary comparison, not path resolution."""
+        key = value.strip().replace("\\\\", "/")
+        while "//" in key:
+            key = key.replace("//", "/")
+        while key.startswith("./"):
+            key = key[2:]
+        return key.casefold() if os.name == "nt" else key
 
 
     def _trusted_wordlist_lookup() -> dict[str, str]:
