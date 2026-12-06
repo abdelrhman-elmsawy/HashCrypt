@@ -492,6 +492,7 @@ function refreshStatus() {
     }
     loadHistory();
   }).catch(() => {
+    if (requestVersion !== statusRequestVersion || sessionActionInFlight) return;
     if (!pollNetworkErrorShown) {
       toast("connection to dashboard lost; retrying status…");
       pollNetworkErrorShown = true;
