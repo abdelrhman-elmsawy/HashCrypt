@@ -96,7 +96,7 @@ def main() -> int:
     bcrypt_target = bcrypt_handler.using(rounds=4).hash(known_plaintext)
     with tempfile.TemporaryDirectory(prefix="hashcrypt-adaptive-smoke-") as adaptive_dir:
         adaptive_wordlist = Path(adaptive_dir) / "adaptive-wordlist.txt"
-        adaptive_wordlist.write_text(known_plaintext + "\\n", encoding="utf-8")
+        adaptive_wordlist.write_text(known_plaintext + "\n", encoding="utf-8")
         adaptive = subprocess.run(
             [
                 str(executable), "--no-color", "crack", bcrypt_target,
@@ -108,7 +108,7 @@ def main() -> int:
         )
         if adaptive.returncode != 0 or known_plaintext not in adaptive.stdout:
             raise SystemExit(
-                "bundled adaptive bcrypt verification failed:\\n"
+                "bundled adaptive bcrypt verification failed:\n"
                 + adaptive.stdout + adaptive.stderr
             )
 
