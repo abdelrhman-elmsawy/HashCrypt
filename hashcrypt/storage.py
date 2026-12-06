@@ -101,7 +101,7 @@ class AuditEncryptionError(ValueError):
     """Raised when encrypted audit plaintext cannot be stored or unlocked."""
 
 
-_ENCRYPTION_MAGIC = b"HCPT\\x01"
+_ENCRYPTION_MAGIC = b"HCPT\x01"
 _ENCRYPTION_AAD = b"HashCrypt audit plaintext v1"
 _ENCRYPTION_KDF_ITERATIONS = 600_000
 
