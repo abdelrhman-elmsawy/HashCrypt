@@ -2287,7 +2287,7 @@ def t_webapp_multi_algorithm_audit():
             ]
             with open(mixed_hashlist_path, "w", encoding="utf-8") as handle:
                 for algorithm, digest in mixed_targets:
-                    handle.write(f"{algorithm}:{digest}\\n")
+                    handle.write(f"{algorithm}:{digest}\n")
             webapp._job.clear()
             webapp._job.update({"state": "idle"})
             mixed_response = client.post("/hashlist", data={
@@ -2688,10 +2688,10 @@ def t_hashlist():
     ]
     mixed_path = os.path.join(d, "mixed-targets.txt")
     with open(mixed_path, "w", encoding="utf-8") as fh:
-        fh.write("# mixed algorithm fixture\\n")
+        fh.write("# mixed algorithm fixture\n")
         for algorithm, target in mixed_targets:
-            fh.write(f"{algorithm}:{target}\\n")
-        fh.write(f"md5:{mixed_targets[0][1].upper()}\\n")
+            fh.write(f"{algorithm}:{target}\n")
+        fh.write(f"md5:{mixed_targets[0][1].upper()}\n")
     from hashcrypt.hashlist import load_mixed_hashlist, search_mixed_hashlist
     mixed_loaded = load_mixed_hashlist(mixed_path)
     check("mixed hashlist parses algorithm-qualified targets and deduplicates per algorithm",
@@ -2707,7 +2707,7 @@ def t_hashlist():
 
     fallback_path = os.path.join(d, "fallback-targets.txt")
     with open(fallback_path, "w", encoding="utf-8") as fh:
-        fh.write(mixed_targets[0][1] + "\\n")
+        fh.write(mixed_targets[0][1] + "\n")
     fallback_loaded = load_mixed_hashlist(fallback_path, default_algorithm="MD5")
     check("mixed parser preserves legacy bare-hash files with a default algorithm",
           fallback_loaded == [mixed_targets[0]])
@@ -2721,7 +2721,7 @@ def t_hashlist():
 
     malformed_path = os.path.join(d, "malformed-mixed.txt")
     with open(malformed_path, "w", encoding="utf-8") as fh:
-        fh.write("unknown-algorithm:" + mixed_targets[0][1] + "\\n")
+        fh.write("unknown-algorithm:" + mixed_targets[0][1] + "\n")
     try:
         load_mixed_hashlist(malformed_path)
         unknown_algorithm_rejected = False
@@ -2732,7 +2732,7 @@ def t_hashlist():
 
     adaptive_path = os.path.join(d, "adaptive-mixed.txt")
     with open(adaptive_path, "w", encoding="utf-8") as fh:
-        fh.write("bcrypt:$2b$04$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ab\\n")
+        fh.write("bcrypt:$2b$04$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ab\n")
     try:
         load_mixed_hashlist(adaptive_path)
         adaptive_mixed_rejected = False
@@ -2744,7 +2744,7 @@ def t_hashlist():
     mixed_cli_path = os.path.join(d, "mixed-cli.txt")
     with open(mixed_cli_path, "w", encoding="utf-8") as fh:
         for algorithm, target in mixed_targets[:3]:
-            fh.write(f"{algorithm}:{target}\\n")
+            fh.write(f"{algorithm}:{target}\n")
     mixed_db_path = os.path.join(d, "mixed-cli-audit.db")
     mixed_args = SimpleNamespace(
         algo=None, hashlist=mixed_cli_path, wordlist=wordlist_path,
