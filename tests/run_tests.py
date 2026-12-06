@@ -12,6 +12,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
+from datetime import datetime, timedelta, timezone
 import time
 from types import SimpleNamespace
 
@@ -983,6 +984,11 @@ def t_webapp():
           and 'id="history-from"' in dashboard_html
           and 'function exportHistory()' in dashboard_html
           and '"/history/export"' in dashboard_html)
+    check("dashboard renders algorithm comparison and daily trend reports",
+          'id="algo-report-rows"' in dashboard_html
+          and 'id="daily-trend"' in dashboard_html
+          and 'id="report-days"' in dashboard_html
+          and 'fetch("/reports?days="' in dashboard_html)
     response = client.get("/status")
     check("initial job state is idle", response.status_code == 200 and response.get_json()["state"] == "idle")
     response = client.get("/status", headers={"Host": "attacker.example"})
@@ -1422,6 +1428,133 @@ def t_webapp_estimate_and_stats():
         webapp.storage.AuditDB = original_audit_db
 
 
+
+def t_webapp_reports():
+    print("- Phase 5: algorithm comparison and daily audit trend")
+    from hashcrypt import webapp
+    if webapp.Flask is None:
+        check("dashboard reports require Flask", False)
+        return
+
+    original_audit_db = webapp.storage.AuditDB
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+
+    with tempfile.TemporaryDirectory() as d:
+        db_path = os.path.join(d, "dashboard-reports.db")
+        seed_db = original_audit_db(db_path, store_plaintext=True)
+        seed_records = [
+            ("md5", "a" * 32, True, 20, 0.5, 40.0, today),
+            ("md5", "b" * 32, False, 5, 1.5, 3.0, yesterday),
+            ("sha256", "c" * 64, True, 9, 0.3, 30.0, today),
+        ]
+        for algorithm, target, found, attempts, elapsed, rate, day in seed_records:
+            row_id = seed_db.log_session(storage.AuditRecord(
+                algorithm=algorithm,
+                target_hash=target,
+                method="dictionary",
+                found=found,
+                plaintext="lab-value" if found else None,
+                attempts=attempts,
+                total_candidates=attempts + 2,
+                elapsed_sec=elapsed,
+                rate_hps=rate,
+                workers=1,
+                engine="sequential",
+            ))
+            seed_db._conn.execute(
+                "UPDATE crack_sessions SET ts_utc = ? WHERE id = ?",
+                (f"{day.isoformat()} 12:00:00 UTC", row_id),
+            )
+        seed_db._conn.commit()
+
+        direct = seed_db.reports(days=7)
+        check("storage reports algorithm aggregates with recovery rate and speed",
+              len(direct["algorithms"]) == 2
+              and direct["algorithms"][0]["algorithm"] == "md5"
+              and direct["algorithms"][0]["passes"] == 2
+              and direct["algorithms"][0]["recovered"] == 1
+              and direct["algorithms"][0]["failed"] == 1
+              and direct["algorithms"][0]["attempts"] == 25
+              and direct["algorithms"][0]["success_rate"] == 50.0
+              and direct["algorithms"][0]["average_elapsed"] == 1.0
+              and direct["algorithms"][0]["average_rate"] == 21.5
+              and direct["algorithms"][0]["peak_rate"] == 40.0)
+        check("storage reports produce a gap-filled UTC daily series",
+              len(direct["daily"]) == 7
+              and direct["daily"][-1]["day"] == today.isoformat()
+              and direct["daily"][-1]["passes"] == 2
+              and direct["daily"][-1]["recovered"] == 2
+              and direct["daily"][-1]["attempts"] == 29
+              and direct["daily"][-2]["day"] == yesterday.isoformat()
+              and direct["daily"][-2]["passes"] == 1
+              and direct["daily"][-2]["failed"] == 1
+              and sum(1 for day in direct["daily"] if day["passes"] == 0) == 5)
+        try:
+            seed_db.reports(days=14)
+        except ValueError:
+            invalid_period = True
+        else:
+            invalid_period = False
+        check("storage rejects unsupported analytics periods", invalid_period)
+        seed_db.close()
+
+        webapp.storage.AuditDB = lambda: original_audit_db(db_path)
+        try:
+            client = webapp.app.test_client()
+            response = client.get("/reports?days=7")
+            report = response.get_json()
+            check("reports API returns algorithm comparisons and date range",
+                  response.status_code == 200
+                  and report.get("days") == 7
+                  and report.get("from") == (today - timedelta(days=6)).isoformat()
+                  and report.get("to") == today.isoformat()
+                  and len(report.get("algorithms", [])) == 2)
+            check("reports API returns all requested dates including zero days",
+                  len(report.get("daily", [])) == 7
+                  and sum(1 for day in report["daily"] if day["passes"] == 0) == 5)
+
+            response = client.get("/reports?days=30")
+            thirty = response.get_json()
+            check("reports API supports 30-day trend periods",
+                  response.status_code == 200
+                  and thirty.get("days") == 30
+                  and len(thirty.get("daily", [])) == 30)
+            response = client.get("/reports?days=90")
+            ninety = response.get_json()
+            check("reports API supports 90-day trend periods",
+                  response.status_code == 200
+                  and ninety.get("days") == 90
+                  and len(ninety.get("daily", [])) == 90)
+
+            for query in ("/reports?days=0", "/reports?days=14",
+                          "/reports?days=abc"):
+                response = client.get(query)
+                check(f"reports API rejects invalid period ({query})",
+                      response.status_code == 400)
+
+            response = client.get(
+                "/reports", headers={"Host": "attacker.example"})
+            check("reports API rejects non-loopback Host headers",
+                  response.status_code == 403)
+        finally:
+            webapp.storage.AuditDB = original_audit_db
+
+    original_audit_db = webapp.storage.AuditDB
+    class FailingReportsDB:
+        def __init__(self, *args, **kwargs):
+            raise OSError("simulated reports database failure")
+    webapp.storage.AuditDB = FailingReportsDB
+    try:
+        response = webapp.app.test_client().get("/reports")
+        check("reports API handles audit storage failures safely",
+              response.status_code == 503
+              and "simulated reports database failure" in
+              response.get_json().get("error", ""))
+    finally:
+        webapp.storage.AuditDB = original_audit_db
+
+
 def t_webapp_multi_algorithm_audit():
     print("- Phase 5: multi-algorithm dashboard audit")
     from hashcrypt import webapp
@@ -1628,6 +1761,7 @@ if __name__ == "__main__":
     t_webapp()
     t_webapp_estimate_and_stats()
     t_webapp_history_filters_and_export()
+    t_webapp_reports()
     t_webapp_multi_algorithm_audit()
 
     print(f"\n{PASS} passed, {FAIL} failed")
