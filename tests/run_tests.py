@@ -63,7 +63,7 @@ def t_identifier():
           invalid_bcrypt_cost.best != "bcrypt")
 
     dcc2 = identifier.analyze_hash(
-        "$DCC2$10240#tom#e4e938d12fe5974dc42a90120bd9c90f")
+        "$DCC2$10240#tom#domain#e4e938d12fe5974dc42a90120bd9c90f")
     check("complete DCC2 structure is identified",
           dcc2.best == "MS Cache 2 (DCC2)")
     malformed_dcc2 = identifier.analyze_hash(
