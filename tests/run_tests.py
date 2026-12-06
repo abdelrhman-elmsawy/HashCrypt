@@ -1479,6 +1479,10 @@ def t_webapp():
     check("dashboard includes responsive and reduced-motion styles",
           "@media (max-width: 640px)" in dashboard_css
           and "prefers-reduced-motion: reduce" in dashboard_css)
+    check("dashboard analytics tables are keyboard-accessible scroll regions",
+          'class="algo-report-wrap responsive-table-wrap" role="region" aria-label="Algorithm comparison results" tabindex="0"' in dashboard_html
+          and 'class="benchmark-results responsive-table-wrap" id="benchmark-results" role="region" aria-label="Benchmark results" tabindex="0" aria-live="polite"' in dashboard_html
+          and "-webkit-overflow-scrolling:touch" in dashboard_css)
     check("dashboard clipboard reports success only after copy resolves",
           "await navigator.clipboard.writeText(t)" in dashboard_js
           and "Copy failed. Select the value and copy it manually." in dashboard_js)
