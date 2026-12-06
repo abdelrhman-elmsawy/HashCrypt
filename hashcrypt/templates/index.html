@@ -66,6 +66,11 @@
                  placeholder="hashes.txt inside a trusted directory"
                  autocomplete="off">
           <div class="field-help">Use algorithm:hash per line for mixed formats (for example md5:... or sha256:...). Bare hashes use the default algorithm below. Adaptive and salted formats remain single-format workflows.</div>
+          <div class="file-upload-row">
+            <input id="hashlist-file" type="file" accept=".txt,.lst,.hash,.hashlist,text/plain">
+            <button class="btn-refresh" id="hashlist-upload-button" type="button" onclick="uploadDashboardFile('hashlist')">Upload hashlist</button>
+            <span class="upload-status" id="hashlist-upload-status" role="status" aria-live="polite"></span>
+          </div>
         </div>
         <div class="field-help" id="hash-help">Paste the complete value. Identification scores are heuristic hints, not proof of the algorithm.</div>
         <div class="idbox" id="idbox" aria-live="polite"></div>
@@ -74,6 +79,11 @@
         <input id="wordlist" type="text" spellcheck="false"
                placeholder="Blank uses the bundled demo list" autocomplete="off">
         <div class="field-help">Use a wordlist you own or are authorized to test. Large lists are best handled by the CLI.</div>
+        <div class="file-upload-row">
+          <input id="wordlist-file" type="file" accept=".txt,.lst,.wordlist,text/plain">
+          <button class="btn-refresh" id="wordlist-upload-button" type="button" onclick="uploadDashboardFile('wordlist')">Upload wordlist</button>
+          <span class="upload-status" id="wordlist-upload-status" role="status" aria-live="polite"></span>
+        </div>
 
         <label for="algo">Default hash algorithm <span class="optional">OPTIONAL FOR MIXED FILES</span></label>
         <input id="algo" type="text" spellcheck="false" list="algos"
