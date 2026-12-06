@@ -386,10 +386,25 @@ let pollTimer = null;
 let jobDone = false;                     // guards duplicate terminal renders
 let pollNetworkErrorShown = false;
 let statusRequestInFlight = false;
+function stopStatusPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
 function pollStatus() {
+  if (document.visibilityState === "hidden") {
+    stopStatusPolling();
+    return;
+  }
   if (!pollTimer) pollTimer = setInterval(refreshStatus, 450);
   refreshStatus();
 }
+function handleDashboardVisibilityChange() {
+  if (document.visibilityState === "hidden") stopStatusPolling();
+  else pollStatus();
+}
+document.addEventListener("visibilitychange", handleDashboardVisibilityChange);
 function refreshStatus() {
   if (statusRequestInFlight || sessionActionInFlight) return;
   statusRequestInFlight = true;
@@ -437,7 +452,7 @@ function refreshStatus() {
     // The initial dashboard state is idle, not a completed search.
     if (j.state === "idle") {
       jobDone = true;
-      clearInterval(pollTimer); pollTimer = null;
+      stopStatusPolling();
       $("go").disabled = false; $("stopbtn").disabled = true;
       $("pausebtn").disabled = true; $("resumebtn").disabled = true;
       return;
