@@ -1,24 +1,24 @@
 """
-Phase 2: Multi-threaded / multi-process cracking engine.
+Phase 2: Dictionary and brute-force candidate-search engines.
 
 Two search strategies:
 
-  * Dictionary attack  — streams a wordlist, chunks it evenly across worker
-                         threads (or processes) and hashes every candidate.
-  * Brute-force attack — walks a keyspace with radix indexing; the keyspace is
-                         mathematically partitioned by word index so every
-                         worker scans a disjoint slice, never duplicating work.
+  * Dictionary search — loads and de-duplicates the wordlist in memory. It runs
+                         sequentially by default, or uses worker processes when
+                         the caller explicitly enables multiprocessing.
+  * Brute-force search — generates candidates by radix indexing and partitions
+                         the keyspace into disjoint slices. It uses threads by
+                         default, or processes when explicitly requested.
 
-Both strategies share one compare-and-report loop (`_probe_block`) and report
-live progress through a thread/process-safe counter. Cooperative abort: pass a
-`threading.Event` as `stop` (Ctrl+C handling, web-app stop button) and workers
-exit between work units.
+The dictionary path compares candidates in `_probe_block`; brute-force uses
+`_probe_brute_slice`. Both report progress and support cooperative cancellation
+through a `threading.Event` passed as `stop`.
 
-Supported algorithms (plug directly into hashlib):
-    md5, sha1, sha224, sha256, sha384, sha512, sha3_224, sha3_256, sha3_384,
-    sha3_512, blake2b, blake2s  +  ntlm (MD4 of UTF-16LE, pure-python fallback)
+Supported raw digest engines:
+    md4, md5, ntlm, sha1, sha224, sha256, sha384, sha512, sha3_224, sha3_256,
+    sha3_384, sha3_512, blake2b, blake2s
 
-Offensive-security tooling — the operator assumes full responsibility for use.
+Offensive-security tooling — use only for authorized auditing and lab work.
 """
 
 from __future__ import annotations
@@ -394,7 +394,11 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
                      salt: str = "", position: str = "append",
                      progress_callback=None, stop: threading.Event | None = None) -> dict:
     """
-    Crack `target_hash` (hex, lowercase) using the given candidate words.
+    Search a candidate list for `target_hash` (hex, lowercase).
+
+    By default the list is scanned sequentially. Set `use_processes=True` to
+    distribute chunks across up to `workers` child processes; `workers` does
+    not create Python threads for dictionary mode.
 
     Returns a result dict:
         {found, plaintext, attempts, elapsed, rate, workers, engine,
