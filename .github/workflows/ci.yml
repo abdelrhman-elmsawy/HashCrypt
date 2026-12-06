@@ -37,6 +37,13 @@ jobs:
           python -c "import os; from hashcrypt import cli, webapp, cracker; p=cli._bundled_wordlist_path(); assert os.path.isfile(p); assert cracker.load_wordlist(p); assert webapp._resolve_wordlist(None) == p"
           H=$(python -c "import hashlib; print(hashlib.md5(b'dragon').hexdigest())")
           python -m hashcrypt --no-color crack "$H" --algo md5 --no-log
+      - name: Upload built distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: hashcrypt-python-distributions
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
       - name: Validate dashboard JavaScript syntax
         run: |
           python -c "from pathlib import Path; import re; html=Path('hashcrypt/templates/index.html').read_text(encoding='utf-8'); scripts=re.findall(r'<script>(.*?)</script>', html, re.S); assert len(scripts) == 1, 'expected one inline dashboard script'; Path('/tmp/hashcrypt-dashboard.js').write_text(scripts[0], encoding='utf-8')"
