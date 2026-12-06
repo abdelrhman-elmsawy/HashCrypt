@@ -310,7 +310,7 @@ hashcrypt benchmark --seconds 1
 
 Select specific algorithms with `--algorithms md5 sha256 ntlm`. Duration is measured separately for each algorithm and must be between 0.01 and 60 seconds. The benchmark uses a fixed synthetic input, does not process target hashes or wordlists, and does not create audit records. Results depend on the machine and runtime; they are informational, not guaranteed cracking speeds.
 
-The local dashboard also includes a **Run benchmark** panel. Choose a bounded duration (0.05–0.5 seconds per algorithm) and run the synthetic benchmark from the browser. The dashboard endpoint accepts at most eight selected algorithms per request, restricts execution to loopback/same-origin requests, and never writes benchmark results to the audit database.
+The local dashboard also includes a **Run benchmark** panel. Choose a bounded duration (0.05–0.5 seconds per algorithm) and run the synthetic benchmark from the browser. The dashboard endpoint accepts at most eight selected algorithms per request, requires loopback access in local mode or authenticated same-origin HTTPS requests in protected remote mode, and never writes benchmark results to the audit database.
 
 ## Web Dashboard
 
@@ -438,7 +438,7 @@ The GitHub Actions workflow is configured to test the supported Python matrix (3
 - Only test hashes you own or are authorized to assess.
 - Keep wordlists and audit databases out of public repositories unless you have verified that they contain no sensitive or restricted data.
 - Recovered plaintext is kept in memory during the active session and is not written to the audit database unless `--store-plaintext` is explicitly enabled. Treat any database created with that option as sensitive.
-- The web dashboard has no authentication or authorization layer. Use it locally only.
+- The default dashboard launcher has no authentication and must stay local-only. Remote hosting is supported only through the protected mode in `DEPLOYMENT.md`, which requires Basic Auth, an exact host allowlist, HTTPS, and same-origin state-changing requests.
 - Do not use HashCrypt as a password-storage system. For application password storage, use a dedicated password-hashing scheme such as Argon2id, scrypt, or bcrypt with appropriate parameters.
 
 ## License
