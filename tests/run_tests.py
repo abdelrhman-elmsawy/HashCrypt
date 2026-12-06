@@ -609,6 +609,8 @@ def t_md4_fallback():
 
 def t_storage():
     print("- Phase 4: audit storage")
+    old_encryption_env = os.environ.get("HASHCRYPT_ENCRYPTION_PASSPHRASE")
+    os.environ.pop("HASHCRYPT_ENCRYPTION_PASSPHRASE", None)
 
     # Installed packages should default to a per-user writable directory,
     # while an existing checkout database remains the active audit store.
@@ -768,6 +770,93 @@ def t_storage():
               "[not stored]" in storage.fmt_session_row(private_hist[0]))
         private_db.close()
 
+        # Encrypted-at-rest records must never place recovered text in the
+        # plaintext column and should remain redacted until the DB is unlocked.
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401
+            encryption_available = True
+        except ImportError:
+            encryption_available = False
+        if encryption_available:
+            secure_path = os.path.join(d, "encrypted-audit.db")
+            passphrase = "correct horse battery staple"
+            secure_db = storage.AuditDB(
+                secure_path, encryption_passphrase=passphrase)
+            secure_db.log_session(storage.AuditRecord(
+                algorithm="sha256", target_hash="c" * 64, method="dictionary",
+                found=True, plaintext="encrypted-secret-value", attempts=2,
+                total_candidates=2, elapsed_sec=0.2, rate_hps=10.0,
+                workers=1, engine="sequential"))
+            raw_secure = secure_db._conn.execute(
+                "SELECT plaintext, plaintext_encrypted FROM crack_sessions"
+            ).fetchone()
+            raw_ciphertext = bytes(raw_secure["plaintext_encrypted"] or b"")
+            check("encrypted audit plaintext is absent from the plaintext column",
+                  raw_secure["plaintext"] is None
+                  and raw_ciphertext.startswith(b"HCPT\\x01")
+                  and b"encrypted-secret-value" not in raw_ciphertext)
+            secure_db.close()
+
+            locked_db = storage.AuditDB(secure_path)
+            locked_row = locked_db.history(limit=None)[0]
+            check("encrypted audit history stays redacted while locked",
+                  locked_row["plaintext"] is None
+                  and locked_row["plaintext_encrypted"] is True)
+            locked_db.close()
+
+            unlocked_db = storage.AuditDB(
+                secure_path, encryption_passphrase=passphrase)
+            unlocked_row = unlocked_db.history(limit=None)[0]
+            check("correct passphrase decrypts the original audit value",
+                  unlocked_row["plaintext"] == "encrypted-secret-value"
+                  and unlocked_row["plaintext_encrypted"] is True)
+            unlocked_db.close()
+
+            wrong_db = storage.AuditDB(
+                secure_path, encryption_passphrase="incorrect passphrase")
+            try:
+                try:
+                    wrong_db.history(limit=None)
+                    wrong_passphrase_rejected = False
+                except storage.AuditEncryptionError:
+                    wrong_passphrase_rejected = True
+            finally:
+                wrong_db.close()
+            check("incorrect passphrase cannot decrypt authenticated audit data",
+                  wrong_passphrase_rejected)
+        else:
+            check("encrypted audit storage is an optional secure extra",
+                  True)
+
+        # Upgrade an older SQLite schema in place without discarding old rows.
+        legacy_path = os.path.join(d, "legacy-audit.db")
+        legacy_schema = storage._SCHEMA.replace(
+            "    plaintext_encrypted BLOB,\\n", "")
+        legacy_conn = sqlite3.connect(legacy_path)
+        legacy_conn.executescript(legacy_schema)
+        legacy_conn.execute(
+            """INSERT INTO crack_sessions
+               (ts_utc, hash_algo, target_hash, method, found, plaintext,
+                attempts, total_candidates, elapsed_sec, rate_hps, workers,
+                engine, wordlist, salt_used, user_note)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("2026-12-06 00:00:00 UTC", "md5", "d" * 32, "dictionary",
+             1, "legacy-plaintext", 1, 1, 0.1, 10.0, 1, "sequential",
+             None, None, None))
+        legacy_conn.commit()
+        legacy_conn.close()
+        migrated_db = storage.AuditDB(legacy_path)
+        migrated_columns = {
+            row["name"] for row in migrated_db._conn.execute(
+                "PRAGMA table_info('crack_sessions')").fetchall()
+        }
+        migrated_rows = migrated_db.history(limit=None)
+        check("legacy audit database gains the encryption column without data loss",
+              "plaintext_encrypted" in migrated_columns
+              and len(migrated_rows) == 1
+              and migrated_rows[0]["plaintext"] == "legacy-plaintext")
+        migrated_db.close()
+
         # CLI statistics must aggregate the complete table, not just the
         # most recent 10,000 rows.
         large_path = os.path.join(d, "large-audit.db")
@@ -796,6 +885,11 @@ def t_storage():
         check("CLI stats include audit passes beyond the latest 10,000",
               stats_code == 0 and "10,005" in output.getvalue()
               and "elapsed time" in output.getvalue())
+
+    if old_encryption_env is None:
+        os.environ.pop("HASHCRYPT_ENCRYPTION_PASSPHRASE", None)
+    else:
+        os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"] = old_encryption_env
 
 
 def t_cli_database_errors():
