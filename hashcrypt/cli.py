@@ -461,7 +461,7 @@ def cmd_crack(args) -> int:
                         user_note=args.note,
                     ))
                 if all_found:
-                    print(f"{DIM}[i] Session saved to {args.db}{RESET}")
+                    print(f"{DIM}[i] Audit pass record(s) saved to {args.db}{RESET}")
             except (OSError, sqlite3.Error) as e:
                 print(f"{YELLOW}[!] Audit logging failed ({e}); "
                       "the scan result is still available but was not fully saved.{RESET}")
@@ -511,7 +511,7 @@ def cmd_stats(args) -> int:
         ).fetchone()
         sessions = totals["sessions"]
         if not sessions:
-            print("No sessions recorded yet.")
+            print("No audit passes recorded yet.")
             return 0
 
         best = conn.execute(
@@ -533,12 +533,12 @@ def cmd_stats(args) -> int:
 
         cracked = totals["cracked"]
         elapsed_sum = totals["elapsed"]
-        print(f"{BOLD}HashCrypt session statistics{RESET}  ({args.db})")
+        print(f"{BOLD}HashCrypt audit-pass statistics{RESET}  ({args.db})")
         print(f"{'═' * 74}")
-        print(f"  sessions        : {sessions:>10,}")
-        print(f"  cracked         : {cracked:>10,}  "
+        print(f"  audit passes    : {sessions:>10,}")
+        print(f"  successful      : {cracked:>10,}  "
               f"({cracked / sessions * 100:.1f}% success rate)")
-        print(f"  failed          : {sessions - cracked:>10,}")
+        print(f"  unsuccessful    : {sessions - cracked:>10,}")
         print(f"  total attempts  : {totals['attempts']:>10,}")
         print(f"  cpu time spent  : {elapsed_sum:>10,.1f}s "
               f"(≈ {time.strftime('%H:%M:%S', time.gmtime(elapsed_sum))})")
@@ -549,7 +549,7 @@ def cmd_stats(args) -> int:
               + ", ".join(f"{r['hash_algo']} × {r['count']}" for r in by_algo))
         print(f"  cracked by method: "
               + ", ".join(f"{r['method']} × {r['cracked'] or 0}" for r in by_method))
-        print(f"  last session    : {latest['ts_utc']} "
+        print(f"  last audit pass : {latest['ts_utc']} "
               f"— {'CRACKED' if latest['found'] else 'no match'}"
               f" ({latest['plaintext'] or '-'})")
         print(f"{'═' * 74}")
@@ -616,7 +616,7 @@ def main(argv=None) -> int:
     p_hist.add_argument("--limit", type=int, default=25)
     p_hist.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
 
-    p_stats = sub.add_parser("stats", help="aggregate session statistics")
+    p_stats = sub.add_parser("stats", help="aggregate audit-pass statistics")
     p_stats.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
 
     p_web = sub.add_parser("web", help="launch the Flask live dashboard")
