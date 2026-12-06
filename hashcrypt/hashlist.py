@@ -170,7 +170,6 @@ def search_mixed_hashlist(targets: list[tuple[str, str]], words: list[str],
     algorithms still counts as one candidate pass.
     """
     remaining_by_algorithm: dict[str, set[str]] = {}
-    normalized_targets: list[tuple[str, str]] = []
     for algorithm, target in targets:
         algorithm = cracker.resolve_algorithm(algorithm)
         if algorithm in cracker.ADAPTIVE_ALGOS or algorithm in cracker.SALTED_ALGORITHMS:
@@ -178,9 +177,8 @@ def search_mixed_hashlist(targets: list[tuple[str, str]], words: list[str],
         if not cracker.validate_hash_target(target, algorithm):
             raise ValueError(f"invalid {algorithm} target")
         key = (algorithm, target.lower())
-        normalized_targets.append(key)
         remaining_by_algorithm.setdefault(algorithm, set()).add(target.lower())
-    if not normalized_targets:
+    if not remaining_by_algorithm:
         raise ValueError("hashlist contains no valid targets")
 
     matches: dict[tuple[str, str], str] = {}
@@ -197,7 +195,14 @@ def search_mixed_hashlist(targets: list[tuple[str, str]], words: list[str],
                 continue
             digest = cracker.compute_digest(word, algorithm)
             if algorithm == "lm":
-                matched = [target for target in active if digest.startswith(target)]
+                # LM targets may be either a full 32-hex digest or its
+                # 16-hex first-half form. Avoid scanning every target per word.
+                matched = []
+                first_half = digest[:16]
+                if first_half in active:
+                    matched.append(first_half)
+                if digest in active:
+                    matched.append(digest)
             else:
                 matched = [digest] if digest in active else []
             for target in matched:
