@@ -110,6 +110,7 @@ jobs:
   publish-assets:
     name: Publish HashCrypt release and attach platform binaries
     if: >-
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'release' && github.event.action == 'published') ||
       (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: publish HashCrypt v'))
     needs: [windows, linux]
@@ -150,7 +151,7 @@ jobs:
           sha256sum hashcrypt-*.zip hashcrypt-*.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create the versioned GitHub Release when publishing from main
-        if: github.event_name == 'push'
+        if: github.event_name != 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
