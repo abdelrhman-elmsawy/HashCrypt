@@ -967,6 +967,12 @@ def t_webapp():
     check("crack rejects malformed worker count", response.status_code == 400)
     response = client.post("/crack", data={"hash": "abc", "algo": "unknown-algorithm"})
     check("crack rejects unsupported algorithm", response.status_code == 400)
+    response = client.post("/crack", data={
+        "hash": "unrecognized-hash-12345",
+    })
+    check("dashboard auto mode rejects unidentified hash instead of assuming MD5",
+          response.status_code == 400
+          and "select one explicitly" in response.get_json().get("error", ""))
     response = client.post("/crack", data={"hash": "abc", "threads": "17"})
     check("crack enforces worker limit", response.status_code == 400)
     try:
