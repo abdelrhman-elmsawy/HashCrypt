@@ -59,14 +59,74 @@ else:
         checkpoint.save_checkpoint(_CHECKPOINT_PATH, payload)
 
     def _valid_dashboard_checkpoint(payload):
+        """Validate persisted state before exposing it or starting resumed work."""
         if not isinstance(payload, dict) or not isinstance(payload.get("config"), dict):
             return False, "checkpoint configuration is invalid"
+
         config = payload["config"]
+        target = config.get("hash")
+        if (not isinstance(target, str) or not target or len(target) > 512
+                or not target.isprintable()):
+            return False, "checkpoint target hash is invalid"
+
+        algo = config.get("algo", "")
+        if not isinstance(algo, str):
+            return False, "checkpoint algorithm is invalid"
+        if algo:
+            try:
+                algo = cracker.resolve_algorithm(algo)
+            except (ValueError, KeyError):
+                return False, "checkpoint algorithm is unsupported"
+
+        threads = config.get("threads")
+        min_len = config.get("minlen")
+        max_len = config.get("maxlen")
+        for name, value in (("threads", threads), ("minimum length", min_len),
+                            ("maximum length", max_len)):
+            if isinstance(value, bool) or not isinstance(value, int):
+                return False, f"checkpoint {name} is invalid"
+        if not 1 <= threads <= 16 or not 1 <= min_len <= max_len <= 8:
+            return False, "checkpoint search limits are invalid"
+
+        charset = config.get("charset", "")
+        if (not isinstance(charset, str) or len(charset) > 32
+                or len(set(charset)) != len(charset)):
+            return False, "checkpoint character set is invalid"
+
+        wordlist = config.get("wordlist")
+        if wordlist is not None and (not isinstance(wordlist, str) or not wordlist):
+            return False, "checkpoint wordlist path is invalid"
         signature = payload.get("wordlist_signature")
-        if signature != _wordlist_signature(config.get("wordlist")):
+        if signature != _wordlist_signature(wordlist):
             return False, "wordlist is missing or has changed since the checkpoint"
-        if payload.get("phase") not in ("dictionary", "bruteforce"):
+
+        phase = payload.get("phase")
+        if phase not in ("dictionary", "bruteforce"):
             return False, "checkpoint search phase is invalid"
+        if phase == "dictionary" and wordlist is None:
+            return False, "dictionary checkpoint has no wordlist"
+        if phase == "bruteforce" and not charset:
+            return False, "brute-force checkpoint has no character set"
+
+        algorithm_index = payload.get("algorithm_index")
+        candidate_index = payload.get("candidate_index")
+        if (isinstance(algorithm_index, bool)
+                or not isinstance(algorithm_index, int) or algorithm_index < 0):
+            return False, "checkpoint algorithm offset is invalid"
+        if (isinstance(candidate_index, bool)
+                or not isinstance(candidate_index, int) or candidate_index < 0):
+            return False, "checkpoint candidate offset is invalid"
+
+        analysis = identifier.analyze_hash(target)
+        if not algo and analysis.crackable is None:
+            return False, "checkpoint target has no supported automatic algorithm"
+        algorithms = _algorithm_candidates(target, algo or None, analysis)
+        if algorithm_index >= len(algorithms):
+            return False, "checkpoint algorithm offset is outside the search"
+        if phase == "bruteforce":
+            keyspace = cracker._keyspace_size(len(charset), min_len, max_len)
+            if candidate_index > keyspace:
+                return False, "checkpoint candidate offset is outside the keyspace"
         return True, None
 
     def _request_host_is_loopback() -> bool:
