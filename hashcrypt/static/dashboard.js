@@ -206,6 +206,7 @@ $("autofit").addEventListener("click", autoFit);
 /* ---------------- submit ---------------- */
 function submitHash(ev) {
   ev.preventDefault();
+  if (sessionActionInFlight) return false;
   jobDone = false;
   const mode = $("audit-mode").value;
   const body = new URLSearchParams({
@@ -221,11 +222,10 @@ function submitHash(ev) {
   if (mode === "hashlist") body.set("hashlist", $("hashlist").value.trim());
   else body.set("hash", $("hash").value.trim());
   Array.from($("rules").selectedOptions).forEach(option => body.append("rules", option.value));
-  // Keep session controls locked until the server confirms the job exists.
+  // Serialize job creation with pause, resume, stop and checkpoint actions.
+  sessionActionInFlight = true;
+  setSessionActionControlsDisabled(true);
   $("go").disabled = true;
-  $("stopbtn").disabled = true;
-  $("pausebtn").disabled = true;
-  $("resumebtn").disabled = true;
   $("result").className = "result";
   $("result").replaceChildren();
   $("histempty").textContent = "";
@@ -239,8 +239,12 @@ function submitHash(ev) {
       if (!r.ok || j.error) {
         throw new Error(j.error || `request failed (HTTP ${r.status})`);
       }
+      sessionActionInFlight = false;
+      setSessionActionControlsDisabled(false);
       pollStatus();
     }).catch(err => {
+      sessionActionInFlight = false;
+      setSessionActionControlsDisabled(false);
       toast(err.message || "dashboard unreachable");
       resetUI();
     });
@@ -248,10 +252,14 @@ function submitHash(ev) {
 }
 
 let sessionActionInFlight = false;
+function setSessionActionControlsDisabled(disabled) {
+  ["pausebtn", "resumebtn", "stopbtn", "resume-saved-btn", "discard-saved-btn"]
+    .forEach(id => { $(id).disabled = disabled; });
+}
 async function postSessionAction(endpoint, successMessage, fallbackMessage) {
   if (sessionActionInFlight) return;
   sessionActionInFlight = true;
-  ["pausebtn", "resumebtn", "stopbtn"].forEach(id => { $(id).disabled = true; });
+  setSessionActionControlsDisabled(true);
   try {
     const response = await fetch(endpoint, {method:"POST"});
     let payload;
@@ -269,6 +277,7 @@ async function postSessionAction(endpoint, successMessage, fallbackMessage) {
     toast(error.message || fallbackMessage);
   } finally {
     sessionActionInFlight = false;
+    setSessionActionControlsDisabled(false);
     refreshStatus();
   }
 }
@@ -297,10 +306,19 @@ async function checkSavedCheckpoint() {
   }
 }
 async function resumeSavedCheckpoint() {
+  if (sessionActionInFlight) return;
+  sessionActionInFlight = true;
+  setSessionActionControlsDisabled(true);
+  const startWasDisabled = $("go").disabled;
+  $("go").disabled = true;
+  let resumed = false;
   try {
     const response = await fetch("/resume-checkpoint", {method:"POST"});
-    const result = await response.json();
+    let result;
+    try { result = await response.json(); }
+    catch (_) { throw new Error("dashboard returned an invalid response"); }
     if (!response.ok || result.error) throw new Error(result.error || "resume failed");
+    resumed = true;
     $("saved-checkpoint-row").hidden = true;
     jobDone = false;
     $("result").className = "result";
@@ -308,18 +326,35 @@ async function resumeSavedCheckpoint() {
     pollStatus();
     toast("Saved audit resumed", true);
   } catch (err) {
+    $("go").disabled = startWasDisabled;
     toast(err.message || "could not resume saved audit");
-    checkSavedCheckpoint();
+    await checkSavedCheckpoint();
+  } finally {
+    sessionActionInFlight = false;
+    setSessionActionControlsDisabled(false);
+    if (!resumed) $("go").disabled = startWasDisabled;
+    refreshStatus();
   }
 }
 async function discardSavedCheckpoint() {
+  if (sessionActionInFlight) return;
+  sessionActionInFlight = true;
+  setSessionActionControlsDisabled(true);
   try {
     const response = await fetch("/discard-checkpoint", {method:"POST"});
-    if (!response.ok) throw new Error("discard failed");
+    let result;
+    try { result = await response.json(); }
+    catch (_) { throw new Error("dashboard returned an invalid response"); }
+    if (!response.ok || result.error) throw new Error(result.error || "discard failed");
     $("saved-checkpoint-row").hidden = true;
     toast("Saved checkpoint discarded", true);
   } catch (err) {
     toast(err.message || "could not discard checkpoint");
+    await checkSavedCheckpoint();
+  } finally {
+    sessionActionInFlight = false;
+    setSessionActionControlsDisabled(false);
+    refreshStatus();
   }
 }
 
@@ -344,9 +379,6 @@ function refreshStatus() {
     $("bar").style.width = (j.percent || 0) + "%";
     $("bar").className = "progress-bar" +
       ((j.state === "running" || j.state === "starting") ? " busy" : "");
-    $("pausebtn").disabled = j.state !== "running";
-    $("resumebtn").disabled = j.state !== "paused";
-    $("stopbtn").disabled = !["running", "starting", "paused"].includes(j.state);
     $("st-state").textContent = j.state;
     $("st-state").setAttribute("data-state", j.state);
     $("session-label").textContent = ({
