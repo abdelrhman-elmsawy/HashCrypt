@@ -123,6 +123,14 @@ class AuditDB:
         if d:
             os.makedirs(d, exist_ok=True)
         self._conn = sqlite3.connect(path)
+        # Audit records may contain sensitive hashes, notes, and optionally
+        # recovered plaintext. Restrict the database file on POSIX systems.
+        if os.name == "posix":
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                self._conn.close()
+                raise
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
