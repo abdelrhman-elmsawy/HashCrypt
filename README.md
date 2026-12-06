@@ -278,12 +278,12 @@ data/audit_log.db
 The audit data includes fields such as:
 
 - Timestamp, algorithm, target hash, and search method.
-- Whether a match was found and the recovered plaintext, if any.
+- Whether a match was found. Recovered plaintext is not stored by default.
 - Attempts, candidate count, elapsed time, and hash rate.
 - Worker count, execution engine, and wordlist path.
 - Optional salt and user note.
 
-The database is created automatically when a session is logged. It is intentionally excluded from version control because it can contain recovered plaintext credentials and other sensitive audit data.
+The database is created automatically when a session is logged. Recovered plaintext is kept in memory for the active session but is omitted from the audit database by default. To explicitly opt in for a controlled lab, pass `--store-plaintext` to `hashcrypt crack`; treat that database as sensitive. Existing database rows are not retroactively modified. The database is intentionally excluded from version control.
 
 ## Project Structure
 
