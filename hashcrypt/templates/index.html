@@ -176,7 +176,7 @@
       <div class="card-heading"><div><h2>Live session</h2><p class="card-subtitle">Progress and runtime metrics for the active audit</p></div><span class="live-label" id="session-label">READY</span></div>
       <div class="pct-row">
         <div class="pct"><span id="pct">0.0</span><small>%</small></div>
-        <div class="state-chip" id="st-state">idle</div>
+        <div class="state-chip" id="st-state" role="status" aria-live="polite" aria-atomic="true">idle</div>
       </div>
       <div class="progress-shell" role="progressbar" aria-label="Audit progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-shell"><div class="progress-bar" id="bar"></div></div>
       <div class="stats">
@@ -188,7 +188,7 @@
         <div class="stat"><div class="k">Method</div><div class="v" id="st-method">—</div></div>
         <div class="stat"><div class="k">ETA</div><div class="v" id="st-eta">—</div></div>
       </div>
-      <div class="result" id="result"></div>
+      <div class="result" id="result" aria-live="polite" aria-atomic="true"></div>
     </div>
 
     <div class="card" id="history">
