@@ -592,6 +592,23 @@ def t_webapp():
               response.get_json().get("error", ""))
     finally:
         webapp.storage.AuditDB = original_history_db
+
+    history_db_closed = []
+    class FailingHistoryQueryDB:
+        def history(self, limit=25):
+            raise OSError("simulated history query failure")
+        def close(self):
+            history_db_closed.append(True)
+    webapp.storage.AuditDB = lambda: FailingHistoryQueryDB()
+    try:
+        response = client.get("/history")
+        check("history API closes storage after a query failure",
+              response.status_code == 503 and history_db_closed == [True]
+              and "simulated history query failure" in
+              response.get_json().get("error", ""))
+    finally:
+        webapp.storage.AuditDB = original_history_db
+
     bundled_wordlist = webapp._resolve_wordlist(None)
     check("dashboard finds packaged demo wordlist",
           bundled_wordlist is not None and os.path.isfile(bundled_wordlist))
