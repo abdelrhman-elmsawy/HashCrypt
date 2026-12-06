@@ -1897,6 +1897,30 @@ def t_dictionary_resume_offset():
     check("dictionary engine rejects offsets outside the wordlist", offset_rejected)
 
 
+
+def t_bruteforce_resume_offset():
+    print("- Phase 10: brute-force resume offsets")
+    target = cracker.compute_digest("ba", "sha256")
+    resumed = cracker.crack_bruteforce(
+        target, "sha256", "ab", 1, 2, workers=1, start_index=2)
+    check("brute-force resumes from exact global keyspace offset",
+          resumed["found"] and resumed["plaintext"] == "ba"
+          and resumed["candidate_offset"] == 4
+          and resumed["total_candidates"] == 6)
+    complete = cracker.crack_bruteforce(
+        target, "sha256", "ab", 1, 2, workers=1, start_index=6)
+    check("brute-force accepts end-of-keyspace checkpoint",
+          not complete["found"] and complete["attempts"] == 0
+          and complete["candidate_offset"] == 6)
+    try:
+        cracker.crack_bruteforce(target, "sha256", "ab", 1, 2,
+                                 start_index=7)
+        rejected = False
+    except ValueError:
+        rejected = True
+    check("brute-force rejects offsets outside keyspace", rejected)
+
+
 def t_checkpoint_storage():
     print("- Phase 9: crash-safe checkpoint storage")
     from hashcrypt.checkpoint import (
@@ -1953,6 +1977,7 @@ if __name__ == "__main__":
     t_mutations()
     t_hashlist()
     t_dictionary_resume_offset()
+    t_bruteforce_resume_offset()
 
     print(f"\n{PASS} passed, {FAIL} failed")
 
