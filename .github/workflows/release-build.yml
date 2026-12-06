@@ -8,6 +8,7 @@ on:
       - "pyproject.toml"
       - "packaging/**"
       - "README-RELEASE.md"
+      - "RELEASE-NOTES.md"
       - "LICENSE"
       - ".github/workflows/release-build.yml"
   release:
@@ -107,14 +108,37 @@ jobs:
           retention-days: 14
 
   publish-assets:
-    name: Attach binaries to GitHub Release
-    if: github.event_name == 'release' && github.event.action == 'published'
+    name: Publish HashCrypt release and attach platform binaries
+    if: >-
+      (github.event_name == 'release' && github.event.action == 'published') ||
+      (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: publish HashCrypt v'))
     needs: [windows, linux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
       actions: read
     steps:
+      - name: Check out release metadata
+        uses: actions/checkout@v7.0.1
+      - name: Determine and validate release tag
+        id: release
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)"
+          if [[ -z "$VERSION" ]]; then
+            echo "Could not read the package version from pyproject.toml" >&2
+            exit 1
+          fi
+          TAG="v$VERSION"
+          if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
+            TAG="$GITHUB_REF_NAME"
+            if [[ "$TAG" != "v$VERSION" ]]; then
+              echo "Release tag $TAG does not match package version v$VERSION" >&2
+              exit 1
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - name: Download platform archives
         uses: actions/download-artifact@v8
         with:
@@ -125,8 +149,22 @@ jobs:
           cd release-assets
           sha256sum hashcrypt-*.zip hashcrypt-*.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - name: Upload binaries and checksums to the published release
+      - name: Create the versioned GitHub Release when publishing from main
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
-          gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --title "HashCrypt $RELEASE_VERSION" \
+              --notes-file RELEASE-NOTES.md \
+              --target "$GITHUB_SHA"
+          fi
+      - name: Upload binaries and checksums to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber
