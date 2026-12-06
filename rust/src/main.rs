@@ -8,6 +8,7 @@ use hashcrypt_rs::{
 };
 use rusqlite::Connection;
 use std::fs;
+use std::env;
 use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -46,6 +47,9 @@ enum Command {
         algo: String,
         #[arg(short, long)]
         wordlist: PathBuf,
+        /// Encrypt recovered plaintext with the shared HCPT format before storing it.
+        #[arg(long)]
+        encrypt_plaintext: bool,
         #[arg(long)]
         db: Option<PathBuf>,
     },
@@ -57,6 +61,9 @@ enum Command {
         wordlist: PathBuf,
         #[arg(long)]
         algo: Option<String>,
+        /// Encrypt recovered plaintext with the shared HCPT format before storing it.
+        #[arg(long)]
+        encrypt_plaintext: bool,
         #[arg(long)]
         db: Option<PathBuf>,
     },
@@ -64,6 +71,9 @@ enum Command {
     History {
         #[arg(long, default_value_t = 25)]
         limit: usize,
+        /// Decrypt HCPT rows (passphrase is prompted without echo unless provided by environment).
+        #[arg(long)]
+        decrypt_plaintext: bool,
         #[arg(long)]
         db: Option<PathBuf>,
     },
@@ -83,6 +93,9 @@ enum Command {
         /// Include plaintext explicitly retained by the Python backend.
         #[arg(long)]
         include_plaintext: bool,
+        /// Decrypt HCPT rows and include their plaintext values.
+        #[arg(long)]
+        decrypt_plaintext: bool,
         #[arg(long)]
         db: Option<PathBuf>,
     },
@@ -97,6 +110,15 @@ enum Command {
 enum ExportFormat {
     Csv,
     Json,
+}
+
+fn encryption_passphrase() -> Result<String> {
+    let passphrase = match env::var("HASHCRYPT_ENCRYPTION_PASSPHRASE") {
+        Ok(value) => value,
+        Err(_) => rpassword::prompt_password("Audit encryption passphrase: ")?,
+    };
+    hashcrypt_rs::crypto::validate_passphrase(&passphrase)?;
+    Ok(passphrase)
 }
 
 fn read_wordlist(path: &Path) -> Result<Vec<String>> {
@@ -136,7 +158,7 @@ fn print_formats() {
     println!("\nNote: adaptive, LM, externally salted and encrypted-plaintext parity are not included yet.");
 }
 
-fn print_history(rows: &[db::AuditRow]) {
+fn print_history(rows: &[db::AuditRow], include_plaintext: bool) {
     println!(
         "{:<6} {:<23} {:<12} {:<9} {:>10}  {}",
         "ID", "UTC", "ALGORITHM", "RESULT", "ATTEMPTS", "TARGET"
@@ -151,6 +173,11 @@ fn print_history(rows: &[db::AuditRow]) {
             row.attempts,
             row.target_hash
         );
+        if include_plaintext {
+            if let Some(value) = &row.plaintext {
+                println!("       plaintext: {value:?}");
+            }
+        }
     }
 }
 
@@ -232,9 +259,15 @@ fn execute_search(
     wordlist_path: &Path,
     database_path: Option<&Path>,
     method: &str,
+    encrypt_plaintext: bool,
 ) -> Result<()> {
     let words = read_wordlist(wordlist_path)?;
     let result = search_hashlist(&targets, &words)?;
+    let passphrase = if encrypt_plaintext && !result.matches.is_empty() {
+        Some(encryption_passphrase()?)
+    } else {
+        None
+    };
     let wordlist_text = wordlist_path.to_string_lossy().to_string();
     let connection = open_audit(database_path)?;
     db::log_wordlist(
@@ -259,6 +292,10 @@ fn execute_search(
             result.elapsed_ms as f64 / 1000.0,
             result.rate_hps,
             Some(&wordlist_text),
+            result.matches.iter()
+                .find(|item| item.algorithm == target.algorithm && item.target == target.target)
+                .map(|item| item.candidate.as_str()),
+            passphrase.as_deref(),
         )?;
     }
 
@@ -292,32 +329,50 @@ async fn run() -> Result<()> {
         Command::Identify { value } => {
             println!("{}", serde_json::to_string_pretty(&identify_hash(&value))?);
         }
-        Command::Crack { target, algo, wordlist, db: db_path } => {
+        Command::Crack { target, algo, wordlist, db: db_path, encrypt_plaintext } => {
             let normalized = hashcrypt_rs::normalize_algorithm(&algo)?;
             let targets = parse_hashlist(&format!("{normalized}:{target}"), None)?;
-            execute_search(targets, &wordlist, db_path.as_deref(), "dictionary")?;
+            execute_search(
+                targets, &wordlist, db_path.as_deref(), "dictionary", encrypt_plaintext,
+            )?;
         }
-        Command::Hashlist { file, wordlist, algo, db: db_path } => {
+        Command::Hashlist { file, wordlist, algo, db: db_path, encrypt_plaintext } => {
             if fs::metadata(&file)?.len() > 10 * 1024 * 1024 {
                 return Err(anyhow!("hashlist exceeds the 10 MiB size limit"));
             }
             let raw = fs::read_to_string(&file)
                 .with_context(|| format!("could not read hashlist: {}", file.display()))?;
             let targets = parse_hashlist(&raw, algo.as_deref())?;
-            execute_search(targets, &wordlist, db_path.as_deref(), "hashlist")?;
+            execute_search(
+                targets, &wordlist, db_path.as_deref(), "hashlist", encrypt_plaintext,
+            )?;
         }
-        Command::History { limit, db: db_path } => {
+        Command::History { limit, db: db_path, decrypt_plaintext } => {
             let connection = open_audit(db_path.as_deref())?;
-            print_history(&db::history(&connection, Some(limit))?);
+            if decrypt_plaintext {
+                let passphrase = encryption_passphrase()?;
+                let rows = db::history_decrypted(&connection, Some(limit), &passphrase)?;
+                print_history(&rows, true);
+            } else {
+                print_history(&db::history(&connection, Some(limit))?, false);
+            }
         }
         Command::Stats { db: db_path } => {
             let connection = open_audit(db_path.as_deref())?;
             println!("{}", serde_json::to_string_pretty(&db::stats(&connection)?)?);
         }
-        Command::Export { format, output, limit, db: db_path, include_plaintext } => {
+        Command::Export {
+            format, output, limit, db: db_path, include_plaintext, decrypt_plaintext,
+        } => {
             let connection = open_audit(db_path.as_deref())?;
-            let rows = db::history(&connection, limit)?;
-            export_history(&rows, format, output.as_deref(), include_plaintext)?;
+            if decrypt_plaintext {
+                let passphrase = encryption_passphrase()?;
+                let rows = db::history_decrypted(&connection, limit, &passphrase)?;
+                export_history(&rows, format, output.as_deref(), true)?;
+            } else {
+                let rows = db::history(&connection, limit)?;
+                export_history(&rows, format, output.as_deref(), include_plaintext)?;
+            }
         }
         Command::Serve { bind } => {
             if !bind.ip().is_loopback() {
