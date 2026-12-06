@@ -318,16 +318,21 @@ def _probe_block(words, target_hash: str, algorithm: str,
 # Dictionary engine
 # ---------------------------------------------------------------------------
 
-def load_wordlist(path: str) -> list[str]:
-    """Read a wordlist into memory (stripped, de-duplicated via set)."""
+def load_wordlist(path: str, max_bytes: int | None = None,
+                  max_entries: int | None = None) -> list[str]:
+    """Read and de-duplicate a wordlist, with optional resource limits."""
     if not os.path.isfile(path):
         raise FileNotFoundError(f"wordlist not found: {path}")
+    if max_bytes is not None and os.path.getsize(path) > max_bytes:
+        raise ValueError(f"wordlist exceeds the {max_bytes}-byte size limit")
     words: list[str] = []
     seen: set[str] = set()
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
             w = line.rstrip("\r\n")
             if w and w not in seen:
+                if max_entries is not None and len(words) >= max_entries:
+                    raise ValueError(f"wordlist exceeds the {max_entries}-entry limit")
                 seen.add(w)
                 words.append(w)
     return words
