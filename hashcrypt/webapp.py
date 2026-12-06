@@ -27,13 +27,46 @@ if Flask is None:
                          "(or install HashCrypt with: pip install hashcrypt[web])")
 else:
     from . import __version__
-    from . import cracker, identifier, storage
+    from . import checkpoint, cracker, identifier, storage
 
     app = Flask(__name__)
 
     # ---- in-memory job state (single job at a time keeps the demo simple) ----
     _job_lock = threading.Lock()
     _job: dict[str, Any] = {"state": "idle"}
+
+
+    _CHECKPOINT_PATH = os.path.join(storage._default_data_dir(), "dashboard_checkpoint.json")
+
+    def _wordlist_signature(path):
+        if not path:
+            return None
+        try:
+            stat = os.stat(path)
+        except OSError:
+            return None
+        return {"path": os.path.abspath(path), "size": stat.st_size,
+                "mtime_ns": getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9))}
+
+    def _save_dashboard_checkpoint(config, phase, algorithm_index, candidate_index):
+        payload = {
+            "config": dict(config), "phase": phase,
+            "algorithm_index": int(algorithm_index),
+            "candidate_index": int(candidate_index),
+            "wordlist_signature": _wordlist_signature(config.get("wordlist")),
+        }
+        checkpoint.save_checkpoint(_CHECKPOINT_PATH, payload)
+
+    def _valid_dashboard_checkpoint(payload):
+        if not isinstance(payload, dict) or not isinstance(payload.get("config"), dict):
+            return False, "checkpoint configuration is invalid"
+        config = payload["config"]
+        signature = payload.get("wordlist_signature")
+        if signature != _wordlist_signature(config.get("wordlist")):
+            return False, "wordlist is missing or has changed since the checkpoint"
+        if payload.get("phase") not in ("dictionary", "bruteforce"):
+            return False, "checkpoint search phase is invalid"
+        return True, None
 
     def _request_host_is_loopback() -> bool:
         """Accept requests only when their Host header names a loopback host."""
@@ -184,9 +217,8 @@ else:
                                    for n, c in analysis.candidates])
 
 
-    @app.route("/crack", methods=["POST"])
-    def crack():
-        h = (request.form.get("hash") or "").strip().lower()
+    def _start_crack(form, resume_payload=None):
+        h = (form.get("hash") or "").strip().lower()
         if not h:
             return jsonify(error="no hash supplied"), 400
         if len(h) > 512 or not h.isprintable():
@@ -235,6 +267,7 @@ else:
                 "found": False, "plaintext": None, "attempts": 0,
                 "elapsed": 0.0, "method": None, "engine": None,
                 "workers": threads, "stop_event": threading.Event(), "pause_event": threading.Event(),
+                "resume_payload": resume_payload,
             })
             if _job["wordlist"] is None and not charset_in:
                 _job["state"] = "error"
@@ -243,14 +276,32 @@ else:
                 return jsonify(error=_job["error"]), 404
 
         stop_event = _job["stop_event"]
+        config = {"hash": h, "algo": algo_input or "", "threads": threads,
+                  "wordlist": _job["wordlist"], "charset": charset_in,
+                  "minlen": min_len, "maxlen": max_len}
+        resume_phase = (resume_payload or {}).get("phase", "dictionary")
+        resume_algo_index = int((resume_payload or {}).get("algorithm_index", 0))
+        resume_candidate_index = int((resume_payload or {}).get("candidate_index", 0))
 
         def runner():
             try:
+                cursor = {"phase": resume_phase, "algorithm_index": resume_algo_index,
+                          "candidate_index": resume_candidate_index}
+                last_checkpoint = [0.0]
+                def persist(force=False):
+                    now = time.time()
+                    if force or now - last_checkpoint[0] >= 1.0:
+                        _save_dashboard_checkpoint(config, cursor["phase"],
+                                                  cursor["algorithm_index"],
+                                                  cursor["candidate_index"])
+                        last_checkpoint[0] = now
                 def cb(count, total):
                     with _job_lock:
                         _job["progress"], _job["total"] = count, total
                         dt = max(time.time() - _job["started_at"], 1e-9)
                         _job["rate"] = count / dt
+                    cursor["candidate_index"] = cursor["base_index"] + count
+                    persist()
 
                 with _job_lock:
                     # A stop request can arrive after the job is registered but
@@ -271,33 +322,53 @@ else:
                         wl, max_bytes=10 * 1024 * 1024, max_entries=250_000)
                     with _job_lock:
                         _job["total"] = len(words)
-                    for algo in algorithms:
+                    start_dict_index = resume_algo_index if resume_phase == "dictionary" else 0
+                    for algo_index, algo in enumerate(algorithms):
+                        if resume_phase == "dictionary" and algo_index < start_dict_index:
+                            continue
+                        cursor.update({"phase": "dictionary", "algorithm_index": algo_index,
+                                       "base_index": resume_candidate_index if resume_phase == "dictionary" and algo_index == start_dict_index else 0,
+                                       "candidate_index": resume_candidate_index if resume_phase == "dictionary" and algo_index == start_dict_index else 0})
+                        persist(force=True)
                         with _job_lock:
                             _job["algorithm"] = algo
                         result = cracker.crack_dictionary(
-                            h, algo, words, workers=threads,
+                            h, algo, words, workers=threads, start_index=cursor["base_index"],
                             progress_callback=cb, stop=stop_event,
                             pause_event=_job["pause_event"])
                         result["algorithm"] = algo
                         result["method"] = "dictionary"
                         pass_results.append(dict(result))
+                        cursor["candidate_index"] = result.get("candidate_offset", cursor["candidate_index"])
+                        persist(force=True)
                         if result["found"] or result.get("aborted"):
                             break
+                    if resume_phase == "bruteforce":
+                        result = None
 
                 # ---- brute-force phase (charset given, no dictionary hit) ----
                 if charset and not (result and (result["found"] or
                                                 result.get("aborted"))):
-                    for algo in algorithms:
+                    start_brute_index = resume_algo_index if resume_phase == "bruteforce" else 0
+                    for algo_index, algo in enumerate(algorithms):
+                        if resume_phase == "bruteforce" and algo_index < start_brute_index:
+                            continue
+                        cursor.update({"phase": "bruteforce", "algorithm_index": algo_index,
+                                       "base_index": resume_candidate_index if resume_phase == "bruteforce" and algo_index == start_brute_index else 0,
+                                       "candidate_index": resume_candidate_index if resume_phase == "bruteforce" and algo_index == start_brute_index else 0})
+                        persist(force=True)
                         with _job_lock:
                             _job["algorithm"] = algo
                             _job["total"] = cracker._keyspace_size(len(charset), lo, hi)
                         result = cracker.crack_bruteforce(
-                            h, algo, charset, lo, hi, workers=threads,
+                            h, algo, charset, lo, hi, workers=1, start_index=cursor["base_index"],
                             progress_callback=cb, stop=stop_event,
                             pause_event=_job["pause_event"])
                         result["algorithm"] = algo
                         result["method"] = "bruteforce"
                         pass_results.append(dict(result))
+                        cursor["candidate_index"] = result.get("candidate_offset", cursor["candidate_index"])
+                        persist(force=True)
                         if result["found"] or result.get("aborted"):
                             break
 
@@ -334,6 +405,10 @@ else:
                     finally:
                         db.close()
 
+                if result.get("aborted"):
+                    persist(force=True)
+                else:
+                    checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
                 with _job_lock:
                     _job["state"] = ("aborted" if result.get("aborted") else "done")
                     _job["found"] = bool(result.get("found"))
@@ -364,6 +439,45 @@ else:
             return jsonify(error="could not start the crack worker"), 503
         return jsonify(state="running")
 
+
+
+    @app.route("/crack", methods=["POST"])
+    def crack():
+        return _start_crack(request.form)
+
+    @app.route("/checkpoint")
+    def checkpoint_status():
+        try:
+            payload = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
+        except checkpoint.CheckpointError as exc:
+            return jsonify(available=False, error=str(exc)), 503
+        if payload is None:
+            return jsonify(available=False)
+        valid, reason = _valid_dashboard_checkpoint(payload)
+        if not valid:
+            return jsonify(available=False, error=reason), 409
+        return jsonify(available=True, phase=payload.get("phase"),
+                       candidate_index=payload.get("candidate_index", 0),
+                       algorithm_index=payload.get("algorithm_index", 0),
+                       algorithm=payload.get("config", {}).get("algo") or "auto")
+
+    @app.route("/resume-checkpoint", methods=["POST"])
+    def resume_checkpoint():
+        try:
+            payload = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
+        except checkpoint.CheckpointError as exc:
+            return jsonify(error=str(exc)), 503
+        if payload is None:
+            return jsonify(error="no saved checkpoint is available"), 404
+        valid, reason = _valid_dashboard_checkpoint(payload)
+        if not valid:
+            return jsonify(error=reason), 409
+        return _start_crack(payload["config"], payload)
+
+    @app.route("/discard-checkpoint", methods=["POST"])
+    def discard_checkpoint():
+        checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
+        return jsonify(ok=True)
 
     @app.route("/pause", methods=["POST"])
     def pause():
