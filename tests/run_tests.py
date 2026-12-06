@@ -2305,6 +2305,31 @@ def t_webapp_checkpoint_api():
               available.status_code == 200
               and available.get_json().get("available") is True
               and available.get_json().get("candidate_index") == 1)
+
+        tampered_cases = [
+            ("boolean candidate offset", {"candidate_index": True}),
+            ("negative candidate offset", {"candidate_index": -1}),
+            ("boolean algorithm offset", {"algorithm_index": False}),
+            ("out-of-range algorithm offset", {"algorithm_index": 99}),
+            ("invalid thread count", {"config": {"threads": True}}),
+            ("invalid candidate length", {"config": {"minlen": 0}}),
+            ("duplicate charset characters", {"config": {"charset": "aab"}}),
+        ]
+        for label, changes in tampered_cases:
+            altered = dict(payload)
+            altered["config"] = dict(payload["config"])
+            for key, value in changes.items():
+                if key == "config":
+                    altered["config"].update(value)
+                else:
+                    altered[key] = value
+            checkpoint_store.save_checkpoint(webapp._CHECKPOINT_PATH, altered)
+            rejected = client.get("/checkpoint")
+            check(f"checkpoint API rejects tampered {label}",
+                  rejected.status_code == 409
+                  and rejected.get_json().get("available") is False)
+
+        checkpoint_store.save_checkpoint(webapp._CHECKPOINT_PATH, payload)
         webapp._start_crack = lambda config, resume=None: webapp.jsonify(
             resumed=True, target=config.get("hash"))
         resumed = client.post("/resume-checkpoint")
@@ -2513,6 +2538,7 @@ if __name__ == "__main__":
     t_hashlist()
     t_dictionary_resume_offset()
     t_bruteforce_resume_offset()
+    t_checkpoint_storage()
     t_webapp_checkpoint_api()
     t_dashboard_checkpoint_restart_resume()
     t_dashboard_bruteforce_checkpoint_resume()
