@@ -20,7 +20,7 @@ jobs:
       - name: Install package and optional dashboard dependency
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[web]"
+          python -m pip install -e ".[web,secure]"
       - name: Run self-tests
         run: |
           python tests/run_tests.py
@@ -64,7 +64,7 @@ jobs:
       - name: Install package and optional dashboard dependency
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[web]"
+          python -m pip install -e ".[web,secure]"
       - name: Run self-tests
         run: python tests/run_tests.py
       - name: Validate dashboard JavaScript syntax
