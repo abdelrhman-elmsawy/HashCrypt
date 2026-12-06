@@ -49,6 +49,28 @@ def t_identifier():
         if elen:
             check(f"{expected} length", a.length == elen)
 
+    valid_bcrypt_x = identifier.analyze_hash(
+        "$2x$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234")
+    check("legacy bcrypt 2x prefix is recognized",
+          valid_bcrypt_x.best == "bcrypt")
+    invalid_bcrypt_alphabet = identifier.analyze_hash(
+        "$2a$10$" + "A" * 21 + "_" + "B" * 31)
+    check("bcrypt rejects characters outside its alphabet",
+          invalid_bcrypt_alphabet.best != "bcrypt")
+    invalid_bcrypt_cost = identifier.analyze_hash(
+        "$2a$99$" + "A" * 53)
+    check("bcrypt rejects out-of-range cost values",
+          invalid_bcrypt_cost.best != "bcrypt")
+
+    dcc2 = identifier.analyze_hash(
+        "$DCC2$10240#tom#e4e938d12fe5974dc42a90120bd9c90f")
+    check("complete DCC2 structure is identified",
+          dcc2.best == "MS Cache 2 (DCC2)")
+    malformed_dcc2 = identifier.analyze_hash(
+        "$DCC2$10240#tom#e4e938d12fe5974dc42a90120bd9c9")
+    check("truncated DCC2 digest is not identified",
+          malformed_dcc2.best != "MS Cache 2 (DCC2)")
+
     # Matching digest length without a hexadecimal digest must not select
     # a built-in cracking engine.
     non_hex = identifier.analyze_hash("g" * 64)
