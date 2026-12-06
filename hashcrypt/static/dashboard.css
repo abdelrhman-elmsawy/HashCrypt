@@ -680,3 +680,97 @@ html { scroll-behavior:smooth; scroll-padding-top:88px; }
   .history-actions button:last-child { grid-column:auto; }
 }
 
+/* ---------- light-theme contrast and control states ---------- */
+html[data-theme="light"] .btn-refresh {
+  background:#f8fafc;
+  color:#334155;
+  border-color:#cbd5e1;
+}
+html[data-theme="light"] .btn-refresh:hover,
+html[data-theme="light"] .theme-toggle:hover {
+  background:#eaf0f8;
+  color:#1e293b;
+}
+html[data-theme="light"] .nav-links a:hover,
+html[data-theme="light"] .nav-links a:focus-visible {
+  color:#1e293b;
+  background:#eaf0f8;
+}
+
+html[data-theme="light"] .analytics-head h3,
+html[data-theme="light"] .estimate-head strong {
+  color:#1e293b;
+}
+html[data-theme="light"] .analytics-head p,
+html[data-theme="light"] .analytics-head label,
+html[data-theme="light"] .analytics-status,
+html[data-theme="light"] .report-empty,
+html[data-theme="light"] .history-count,
+html[data-theme="light"] .trend-legend,
+html[data-theme="light"] .trend-day small,
+html[data-theme="light"] .estimate-head small,
+html[data-theme="light"] #estimate-note,
+html[data-theme="light"] .history-filters label,
+html[data-theme="light"] .security-note p {
+  color:#64748b;
+}
+html[data-theme="light"] .analytics-block h4,
+html[data-theme="light"] .algo-report-table td,
+html[data-theme="light"] .algo-rate-value {
+  color:#334155;
+}
+html[data-theme="light"] .algo-report-table th {
+  color:#475569;
+}
+html[data-theme="light"] .algo-report-table .algo-name {
+  color:#4f46a5;
+}
+html[data-theme="light"] .algo-rate-track {
+  background:#e2e8f0;
+}
+html[data-theme="light"] .trend-chart {
+  border-bottom-color:#d8e0eb;
+}
+html[data-theme="light"] .trend-stack {
+  background:#eef2f7;
+}
+html[data-theme="light"] .estimate-state {
+  color:#475569;
+  border-color:#cbd5e1;
+  background:#f8fafc;
+}
+
+html[data-theme="light"] .analytics-head select,
+html[data-theme="light"] .history-filters input,
+html[data-theme="light"] .history-filters select {
+  color:#172235;
+  background:#fff;
+  border-color:#cbd5e1;
+  color-scheme:light;
+}
+html[data-theme="light"] .history-filters input::placeholder {
+  color:#64748b;
+  opacity:1;
+}
+html[data-theme="light"] .copy {
+  color:#334155;
+  background:#f8fafc;
+  border-color:#cbd5e1;
+}
+html[data-theme="light"] #toast {
+  color:#b42336;
+  background:#fff;
+  border-color:#fecaca;
+  box-shadow:0 8px 30px rgba(15,23,42,.14);
+}
+html[data-theme="light"] button:disabled {
+  color:#64748b;
+  background:#e2e8f0;
+  border:1px solid #cbd5e1;
+  box-shadow:none;
+  filter:none;
+  opacity:1;
+}
+html[data-theme="light"] button:disabled:hover {
+  filter:none;
+}
