@@ -1299,6 +1299,8 @@ else:
             with _job_lock:
                 _job.setdefault("checkpoint_matches", {})[(algorithm, target)] = candidate_index
 
+        save_checkpoint(start_index)
+
         def runner():
             try:
                 with _job_lock:
@@ -1525,7 +1527,10 @@ else:
     def status():
         with _job_lock:
             snap = {k: v for k, v in _job.items()
-                    if k not in ("stop_event", "pause_event", "wordlist")}
+                    if k not in (
+                        "stop_event", "pause_event", "wordlist",
+                        "checkpoint_config", "checkpoint_matches",
+                    )}
         state = snap.get("state")
         total = snap.get("total") or 0
         if state in ("running", "starting", "stopping", "paused") and total:
