@@ -1377,6 +1377,16 @@ def t_webapp():
           and '["pausebtn", "resumebtn", "stopbtn"]' in dashboard_js
           and 'sessionActionInFlight || hashlistMode' in dashboard_js
           and 'sessionActionInFlight || !["running", "starting", "paused"].includes(j.state)' in dashboard_js)
+    check("new session controls stay locked until the server accepts the job",
+          '// Keep session controls locked until the server confirms the job exists.' in dashboard_js
+          and '$("stopbtn").disabled = true;' in dashboard_js
+          and '$("pausebtn").disabled = true;' in dashboard_js
+          and '$("resumebtn").disabled = true;' in dashboard_js)
+    check("failed session startup restores a clean idle dashboard state",
+          'function resetUI()' in dashboard_js
+          and '$("st-state").textContent = "idle";' in dashboard_js
+          and '$("session-label").textContent = "READY";' in dashboard_js
+          and '$("progress-shell").setAttribute("aria-valuenow", "0");' in dashboard_js)
     check("dashboard explains heuristic identification scores",
           "Scores are heuristic rankings, not probabilities."
           in dashboard_js)
