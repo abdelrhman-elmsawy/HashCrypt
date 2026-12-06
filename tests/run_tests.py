@@ -505,6 +505,29 @@ def t_cli_database_errors():
         check("stats reports malformed audit database without traceback",
               stats_code == 2 and "Could not open audit database" in output.getvalue())
 
+        valid_db = os.path.join(d, "close-failure.db")
+        original_audit_db = cli.storage.AuditDB
+        original_audit_db(valid_db).close()
+
+        class CloseFailingAuditDB:
+            def __init__(self, *args, **kwargs):
+                self.inner = original_audit_db(*args, **kwargs)
+                self._conn = self.inner._conn
+            def close(self):
+                self.inner.close()
+                raise sqlite3.OperationalError("simulated close failure")
+
+        cli.storage.AuditDB = CloseFailingAuditDB
+        try:
+            output = StringIO()
+            with redirect_stdout(output):
+                close_code = cli.cmd_stats(SimpleNamespace(db=valid_db))
+        finally:
+            cli.storage.AuditDB = original_audit_db
+        check("stats preserves report when database close fails",
+              close_code == 0 and "HashCrypt session statistics" in output.getvalue()
+              and "Could not close audit database cleanly" in output.getvalue())
+
         wordlist_path = os.path.join(d, "known-word.txt")
         with open(wordlist_path, "w", encoding="utf-8") as fh:
             fh.write("demo\\n")
