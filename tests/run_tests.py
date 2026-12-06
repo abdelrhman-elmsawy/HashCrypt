@@ -1878,6 +1878,42 @@ def t_hashlist():
         check("hashlist loader enforces byte limits", size_rejected)
 
 
+def t_checkpoint_storage():
+    print("- Phase 9: crash-safe checkpoint storage")
+    from hashcrypt.checkpoint import (
+        CheckpointError, clear_checkpoint, load_checkpoint, save_checkpoint,
+    )
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "state", "job.json")
+        payload = {
+            "job_id": "test-job", "phase": "dictionary",
+            "algorithm_index": 1, "candidate_index": 128,
+            "target_hash": hashlib.sha256(b"authorized-lab").hexdigest(),
+        }
+        check("checkpoint saves and reloads exact candidate offsets",
+              save_checkpoint(path, payload) is None
+              and load_checkpoint(path) == payload)
+        check("checkpoint clear removes persisted state",
+              clear_checkpoint(path) and load_checkpoint(path) is None
+              and not clear_checkpoint(path))
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write('{"schema_version":999,"payload":{}}')
+        try:
+            load_checkpoint(path)
+            rejected = False
+        except CheckpointError:
+            rejected = True
+        check("checkpoint rejects incompatible schema versions", rejected)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("{broken")
+        try:
+            load_checkpoint(path)
+            rejected = False
+        except CheckpointError:
+            rejected = True
+        check("checkpoint reports corrupt JSON without silently resetting", rejected)
+
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
