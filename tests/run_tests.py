@@ -235,6 +235,56 @@ def t_md4_fallback():
 def t_storage():
     print("- Phase 4: audit storage")
 
+    # Installed packages should default to a per-user writable directory,
+    # while an existing checkout database remains the active audit store.
+    old_data_env = os.environ.get("HASHCRYPT_DATA_DIR")
+    old_local = os.environ.get("LOCALAPPDATA")
+    old_appdata = os.environ.get("APPDATA")
+    old_xdg = os.environ.get("XDG_DATA_HOME")
+    old_platform = storage.sys.platform
+    try:
+        os.environ["HASHCRYPT_DATA_DIR"] = os.path.join(
+            tempfile.gettempdir(), "hashcrypt-test-user-data")
+        check("custom audit data directory override",
+              storage._default_data_dir() == os.path.abspath(
+                  os.environ["HASHCRYPT_DATA_DIR"]))
+        os.environ.pop("HASHCRYPT_DATA_DIR", None)
+        os.environ["LOCALAPPDATA"] = os.path.join(
+            tempfile.gettempdir(), "hashcrypt-test-local")
+        storage.sys.platform = "win32"
+        check("Windows audit data directory",
+              storage._default_data_dir() == os.path.join(
+                  os.environ["LOCALAPPDATA"], "HashCrypt"))
+        storage.sys.platform = "linux"
+        os.environ["XDG_DATA_HOME"] = os.path.join(
+            tempfile.gettempdir(), "hashcrypt-test-xdg")
+        check("XDG audit data directory",
+              storage._default_data_dir() == os.path.join(
+                  os.environ["XDG_DATA_HOME"], "hashcrypt"))
+        with tempfile.TemporaryDirectory() as legacy_root:
+            package_file = os.path.join(
+                legacy_root, "site-packages", "hashcrypt", "storage.py")
+            legacy_db = os.path.join(
+                legacy_root, "site-packages", "data", "audit_log.db")
+            os.makedirs(os.path.dirname(package_file), exist_ok=True)
+            os.makedirs(os.path.dirname(legacy_db), exist_ok=True)
+            with open(legacy_db, "wb") as fh:
+                fh.write(b"")
+            check("existing legacy audit database is preserved",
+                  storage._default_db_path(package_file) == legacy_db)
+    finally:
+        storage.sys.platform = old_platform
+        for key, value in (
+            ("HASHCRYPT_DATA_DIR", old_data_env),
+            ("LOCALAPPDATA", old_local),
+            ("APPDATA", old_appdata),
+            ("XDG_DATA_HOME", old_xdg),
+        ):
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
     with tempfile.TemporaryDirectory() as d:
         db_path = os.path.join(d, "audit.db")
         db = storage.AuditDB(db_path, store_plaintext=True)
