@@ -227,7 +227,7 @@
         </datalist>
 
         <label for="threads">Worker threads — <span id="tval">4</span></label>
-        <input id="threads" type="range" min="1" max="32" value="4"
+        <input id="threads" type="range" min="1" max="16" value="4"
                oninput="document.getElementById('tval').textContent=this.value">
 
         <label style="margin-top:18px; color:var(--accent); font-weight:600">
@@ -240,11 +240,11 @@
           </div>
           <div>
             <label for="minlen">Min length</label>
-            <input id="minlen" type="number" min="1" max="12" value="1">
+            <input id="minlen" type="number" min="1" max="8" value="1">
           </div>
           <div>
             <label for="maxlen">Max length</label>
-            <input id="maxlen" type="number" min="1" max="10" value="6">
+            <input id="maxlen" type="number" min="1" max="8" value="6">
           </div>
         </div>
 
