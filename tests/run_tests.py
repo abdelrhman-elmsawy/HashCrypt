@@ -505,6 +505,40 @@ def t_cli_database_errors():
         check("stats reports malformed audit database without traceback",
               stats_code == 2 and "Could not open audit database" in output.getvalue())
 
+        wordlist_path = os.path.join(d, "known-word.txt")
+        with open(wordlist_path, "w", encoding="utf-8") as fh:
+            fh.write("demo\\n")
+
+        closed = []
+        class FailingSessionAuditDB:
+            def __init__(self, *args, **kwargs):
+                pass
+            def log_wordlist(self, *args, **kwargs):
+                pass
+            def log_session(self, *args, **kwargs):
+                raise sqlite3.OperationalError("simulated disk write failure")
+            def close(self):
+                closed.append(True)
+
+        original_audit_db = cli.storage.AuditDB
+        cli.storage.AuditDB = FailingSessionAuditDB
+        try:
+            output = StringIO()
+            with redirect_stdout(output):
+                crack_code = cli.cmd_crack(SimpleNamespace(
+                    hash=hashlib.md5(b"demo").hexdigest(), algo="md5",
+                    wordlist=wordlist_path, brute=None, lengths=(1, 1),
+                    threads=1, processes=False, salt=None, salt_pos="append",
+                    no_log=False, store_plaintext=False, db="unused.db",
+                    note=None,
+                ))
+        finally:
+            cli.storage.AuditDB = original_audit_db
+        check("scan result survives audit write failure",
+              crack_code == 0 and "PASSWORD" in output.getvalue()
+              and "Audit logging failed" in output.getvalue())
+        check("audit database closes after a write failure", closed == [True])
+
 
 def t_cli_input_validation():
     print("- Phase 5: CLI input validation")
