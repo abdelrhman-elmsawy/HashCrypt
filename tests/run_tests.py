@@ -6,6 +6,7 @@ Exercises all 4 phases: identification, engines, storage, and MD4 fallback.
 
 import hashlib
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -352,6 +353,41 @@ def t_storage():
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+
+    # Initialization failures must close the SQLite handle rather than
+    # leaving a connection alive after schema setup raises.
+    real_connect = sqlite3.connect
+    original_schema = storage._SCHEMA
+    tracked_connections = []
+
+    class TrackingConnection(sqlite3.Connection):
+        was_closed = False
+
+        def close(self):
+            self.was_closed = True
+            return super().close()
+
+    def tracking_connect(path):
+        conn = real_connect(path, factory=TrackingConnection)
+        tracked_connections.append(conn)
+        return conn
+
+    try:
+        storage.sqlite3.connect = tracking_connect
+        storage._SCHEMA = "THIS IS NOT VALID SQL;"
+        with tempfile.TemporaryDirectory() as failed_dir:
+            try:
+                storage.AuditDB(os.path.join(failed_dir, "broken.db"))
+            except sqlite3.Error:
+                init_failed = True
+            else:
+                init_failed = False
+        check("failed audit schema initialization closes SQLite connection",
+              init_failed and len(tracked_connections) == 1
+              and tracked_connections[0].was_closed)
+    finally:
+        storage.sqlite3.connect = real_connect
+        storage._SCHEMA = original_schema
 
     with tempfile.TemporaryDirectory() as d:
         db_path = os.path.join(d, "audit.db")
