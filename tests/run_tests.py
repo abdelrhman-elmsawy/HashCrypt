@@ -2096,6 +2096,84 @@ def t_dashboard_checkpoint_restart_resume():
     webapp._job.update(original_job if original_job else {"state": "idle"})
 
 
+
+def t_dashboard_bruteforce_checkpoint_resume():
+    print("- Phase 13: dashboard brute-force checkpoint resume")
+    from hashcrypt import webapp
+    if webapp.Flask is None:
+        check("dashboard brute-force resume requires Flask", False)
+        return
+    original_path = webapp._CHECKPOINT_PATH
+    original_bruteforce = cracker.crack_bruteforce
+    original_audit_db = webapp.storage.AuditDB
+    original_job = dict(webapp._job)
+    with tempfile.TemporaryDirectory() as d:
+        webapp._CHECKPOINT_PATH = os.path.join(d, "brute-checkpoint.json")
+        webapp.storage.AuditDB = lambda: original_audit_db(os.path.join(d, "audit.db"))
+        calls = []
+        def interrupted_bruteforce(target_hash, algorithm, charset, min_len, max_len, **kwargs):
+            calls.append(kwargs.get("start_index", 0))
+            callback = kwargs.get("progress_callback")
+            if callback:
+                callback(2, 6)
+            return {"found": False, "plaintext": None, "attempts": 2,
+                    "total_candidates": 6, "keyspace": 6,
+                    "candidate_offset": 2, "elapsed": 0.01,
+                    "rate": 200.0, "workers": 1, "engine": "sequential",
+                    "aborted": True}
+        cracker.crack_bruteforce = interrupted_bruteforce
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+        client = webapp.app.test_client()
+        target = hashlib.sha256(b"ba").hexdigest()
+        started = client.post("/crack", data={
+            "hash": target, "algo": "sha256", "charset": "ab",
+            "minlen": "1", "maxlen": "2", "threads": "4",
+        })
+        deadline = time.time() + 3
+        state = None
+        while time.time() < deadline:
+            state = client.get("/status").get_json()
+            if state and state.get("state") in ("aborted", "error", "done"):
+                break
+            time.sleep(0.01)
+        saved = client.get("/checkpoint").get_json()
+        check("dashboard stores brute-force global keyspace offset",
+              started.status_code == 200 and state.get("state") == "aborted"
+              and saved.get("available") is True
+              and saved.get("phase") == "bruteforce"
+              and saved.get("candidate_index") == 2)
+
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+        resumed_calls = []
+        def resumed_bruteforce(target_hash, algorithm, charset, min_len, max_len, **kwargs):
+            resumed_calls.append(kwargs.get("start_index", 0))
+            return {"found": True, "plaintext": "ba", "attempts": 1,
+                    "total_candidates": 6, "keyspace": 6,
+                    "candidate_offset": kwargs.get("start_index", 0) + 1,
+                    "elapsed": 0.01, "rate": 100.0, "workers": 1,
+                    "engine": "sequential", "aborted": False}
+        cracker.crack_bruteforce = resumed_bruteforce
+        resumed = client.post("/resume-checkpoint")
+        deadline = time.time() + 3
+        final_state = None
+        while time.time() < deadline:
+            final_state = client.get("/status").get_json()
+            if final_state and final_state.get("state") in ("done", "error", "aborted"):
+                break
+            time.sleep(0.01)
+        check("dashboard resumes brute-force from exact global offset",
+              resumed.status_code == 200 and resumed_calls == [2]
+              and final_state.get("state") == "done"
+              and final_state.get("plaintext") == "ba")
+    webapp._CHECKPOINT_PATH = original_path
+    cracker.crack_bruteforce = original_bruteforce
+    webapp.storage.AuditDB = original_audit_db
+    webapp._job.clear()
+    webapp._job.update(original_job if original_job else {"state": "idle"})
+
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -2119,6 +2197,7 @@ if __name__ == "__main__":
     t_bruteforce_resume_offset()
     t_webapp_checkpoint_api()
     t_dashboard_checkpoint_restart_resume()
+    t_dashboard_bruteforce_checkpoint_resume()
 
     print(f"\n{PASS} passed, {FAIL} failed")
 
