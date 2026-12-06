@@ -19,7 +19,8 @@
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
-- [CLI Reference](#cli-reference)\n- [Benchmark](#benchmark)
+- [CLI Reference](#cli-reference)
+- [Benchmark](#benchmark)
 - [Web Dashboard](#web-dashboard)
 - [Audit Database](#audit-database)
 - [Project Structure](#project-structure)
@@ -255,6 +256,16 @@ hashcrypt crack --help
 hashcrypt history --help
 hashcrypt web --help
 ```
+
+## Benchmark
+
+Run a short local throughput measurement for every supported engine:
+
+```bash
+hashcrypt benchmark --seconds 1
+```
+
+Select specific algorithms with `--algorithms md5 sha256 ntlm`. Duration is measured separately for each algorithm and must be between 0.01 and 60 seconds. The benchmark uses a fixed synthetic input, does not process target hashes or wordlists, and does not create audit records. Results depend on the machine and runtime; they are informational, not guaranteed cracking speeds.
 
 ## Web Dashboard
 
