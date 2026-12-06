@@ -117,6 +117,23 @@ def t_engines():
     )
     check("md5 brute (multiprocessing)", res["found"] and res["plaintext"] == "cat")
 
+    early_brute_target = cracker.compute_digest("a", "md5")
+    early_brute = cracker.crack_bruteforce(
+        early_brute_target, "md5", "abc", 1, 5, workers=2
+    )
+    check("threaded brute-force stops remaining work after a hit",
+          early_brute["found"] and early_brute["plaintext"] == "a"
+          and early_brute["attempts"] < early_brute["keyspace"]
+          and not early_brute["aborted"])
+    early_brute_mp = cracker.crack_bruteforce(
+        early_brute_target, "md5", "abc", 1, 5, workers=2,
+        use_processes=True
+    )
+    check("multiprocessing brute-force stops remaining work after a hit",
+          early_brute_mp["found"] and early_brute_mp["plaintext"] == "a"
+          and early_brute_mp["attempts"] < early_brute_mp["keyspace"]
+          and not early_brute_mp["aborted"])
+
     # Brute-force cancellation must be honored before any candidate is tested.
     stopped_brute = threading.Event()
     stopped_brute.set()
