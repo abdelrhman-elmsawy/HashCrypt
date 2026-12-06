@@ -1644,8 +1644,8 @@ def t_webapp_history_filters_and_export():
                 found=found,
                 plaintext=("=1+1" if index == 0 else f"lab-{index}") if found else None,
                 attempts=index + 1,
-                salt_used="\\v=2+2" if index == 0 else None,
-                user_note="\\f@SUM(1+1)" if index == 0 else None,
+                salt_used="\v=2+2" if index == 0 else None,
+                user_note="\f@SUM(1+1)" if index == 0 else None,
                 total_candidates=index + 2,
                 elapsed_sec=0.25,
                 rate_hps=float(index + 1),
@@ -1727,8 +1727,8 @@ def t_webapp_history_filters_and_export():
             check("CSV export neutralizes spreadsheet formulas in persisted plaintext",
                   formula_row.get("plaintext") == "'=1+1")
             check("CSV export neutralizes formulas after control whitespace",
-                  formula_row.get("salt_used") == "'\\v=2+2"
-                  and formula_row.get("user_note") == "'\\f@SUM(1+1)")
+                  formula_row.get("salt_used") == "'\v=2+2"
+                  and formula_row.get("user_note") == "'\f@SUM(1+1)")
             check("CSV export is marked private and served without MIME sniffing",
                   response.headers.get("Cache-Control", "").find("no-store") >= 0
                   and response.headers.get("X-Content-Type-Options") == "nosniff")
