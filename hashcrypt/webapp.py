@@ -16,6 +16,7 @@ import hmac
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 try:
@@ -275,13 +276,56 @@ else:
                 response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
 
+    def _wordlist_allowed_roots() -> tuple[Path, ...]:
+        """Return canonical directories trusted for dashboard wordlist reads."""
+        roots = [
+            Path(__file__).resolve().parent / "data",
+            Path(storage._default_data_dir()),
+        ]
+        if not _public_access_enabled():
+            # A local operator can select files from their home or working tree.
+            # Remote mode deliberately excludes these broad host directories.
+            roots.extend((Path.home(), Path.cwd()))
+
+        configured = os.environ.get("HASHCRYPT_WEB_WORDLIST_DIRS", "")
+        roots.extend(
+            Path(item.strip()).expanduser()
+            for item in configured.split(os.pathsep) if item.strip()
+        )
+
+        allowed = []
+        for root in roots:
+            try:
+                canonical = root.resolve(strict=True)
+            except (OSError, RuntimeError):
+                continue
+            if canonical.is_dir() and canonical not in allowed:
+                allowed.append(canonical)
+        return tuple(allowed)
+
+
     def _resolve_wordlist(path: str | None) -> str | None:
-        """Use an explicit wordlist as-is; otherwise fall back to the bundled demo."""
-        if path:
-            return path if os.path.isfile(path) else None
-        bundled = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                               "data", "common_passwords.txt")
-        return bundled if os.path.isfile(bundled) else None
+        """Resolve a dashboard wordlist only inside explicitly trusted directories."""
+        bundled = Path(__file__).resolve().parent / "data" / "common_passwords.txt"
+        if not path:
+            try:
+                resolved_bundled = bundled.resolve(strict=True)
+            except (OSError, RuntimeError):
+                return None
+            return str(resolved_bundled) if resolved_bundled.is_file() else None
+
+        if not isinstance(path, str) or not path.strip() or len(path) > 4096:
+            return None
+        try:
+            candidate = Path(path).expanduser().resolve(strict=True)
+            if not candidate.is_file():
+                return None
+            if not any(candidate.is_relative_to(root)
+                       for root in _wordlist_allowed_roots()):
+                return None
+            return str(candidate)
+        except (OSError, RuntimeError, ValueError):
+            return None
 
 
     @app.route("/healthz")
@@ -598,18 +642,24 @@ else:
                     _job["method"] = result.get("method")
                     _job["engine"] = result.get("engine")
                     _job["algorithm"] = result.get("algorithm") or (algo_input or "auto")
-            except Exception as exc:                     # surface errors to the UI
+            except Exception:
+                app.logger.exception("Dashboard crack job failed")
                 with _job_lock:
                     _job["state"] = "error"
-                    _job["error"] = f"{type(exc).__name__}: {exc}"
+                    _job["error"] = (
+                        "The crack job failed. Check the server logs for details."
+                    )
 
         worker = threading.Thread(target=runner, daemon=True)
         try:
             worker.start()
-        except RuntimeError as exc:
+        except RuntimeError:
+            app.logger.exception("Dashboard crack worker failed to start")
             with _job_lock:
                 _job["state"] = "error"
-                _job["error"] = f"RuntimeError: {exc}"
+                _job["error"] = (
+                    "Could not start the crack worker. Check the server logs for details."
+                )
             return jsonify(error="could not start the crack worker"), 503
         return jsonify(state="running")
 
@@ -623,8 +673,11 @@ else:
     def checkpoint_status():
         try:
             payload = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
-        except checkpoint.CheckpointError as exc:
-            return jsonify(available=False, error=str(exc)), 503
+        except checkpoint.CheckpointError:
+            app.logger.exception("Unable to read dashboard checkpoint")
+            return jsonify(
+                available=False, error="saved checkpoint is unavailable"
+            ), 503
         if payload is None:
             return jsonify(available=False)
         valid, reason = _valid_dashboard_checkpoint(payload)
@@ -639,8 +692,9 @@ else:
     def resume_checkpoint():
         try:
             payload = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
-        except checkpoint.CheckpointError as exc:
-            return jsonify(error=str(exc)), 503
+        except checkpoint.CheckpointError:
+            app.logger.exception("Unable to load dashboard checkpoint for resume")
+            return jsonify(error="saved checkpoint could not be loaded"), 503
         if payload is None:
             return jsonify(error="no saved checkpoint is available"), 404
         valid, reason = _valid_dashboard_checkpoint(payload)
@@ -734,8 +788,9 @@ else:
         try:
             from .benchmark import run_benchmark
             results = run_benchmark(algorithms=algorithms, seconds=float(seconds))
-        except (ValueError, TypeError, KeyError) as exc:
-            return jsonify(error=str(exc)), 400
+        except (ValueError, TypeError, KeyError):
+            app.logger.exception("Dashboard benchmark request failed")
+            return jsonify(error="benchmark request contains an unsupported option"), 400
         return jsonify(results=results, count=len(results),
                        seconds=float(seconds), audit_saved=False)
 
@@ -749,17 +804,19 @@ else:
         try:
             db = storage.AuditDB()
             summary = db.stats()
-        except Exception as exc:
-            error = exc
+        except Exception:
+            app.logger.exception("Dashboard statistics query failed")
+            error = True
         finally:
             if db is not None:
                 try:
                     db.close()
-                except Exception as exc:
+                except Exception:
                     if error is None:
-                        error = exc
+                        app.logger.exception("Dashboard statistics database close failed")
+                        error = True
         if error is not None:
-            return jsonify(error=f"{type(error).__name__}: {error}"), 503
+            return jsonify(error="audit statistics are temporarily unavailable"), 503
 
         sessions = int(summary.get("sessions") or 0)
         recovered = int(summary.get("cracked") or 0)
@@ -792,17 +849,19 @@ else:
         try:
             db = storage.AuditDB()
             report = db.reports(days=days)
-        except Exception as exc:
-            error = exc
+        except Exception:
+            app.logger.exception("Dashboard reports query failed")
+            error = True
         finally:
             if db is not None:
                 try:
                     db.close()
-                except Exception as exc:
+                except Exception:
                     if error is None:
-                        error = exc
+                        app.logger.exception("Dashboard reports database close failed")
+                        error = True
         if error is not None:
-            return jsonify(error=f"{type(error).__name__}: {error}"), 503
+            return jsonify(error="audit reports are temporarily unavailable"), 503
         return jsonify(report)
 
 
@@ -863,17 +922,19 @@ else:
         try:
             db = storage.AuditDB()
             rows = db.history(**options)
-        except Exception as exc:
-            error = exc
+        except Exception:
+            app.logger.exception("Dashboard history query failed")
+            error = True
         finally:
             if db is not None:
                 try:
                     db.close()
-                except Exception as exc:
+                except Exception:
                     if error is None:
-                        error = exc
+                        app.logger.exception("Dashboard history database close failed")
+                        error = True
         if error is not None:
-            return None, (jsonify(error=f"{type(error).__name__}: {error}"), 503)
+            return None, (jsonify(error="audit history is temporarily unavailable"), 503)
         return rows, None
 
 
