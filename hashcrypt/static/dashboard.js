@@ -327,7 +327,9 @@ async function checkSavedCheckpoint() {
   }
 }
 async function resumeSavedCheckpoint() {
-  if (sessionActionInFlight) return;
+  const currentState = $("st-state").getAttribute("data-state");
+  if (sessionActionInFlight ||
+      ["running", "starting", "stopping", "paused"].includes(currentState)) return;
   beginCheckpointAction();
   const startWasDisabled = $("go").disabled;
   $("go").disabled = true;
@@ -357,7 +359,9 @@ async function resumeSavedCheckpoint() {
   }
 }
 async function discardSavedCheckpoint() {
-  if (sessionActionInFlight) return;
+  const currentState = $("st-state").getAttribute("data-state");
+  if (sessionActionInFlight ||
+      ["running", "starting", "stopping", "paused"].includes(currentState)) return;
   beginCheckpointAction();
   try {
     const response = await fetch("/discard-checkpoint", {method:"POST"});
@@ -422,6 +426,8 @@ function refreshStatus() {
     $("pausebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "running";
     $("resumebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "paused";
     $("stopbtn").disabled = sessionActionInFlight || !["running", "starting", "paused"].includes(j.state);
+    $("resume-saved-btn").disabled = sessionActionInFlight || activeSession;
+    $("discard-saved-btn").disabled = sessionActionInFlight || activeSession;
     $("jobstate").style.display = activeSession ? "" : "none";
     if (j.state === "stopping") $("jobstate").textContent = "STOPPING";
     else if (j.state === "starting") $("jobstate").textContent = "STARTING";
