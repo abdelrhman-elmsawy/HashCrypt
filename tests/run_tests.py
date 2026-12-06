@@ -307,6 +307,14 @@ def t_webapp():
     check("dashboard page loads", response.status_code == 200)
     response = client.get("/status")
     check("initial job state is idle", response.status_code == 200 and response.get_json()["state"] == "idle")
+    stop_event = threading.Event()
+    webapp._job.update({"state": "starting", "stop_event": stop_event})
+    response = client.post("/stop")
+    check("stop endpoint marks startup job as stopping",
+          response.status_code == 200 and stop_event.is_set()
+          and webapp._job.get("state") == "stopping")
+    webapp._job.clear()
+    webapp._job.update({"state": "idle"})
     response = client.post("/identify", json={"hash": hashlib.md5(b"demo").hexdigest()})
     check("identify JSON request", response.status_code == 200)
     response = client.post(
