@@ -268,7 +268,14 @@ else:
                     _job["state"] = "error"
                     _job["error"] = f"{type(exc).__name__}: {exc}"
 
-        threading.Thread(target=runner, daemon=True).start()
+        worker = threading.Thread(target=runner, daemon=True)
+        try:
+            worker.start()
+        except RuntimeError as exc:
+            with _job_lock:
+                _job["state"] = "error"
+                _job["error"] = f"RuntimeError: {exc}"
+            return jsonify(error="could not start the crack worker"), 503
         return jsonify(state="running")
 
 
