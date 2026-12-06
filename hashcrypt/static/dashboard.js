@@ -74,8 +74,6 @@ function syncAuditMode() {
   $("hash").required = !hashlistMode;
   $("hashlist").required = hashlistMode;
   const currentState = $("st-state").textContent;
-  $("pausebtn").disabled = hashlistMode || currentState !== "running";
-  $("resumebtn").disabled = hashlistMode || currentState !== "paused";
   if (hashlistMode) {
     $("idbox").style.display = "none";
     setEstimateState("HASHLIST MODE", "Hashlist mode scans one selected wordlist against many hashes in a single pass.");
