@@ -915,9 +915,9 @@ function syncAuditMode() {
   $("hashlist-fields").hidden = !hashlistMode;
   $("hash").required = !hashlistMode;
   $("hashlist").required = hashlistMode;
-  const activeJob = pollTimer !== null && !jobDone;
-  $("pausebtn").disabled = hashlistMode || !activeJob;
-  $("resumebtn").disabled = hashlistMode || !activeJob || $("st-state").textContent !== "paused";
+  const currentState = $("st-state").textContent;
+  $("pausebtn").disabled = hashlistMode || currentState !== "running";
+  $("resumebtn").disabled = hashlistMode || currentState !== "paused";
   if (hashlistMode) {
     $("idbox").style.display = "none";
     setEstimateState("HASHLIST MODE", "Hashlist mode scans one selected wordlist against many hashes in a single pass.");
@@ -926,7 +926,6 @@ function syncAuditMode() {
   }
 }
 $("audit-mode").addEventListener("change", syncAuditMode);
-syncAuditMode();
 
 /* ---------------- live identification preview ---------------- */
 let idTimer = null;
