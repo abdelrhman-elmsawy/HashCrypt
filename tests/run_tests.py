@@ -207,6 +207,24 @@ def t_engines():
     check("empty algorithm name is rejected",
           empty_algorithm_rejected)
 
+    # Exercise a friendly alias through the complete CLI command path.
+    with tempfile.TemporaryDirectory() as d:
+        alias_wordlist = os.path.join(d, "alias.txt")
+        with open(alias_wordlist, "w", encoding="utf-8") as fh:
+            fh.write("not-the-password\\nsha-alias-check\\n")
+        alias_target = cracker.compute_digest("sha-alias-check", "sha256")
+        alias_output = StringIO()
+        with redirect_stdout(alias_output):
+            alias_code = cli.cmd_crack(SimpleNamespace(
+                hash=alias_target, algo="SHA-256",
+                wordlist=alias_wordlist, brute=None, lengths=(1, 1),
+                threads=1, processes=False, salt=None, salt_pos="append",
+                no_log=True, note=None,
+            ))
+        check("CLI cracks using the friendly SHA-256 algorithm name",
+              alias_code == 0 and "PASSWORD" in alias_output.getvalue()
+              and "sha256" in alias_output.getvalue().lower())
+
     with tempfile.TemporaryDirectory() as d:
         wl_path = os.path.join(d, "bounded.txt")
         with open(wl_path, "w", encoding="utf-8") as fh:
