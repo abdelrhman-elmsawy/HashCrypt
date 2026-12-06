@@ -8,6 +8,7 @@ import csv
 import hashlib
 import io
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -1349,6 +1350,11 @@ def t_webapp():
           and 'src="/static/dashboard.js"' in dashboard_html
           and "<style>" not in dashboard_html
           and "<script>" not in dashboard_html)
+    template_ids = set(re.findall(r'\bid="([^"]+)"', dashboard_html))
+    script_ids = set(re.findall(r'\$\("([^"]+)"\)', dashboard_js))
+    check("dashboard script references only existing template elements",
+          bool(script_ids) and script_ids.issubset(template_ids),
+          f"missing IDs: {sorted(script_ids - template_ids)}")
     check("dashboard explains heuristic identification scores",
           "Scores are heuristic rankings, not probabilities."
           in dashboard_js)
