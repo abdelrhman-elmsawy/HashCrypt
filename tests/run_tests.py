@@ -58,6 +58,19 @@ def t_identifier():
     check("hex digest retains a candidate engine",
           valid_hex.crackable == "sha256")
 
+    # Length/charset fingerprints are weak evidence, not calibrated
+    # probabilities. Only complete structural formats should score highly.
+    for sample in ("a" * 32, "a" * 40, "a" * 56, "a" * 64,
+                   "a" * 96, "a" * 128):
+        heuristic = identifier.analyze_hash(sample)
+        check(f"length-only candidates stay low confidence ({len(sample)})",
+              bool(heuristic.candidates)
+              and max(score for _, score in heuristic.candidates) <= 0.60)
+    structural_bcrypt = identifier.analyze_hash(
+        "$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234")
+    check("complete structural formats retain high confidence",
+          structural_bcrypt.candidates[0][1] >= 0.95)
+
     argon2 = identifier.analyze_hash(
         "$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA")
     check("complete Argon2 PHC string is identified",
