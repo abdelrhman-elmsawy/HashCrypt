@@ -176,6 +176,37 @@ def t_identifier():
 def t_engines():
     print("- Phase 2: cracking engines")
 
+    # Friendly names must normalize to the same engine keys as canonical names.
+    for supplied, expected in (
+        ("SHA-1", "sha1"), ("SHA-224", "sha224"),
+        ("SHA-256", "sha256"), ("SHA-384", "sha384"),
+        ("SHA-512", "sha512"), ("SHA3-224", "sha3_224"),
+        ("SHA3-256", "sha3_256"), ("SHA3-384", "sha3_384"),
+        ("SHA3-512", "sha3_512"), ("BLAKE2b-512", "blake2b"),
+        ("BLAKE2s-256", "blake2s"), ("NTLM", "ntlm"),
+        ("sha_256", "sha256"), ("sha3_256", "sha3_256"),
+    ):
+        try:
+            resolved = cracker.resolve_algorithm(supplied)
+        except ValueError:
+            resolved = None
+        check(f"algorithm alias {supplied} resolves",
+              resolved == expected, f"got {resolved}")
+    try:
+        cracker.resolve_algorithm("SHA-512-crypt")
+        sha512crypt_rejected = False
+    except ValueError:
+        sha512crypt_rejected = True
+    check("identification-only sha512crypt is not a raw digest engine",
+          sha512crypt_rejected)
+    try:
+        cracker.resolve_algorithm("")
+        empty_algorithm_rejected = False
+    except ValueError:
+        empty_algorithm_rejected = True
+    check("empty algorithm name is rejected",
+          empty_algorithm_rejected)
+
     with tempfile.TemporaryDirectory() as d:
         wl_path = os.path.join(d, "bounded.txt")
         with open(wl_path, "w", encoding="utf-8") as fh:
