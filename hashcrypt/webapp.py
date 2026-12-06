@@ -254,7 +254,7 @@ else:
             return jsonify(error="charset must not contain duplicate characters"), 400
 
         with _job_lock:
-            if _job.get("state") in ("starting", "running", "stopping"):
+            if _job.get("state") in ("starting", "running", "stopping", "paused"):
                 return jsonify(error="a crack job is already active — stop it first"), 409
             _job.clear()
             _job.update({
