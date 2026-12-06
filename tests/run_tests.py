@@ -1546,8 +1546,13 @@ def t_webapp():
             os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = allowed_dir
             check("dashboard accepts wordlists inside an explicitly trusted remote directory",
                   webapp._resolve_wordlist(allowed_path) == os.path.realpath(allowed_path))
+            check("dashboard accepts an unambiguous trusted wordlist filename",
+                  webapp._resolve_wordlist("allowed.txt") == os.path.realpath(allowed_path))
             check("remote dashboard rejects wordlists outside trusted directories",
                   webapp._resolve_wordlist(outside_path) is None)
+            check("remote dashboard rejects traversal paths not present in the trusted index",
+                  webapp._resolve_wordlist(os.path.join(allowed_dir, "..",
+                      os.path.basename(outside_dir), "outside.txt")) is None)
             symlink_path = os.path.join(allowed_dir, "outside-link.txt")
             try:
                 os.symlink(outside_path, symlink_path)
