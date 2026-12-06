@@ -2,6 +2,25 @@
 
 All notable HashCrypt changes are documented here.
 
+## 2.3.0 — 2026-12-06
+
+### Added
+- One-pass Hashlist mode in the Dashboard for multiple targets sharing one hash format.
+- Eight explicit salted MD5/SHA-1/SHA-256/SHA-512 formats with fixed password+salt or salt+password ordering.
+- Optional Passlib-backed bcrypt, sha512crypt and phpass verification, plus LM 16-character half-hash and 32-character full-hash support.
+- Dashboard ETA, a bounded Auto-fit action, salt/mutation inputs, and a remembered light/dark theme.
+- `Start-HashCrypt.bat` for one-click Windows Dashboard startup; included in the Windows portable archive.
+
+### Security and limits
+- Adaptive and LM searches are capped at 128 candidates per run.
+- bcrypt cost is capped at 12, sha512crypt rounds at 1,000,000, and phpass cost at 12.
+- Dashboard Hashlist and wordlist inputs use the existing server-built trusted-file index.
+- Adaptive hashes embed their salts; external salt input is rejected for adaptive/LM formats.
+- Rust and GPU backends are not part of this release; the candidate engine remains Python.
+
+### Tests
+- Added salted-format test vectors, adaptive verification/work-factor tests, LM half-hash tests, and Dashboard Hashlist/mutation/salted-flow coverage.
+
 ## 2.2.2 — 2026-12-06
 
 ### Fixed
@@ -15,8 +34,8 @@ All notable HashCrypt changes are documented here.
 - Added cross-platform path-normalization coverage for trusted wordlists on Windows and Linux.
 
 ### Fixed
-- Added a protected remote dashboard mode with HTTP Basic Authentication, exact hostname allowlisting, HTTPS-only same-origin mutations, and non-cacheable responses.
-- Hashlist CLI audit logging now explicitly opens and closes SQLite storage instead of treating `AuditDB` as a context manager; added an end-to-end persistence regression test.
+- Added a protected remote dashboard mode with HTTP Basic Authentication, exact hostname allowlist, HTTPS-only same-origin mutations, and non-cacheable responses.
+- Hashlist CLI audit logging now explicitly opens and closes SQLite storage instead of treating AuditDB as a context manager; added an end-to-end persistence regression test.
 
 ### Added
 - Added Windows x64 and Linux x86_64 one-file release packaging, including automated CLI/dashboard smoke tests and SHA-256 checksums for published release assets.
