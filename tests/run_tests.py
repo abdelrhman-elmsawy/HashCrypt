@@ -104,6 +104,11 @@ def t_engines():
     md4_target = cracker.compute_digest("cab", "md4")
     md4_res = cracker.crack_bruteforce(md4_target, "md4", "abc", 3, 3, workers=2)
     check("md4 brute (threading)", md4_res["found"] and md4_res["plaintext"] == "cab")
+    md4_mp_res = cracker.crack_bruteforce(
+        md4_target, "md4", "abc", 3, 3, workers=2, use_processes=True
+    )
+    check("md4 brute (multiprocessing)",
+          md4_mp_res["found"] and md4_mp_res["plaintext"] == "cab")
 
     # Brute force, multiprocessing
     target = cracker.compute_digest("cat", "md5")
@@ -138,6 +143,14 @@ def t_engines():
         use_processes=True
     )
     check("ntlm dict (multiprocessing)", res["found"] and res["plaintext"] == "welcome")
+
+    md4_mp_target = cracker.compute_digest("md4-mp", "md4")
+    md4_mp_dict = cracker.crack_dictionary(
+        md4_mp_target, "md4", ["wrong", "md4-mp"], workers=2,
+        use_processes=True
+    )
+    check("md4 dict (multiprocessing)",
+          md4_mp_dict["found"] and md4_mp_dict["plaintext"] == "md4-mp")
 
     # A hit at the start of one process chunk should stop the other workers
     # instead of forcing the entire dictionary to be exhausted.
