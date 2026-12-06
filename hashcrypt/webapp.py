@@ -100,7 +100,8 @@ else:
                 or salt_pos not in ("append", "prepend")
                 or not isinstance(legacy_salted, bool)
                 or not isinstance(rules, list)
-                or any(rule not in mutations.RULES for rule in rules)):
+                or any(not isinstance(rule, str) or rule not in mutations.RULES
+                       for rule in rules)):
             return False, "hashlist checkpoint options are invalid"
         if legacy_salted:
             if fallback is None or fallback in cracker.ADAPTIVE_ALGOS:
@@ -155,6 +156,9 @@ else:
             algorithm = record.get("algorithm")
             target = record.get("target")
             index = record.get("candidate_index")
+            if (not isinstance(algorithm, str) or not isinstance(target, str)
+                    or len(target) > 256):
+                return False, "hashlist checkpoint match metadata is invalid"
             key = (algorithm, target)
             if (key not in allowed_targets or key in seen
                     or isinstance(index, bool) or not isinstance(index, int)
