@@ -540,7 +540,7 @@ def cmd_stats(args) -> int:
               f"({cracked / sessions * 100:.1f}% success rate)")
         print(f"  unsuccessful    : {sessions - cracked:>10,}")
         print(f"  total attempts  : {totals['attempts']:>10,}")
-        print(f"  cpu time spent  : {elapsed_sum:>10,.1f}s "
+        print(f"  elapsed time    : {elapsed_sum:>10,.1f}s "
               f"(≈ {time.strftime('%H:%M:%S', time.gmtime(elapsed_sum))})")
         print(f"  best rate       : {best['rate_hps']:>10,.0f} h/s   "
               f"[{best['hash_algo']} · {best['engine']} × {best['workers']}]")
