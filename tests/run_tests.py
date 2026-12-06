@@ -1302,6 +1302,13 @@ def t_webapp():
         auth_value = "Basic " + base64.b64encode(
             b"operator:long-test-only-password-32-chars").decode("ascii")
         auth_headers = {"Authorization": auth_value}
+        response = public_client.get(
+            "/", base_url="http://hashcrypt-test.onrender.com",
+            headers={"Authorization": auth_value})
+        check("protected web dashboard refuses plaintext HTTP requests",
+              response.status_code == 403
+              and "HTTPS is required" in response.get_json().get("error", ""))
+
         response = public_client.get("/", base_url=public_url,
                                      headers={"Authorization": "Basic " +
                                      base64.b64encode(b"operator:wrong-password").decode("ascii")})
