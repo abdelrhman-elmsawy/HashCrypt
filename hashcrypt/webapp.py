@@ -1104,9 +1104,10 @@ else:
                 "found": False, "plaintext": None, "matches": [],
                 "match_count": 0, "attempts": 0, "elapsed": 0.0,
                 "method": "hashlist", "engine": "sequential", "workers": 1,
-                "stop_event": threading.Event(), "pause_event": None,
+                "stop_event": threading.Event(), "pause_event": threading.Event(),
             })
         stop_event = _job["stop_event"]
+        pause_event = _job["pause_event"]
 
         def runner():
             try:
@@ -1125,7 +1126,8 @@ else:
                     legacy_result = hashlist.search_hashlist(
                         [target for _, target in targets], fallback, words,
                         salt=salt, position=cracker.salt_position_for_algorithm(fallback) or salt_pos,
-                        stop=stop_event, progress_callback=progress)
+                        stop=stop_event, progress_callback=progress,
+                        pause_event=pause_event)
                     result = {
                         **legacy_result,
                         "matches": {(fallback, target): plaintext
@@ -1135,7 +1137,8 @@ else:
                     }
                 else:
                     result = hashlist.search_mixed_hashlist(
-                        targets, words, stop=stop_event, progress_callback=progress)
+                        targets, words, stop=stop_event, progress_callback=progress,
+                        pause_event=pause_event)
 
                 matches = [
                     {"algorithm": algorithm, "hash": target,
