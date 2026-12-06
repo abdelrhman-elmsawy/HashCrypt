@@ -23,8 +23,8 @@
     }
     windowsButton.textContent = "Release pending";
     linuxButton.textContent = "Release pending";
-    windowsFile.textContent = "Downloads activate when v2.2.2 is published";
-    linuxFile.textContent = "Downloads activate when v2.2.2 is published";
+    windowsFile.textContent = "Downloads activate when v2.3.0 is published";
+    linuxFile.textContent = "Downloads activate when v2.3.0 is published";
     checksumLink.href = releasesUrl;
     checksumLink.textContent = "Release page ↗";
   };
