@@ -1864,12 +1864,22 @@ def t_hashlist():
         check("hashlist search supports prefix salts", salted[0] in salt_result["matches"])
         try:
             with open(path, "w", encoding="utf-8") as fh:
-                fh.write("not-a-hash\n")
+                fh.write("not-a-hash\\n")
             load_hashlist(path, "sha256")
             invalid_rejected = False
         except ValueError:
             invalid_rejected = True
-    
+        check("hashlist loader rejects malformed targets", invalid_rejected)
+        try:
+            load_hashlist(path, "sha256", max_bytes=1)
+            size_rejected = False
+        except ValueError:
+            size_rejected = True
+        check("hashlist loader enforces byte limits", size_rejected)
+
+
+def t_dictionary_resume_offset():
+    print("- Phase 10: dictionary resume offsets")
     resume_words = ["skip-me", "also-skip", "resume-here", "last"]
     resume_target = cracker.compute_digest("resume-here", "sha256")
     resumed = cracker.crack_dictionary(
@@ -1885,13 +1895,6 @@ def t_hashlist():
     except ValueError:
         offset_rejected = True
     check("dictionary engine rejects offsets outside the wordlist", offset_rejected)
-    check("hashlist loader rejects malformed targets", invalid_rejected)
-        try:
-            load_hashlist(path, "sha256", max_bytes=1)
-            size_rejected = False
-        except ValueError:
-            size_rejected = True
-        check("hashlist loader enforces byte limits", size_rejected)
 
 
 def t_checkpoint_storage():
@@ -1949,6 +1952,7 @@ if __name__ == "__main__":
     t_benchmark()
     t_mutations()
     t_hashlist()
+    t_dictionary_resume_offset()
 
     print(f"\n{PASS} passed, {FAIL} failed")
 
