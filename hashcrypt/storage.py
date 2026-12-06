@@ -13,6 +13,7 @@ wordlist_stats : cached statistics about the wordlists used
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sqlite3
 import sys
@@ -102,7 +103,12 @@ class AuditEncryptionError(ValueError):
 
 
 _ENCRYPTION_MAGIC = b"HCPT\x01"
-_ENCRYPTION_AAD = b"HashCrypt audit plaintext v1"
+_ENCRYPTION_AAD = b"HashCrypt audit plaintext v1\\x00"
+
+
+def _plaintext_aad(algorithm: str, target_hash: str) -> bytes:
+    return (_ENCRYPTION_AAD + algorithm.encode("utf-8") + b"\\x00"
+            + target_hash.encode("ascii", "strict"))
 _ENCRYPTION_KDF_ITERATIONS = 600_000
 
 
@@ -118,7 +124,7 @@ def _derive_encryption_key(passphrase: str, salt: bytes) -> bytes:
         _ENCRYPTION_KDF_ITERATIONS, dklen=32)
 
 
-def _encrypt_plaintext(value: str, passphrase: str) -> bytes:
+def _encrypt_plaintext(value: str, passphrase: str, algorithm: str, target_hash: str) -> bytes:
     """Encrypt one audit value using a random salt, fresh nonce, and AES-GCM."""
     _validate_encryption_passphrase(passphrase)
     try:
@@ -131,11 +137,11 @@ def _encrypt_plaintext(value: str, passphrase: str) -> bytes:
     nonce = os.urandom(12)
     key = _derive_encryption_key(passphrase, salt)
     ciphertext = AESGCM(key).encrypt(
-        nonce, value.encode("utf-8"), _ENCRYPTION_AAD)
+        nonce, value.encode("utf-8"), _plaintext_aad(algorithm, target_hash))
     return _ENCRYPTION_MAGIC + salt + nonce + ciphertext
 
 
-def _decrypt_plaintext(envelope: bytes, passphrase: str) -> str:
+def _decrypt_plaintext(envelope: bytes, passphrase: str, algorithm: str, target_hash: str) -> str:
     """Authenticate and decrypt one versioned AES-GCM audit envelope."""
     _validate_encryption_passphrase(passphrase)
     if not isinstance(envelope, (bytes, bytearray)) or not envelope.startswith(_ENCRYPTION_MAGIC):
@@ -155,7 +161,8 @@ def _decrypt_plaintext(envelope: bytes, passphrase: str) -> str:
     ciphertext = bytes(envelope[offset + 28:])
     key = _derive_encryption_key(passphrase, salt)
     try:
-        return AESGCM(key).decrypt(nonce, ciphertext, _ENCRYPTION_AAD).decode("utf-8")
+        return AESGCM(key).decrypt(
+            nonce, ciphertext, _plaintext_aad(algorithm, target_hash)).decode("utf-8")
     except Exception as exc:
         raise AuditEncryptionError(
             "could not decrypt audit plaintext: passphrase is incorrect or data is damaged"
@@ -229,7 +236,8 @@ class AuditDB:
         encrypted_plaintext = None
         if rec.plaintext is not None and self.encryption_passphrase:
             encrypted_plaintext = _encrypt_plaintext(
-                rec.plaintext, self.encryption_passphrase)
+                rec.plaintext, self.encryption_passphrase,
+                rec.algorithm, rec.target_hash)
         cur = self._conn.execute(
             """INSERT INTO crack_sessions
                (ts_utc, hash_algo, target_hash, method, found, plaintext,
@@ -304,7 +312,8 @@ class AuditDB:
             row["plaintext_encrypted"] = encrypted is not None
             if encrypted is not None and self.encryption_passphrase:
                 row["plaintext"] = _decrypt_plaintext(
-                    encrypted, self.encryption_passphrase)
+                    encrypted, self.encryption_passphrase,
+                    row["hash_algo"], row["target_hash"])
             rows.append(row)
         return rows
 
