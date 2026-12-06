@@ -2580,7 +2580,11 @@ def t_dashboard_checkpoint_restart_resume():
     original_dictionary = cracker.crack_dictionary
     original_audit_db = webapp.storage.AuditDB
     original_job = dict(webapp._job)
+    original_wordlist_dirs = os.environ.get("HASHCRYPT_WEB_WORDLIST_DIRS")
     with tempfile.TemporaryDirectory() as d:
+        # The fixture directory is explicitly trusted, matching the dashboard
+        # configuration required for custom local wordlist locations.
+        os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = d
         wordlist = os.path.join(d, "resume-words.txt")
         with open(wordlist, "w", encoding="utf-8") as stream:
             stream.write("alpha\nbeta\ngamma\ndelta\n")
@@ -2649,6 +2653,10 @@ def t_dashboard_checkpoint_restart_resume():
     webapp._CHECKPOINT_PATH = original_path
     cracker.crack_dictionary = original_dictionary
     webapp.storage.AuditDB = original_audit_db
+    if original_wordlist_dirs is None:
+        os.environ.pop("HASHCRYPT_WEB_WORDLIST_DIRS", None)
+    else:
+        os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = original_wordlist_dirs
     webapp._job.clear()
     webapp._job.update(original_job if original_job else {"state": "idle"})
 
