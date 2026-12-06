@@ -27,6 +27,7 @@ All notable HashCrypt changes are documented here.
 
 ### Tests
 - Added a backend regression for stopping an audit while it is paused.
+- Verify dictionary and brute-force workers exit immediately when cancelled during a paused wait.
 - Added light-theme regression checks for analytics/filter contrast, visible disabled controls, refresh-button styling, and keyboard focus.
 - Added a dashboard regression check for compact 320–360px and 480px layouts, including action buttons, brute-force inputs, and history filters.
 - Added a dashboard regression check for labeled, keyboard-accessible analytics table scroll regions and touch-scrolling support.
