@@ -1,4 +1,4 @@
-# HashCrypt 2.2.1 — Portable Builds
+# HashCrypt 2.2.2 — Portable Builds
 
 This archive contains the HashCrypt command-line application and its local browser dashboard.
 
