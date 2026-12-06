@@ -372,14 +372,14 @@ else:
             if event is None:
                 return jsonify(error="pause is unavailable for this job"), 409
             event.set()
-            _job["state"] = "pausing"
-        return jsonify(ok=True, state="pausing")
+            _job["state"] = "paused"
+        return jsonify(ok=True, state="paused")
 
 
     @app.route("/resume", methods=["POST"])
     def resume():
         with _job_lock:
-            if _job.get("state") not in ("paused", "pausing"):
+            if _job.get("state") != "paused"
                 return jsonify(error="no paused job to resume"), 409
             event = _job.get("pause_event")
             if event is None:
@@ -407,7 +407,7 @@ else:
                     if k not in ("stop_event", "pause_event", "wordlist")}
         state = snap.get("state")
         total = snap.get("total") or 0
-        if state in ("running", "starting", "stopping", "pausing", "paused") and total:
+        if state in ("running", "starting", "stopping", "paused") and total:
             with _job_lock:
                 pct = min(_job["progress"] / total * 100, 100.0)
         elif state == "done":
