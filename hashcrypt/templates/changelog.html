@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HashCrypt — Changelog</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+</head>
+<body class="changelog-page">
+<a class="skip-link" href="#changelog-main">Skip to changelog</a>
+<nav aria-label="Primary navigation">
+  <a class="logo changelog-logo" href="/" aria-label="HashCrypt dashboard home">
+    <span class="glyph" aria-hidden="true">H</span><code>HashCrypt</code>
+  </a>
+  <span class="pill">v{{ version }}</span>
+  <div class="nav-links" aria-label="Changelog navigation">
+    <a href="/">Workspace</a>
+    <a href="/#history">History</a>
+    <a href="/#analytics">Analytics</a>
+    <a href="/changelog" aria-current="page">Changelog</a>
+  </div>
+  <div class="spacer"></div>
+  <a class="btn-refresh changelog-back" href="/">Back to dashboard</a>
+</nav>
+
+<main class="changelog-main" id="changelog-main">
+  <header class="changelog-hero">
+    <div class="eyebrow">PROJECT UPDATES <span></span> HASHCRYPT</div>
+    <h1>Changelog</h1>
+    <p>Release notes and notable improvements to the HashCrypt toolkit.</p>
+  </header>
+
+  {% if entries %}
+    <div class="changelog-list">
+      {% for release in entries %}
+      <article class="changelog-release">
+        <header class="changelog-release-head">
+          <div><span class="changelog-kicker">RELEASE</span><h2>{{ release.title }}</h2></div>
+          {% if release.title == "Unreleased" %}<span class="pill warn">In progress</span>{% endif %}
+        </header>
+        {% if release.intro %}
+        <ul class="changelog-intro">
+          {% for item in release.intro %}<li>{{ item }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+        {% for group in release.sections %}
+        <section class="changelog-section">
+          <h3>{{ group.title }}</h3>
+          {% if group.items %}
+          <ul>{% for item in group.items %}<li>{{ item }}</li>{% endfor %}</ul>
+          {% endif %}
+        </section>
+        {% endfor %}
+      </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <section class="changelog-empty">
+      <h2>Changelog unavailable</h2>
+      <p>The packaged release history could not be loaded.</p>
+    </section>
+  {% endif %}
+</main>
+<footer class="changelog-footer">
+  HashCrypt v{{ version }} <span>·</span> <a href="https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">View source changelog ↗</a>
+</footer>
+</body>
+</html>
