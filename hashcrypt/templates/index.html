@@ -374,10 +374,18 @@ function submitHash(ev) {
   $("histempty").textContent = "";
   fetch("/crack", {method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"}, body})
-    .then(r => r.json()).then(j => {
-      if (j.error) { toast(j.error); resetUI(); }
-      else pollStatus();
-    }).catch(() => { toast("dashboard unreachable"); resetUI(); });
+    .then(async r => {
+      let j;
+      try { j = await r.json(); }
+      catch (_) { throw new Error("dashboard returned an invalid response"); }
+      if (!r.ok || j.error) {
+        throw new Error(j.error || `request failed (HTTP ${r.status})`);
+      }
+      pollStatus();
+    }).catch(err => {
+      toast(err.message || "dashboard unreachable");
+      resetUI();
+    });
   return false;
 }
 
