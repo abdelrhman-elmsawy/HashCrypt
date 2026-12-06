@@ -477,6 +477,8 @@ def t_cli_wordlist_errors():
             hash=hashlib.md5(b"demo").hexdigest(),
             algo="md5",
             wordlist="restricted-wordlist.txt",
+            brute=None, lengths=(1, 1), threads=2, processes=False,
+            salt=None, salt_pos="append", no_log=True, note=None,
         ))
     finally:
         cracker.load_wordlist = original_loader
