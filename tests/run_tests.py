@@ -1364,6 +1364,14 @@ def t_webapp():
     check("history results use a keyboard-accessible responsive region",
           'class="responsive-table-wrap"' in dashboard_html
           and 'tabindex="0"' in dashboard_html)
+    history_loader_start = dashboard_js.find("function loadHistory()")
+    history_loader_end = dashboard_js.find("\\nfunction exportHistory()", history_loader_start)
+    history_loader = dashboard_js[history_loader_start:history_loader_end]
+    check("history filters do not refetch global audit summary stats",
+          history_loader_start >= 0 and history_loader_end > history_loader_start
+          and "loadHistoryStats();" not in history_loader
+          and dashboard_js.count("loadHistoryStats();") == 2
+          and "loadHistoryStats();\\nloadHistory();" in dashboard_js)
     check("live session polling avoids overlapping status requests",
           "statusRequestInFlight" in dashboard_js
           and ".finally(() => {" in dashboard_js
