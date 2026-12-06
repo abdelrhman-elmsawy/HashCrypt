@@ -99,9 +99,11 @@ const resources=[
 ];
 const all=resources.flatMap(group=>group.items.map(item=>({name:item[0],url:item[1],description:item[2],tag:item[3],category:group.category,icon:group.icon})));
 const $=id=>document.getElementById(id);let activeCategory="All",favoritesOnly=false;const storageKey="hashcrypt-resource-favorites";
-function getFavorites(){try{const v=JSON.parse(localStorage.getItem(storageKey)||"[]");return new Set(Array.isArray(v)?v:[])}catch(_){return new Set()}}
+function safeStorageGet(key){try{return localStorage.getItem(key)}catch(_){return null}}
+function safeStorageSet(key,value){try{localStorage.setItem(key,value);return true}catch(_){return false}}
+function getFavorites(){try{const v=JSON.parse(safeStorageGet(storageKey)||"[]");return new Set(Array.isArray(v)?v.filter(x=>typeof x==="string"):[])}catch(_){return new Set()}}
 let favorites=getFavorites();
-function updateFavorites(){localStorage.setItem(storageKey,JSON.stringify([...favorites]));$("saved").textContent=favorites.size}
+function updateFavorites(){safeStorageSet(storageKey,JSON.stringify([...favorites]));$("saved").textContent=favorites.size}
 function render(){
  const q=$("search").value.trim().toLowerCase();const matches=all.filter(r=>(activeCategory==="All"||r.category===activeCategory)&&(!favoritesOnly||favorites.has(r.url))&&(!q||[r.name,r.description,r.category,r.tag].join(" ").toLowerCase().includes(q)));
  $("catalog").replaceChildren();const groups=[...new Set(matches.map(r=>r.category))];
@@ -111,8 +113,8 @@ function render(){
 }
 function buildFilters(){const filters=$("filters");["All",...resources.map(r=>r.category)].forEach(category=>{const b=document.createElement("button");b.className="chip";b.type="button";b.textContent=category;b.setAttribute("aria-pressed",String(category===activeCategory));b.addEventListener("click",()=>{activeCategory=category;buildFilters();render()});filters.append(b)})}
 $("search").addEventListener("input",render);$("favoritesOnly").addEventListener("click",()=>{favoritesOnly=!favoritesOnly;$("favoritesOnly").setAttribute("aria-pressed",String(favoritesOnly));render()});
-$("theme").addEventListener("click",()=>{const next=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=next;localStorage.setItem("hashcrypt-theme",next)});
-try{document.documentElement.dataset.theme=localStorage.getItem("hashcrypt-theme")==="light"?"light":"dark"}catch(_){}
+$("theme").addEventListener("click",()=>{const next=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=next;safeStorageSet("hashcrypt-theme",next)});
+document.documentElement.dataset.theme=safeStorageGet("hashcrypt-theme")==="light"?"light":"dark"
 buildFilters();updateFavorites();render();
 </script>
 </body></html>
