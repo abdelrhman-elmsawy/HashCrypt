@@ -513,11 +513,17 @@ function loadHistory() {
   loadHistoryStats();
   const requestId = ++historyRequestId;
   const query = historyQueryString(true);
+  const tableWrap = $("history-table-wrap");
+  tableWrap.setAttribute("aria-busy", "true");
+  $("history-count").textContent = "Loading matching audit passes…";
+  $("histempty").textContent = "Loading audit history…";
+  $("histempty").style.display = "block";
   fetch("/history" + (query ? "?" + query : "")).then(r => {
     if (!r.ok) throw new Error("history unavailable");
     return r.json();
   }).then(j => {
     if (requestId !== historyRequestId) return;
+    tableWrap.setAttribute("aria-busy", "false");
     const tb = $("histrows");
     tb.innerHTML = "";
     $("histempty").textContent = "no audit passes match these filters";
@@ -539,6 +545,7 @@ function loadHistory() {
     });
   }).catch(() => {
     if (requestId !== historyRequestId) return;
+    tableWrap.setAttribute("aria-busy", "false");
     $("histrows").innerHTML = "";
     $("history-count").textContent = "The audit history could not be loaded.";
     $("histempty").textContent = "audit history is currently unavailable";
@@ -578,6 +585,8 @@ function loadReports() {
   const requestId = ++reportRequestId;
   const days = $("report-days").value || "30";
   $("analytics-status").textContent = "Loading audit analytics…";
+  const analyticsPanel = $("analytics-panel");
+  analyticsPanel.setAttribute("aria-busy", "true");
   fetch("/reports?days=" + encodeURIComponent(days)).then(r => {
     if (!r.ok) throw new Error("analytics unavailable");
     return r.json();
@@ -643,6 +652,7 @@ function loadReports() {
       trend.appendChild(column);
     });
     $("trend-empty").hidden = daily.some(day => Number(day.passes) > 0);
+    analyticsPanel.setAttribute("aria-busy", "false");
     $("analytics-status").textContent =
       `Showing ${fmt(algorithms.length)} algorithm(s) · ${fmt(report.days)} UTC days · ${report.from} to ${report.to}`;
   }).catch(() => {
@@ -651,6 +661,7 @@ function loadReports() {
     $("daily-trend").replaceChildren();
     $("algo-report-empty").hidden = false;
     $("trend-empty").hidden = false;
+    analyticsPanel.setAttribute("aria-busy", "false");
     $("analytics-status").textContent = "Audit analytics are currently unavailable.";
   });
 }
