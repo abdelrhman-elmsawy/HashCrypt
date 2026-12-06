@@ -1,0 +1,118 @@
+name: Bug report
+description: Report a reproducible bug or regression in HashCrypt.
+title: "[Bug]: "
+labels: ["bug"]
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        Before submitting, check whether the issue has already been reported.
+        **Do not include real passwords, live credential hashes, API tokens, private wordlists, or sensitive audit database contents.** Use synthetic test data and redact sensitive values from logs.
+
+        Security vulnerabilities must not be reported publicly here. Please follow the private reporting instructions in [SECURITY.md](https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/SECURITY.md).
+
+  - type: dropdown
+    id: version
+    attributes:
+      label: HashCrypt version
+      description: Which version are you using?
+      options:
+        - "2.2.0"
+        - Development branch
+        - Older version
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: operating-system
+    attributes:
+      label: Operating system
+      options:
+        - Windows 10
+        - Windows 11
+        - Linux
+        - Kali Linux
+        - macOS
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      description: "Run `python --version` to check (for example, 3.13.0)."
+      placeholder: "3.13.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected component
+      options:
+        - Hash identification
+        - Dictionary search
+        - Brute-force search
+        - Command-line interface (CLI)
+        - Web dashboard
+        - SQLite audit history and reports
+        - Installation or packaging
+        - Windows compatibility
+        - Tests or GitHub Actions
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Bug summary
+      description: Describe what went wrong and what you were trying to do.
+      placeholder: A clear and concise description of the problem.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: List the exact steps or commands needed to reproduce the issue. Use synthetic or authorized test data only.
+      placeholder: |
+        1. Run ...
+        2. Provide ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect HashCrypt to do?
+      placeholder: Describe the expected result.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include the complete error message when possible.
+      placeholder: Describe the actual result.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots, or additional context
+      description: Paste relevant output or attach screenshots. Remove passwords, tokens, private paths, and other sensitive information first.
+      render: text
+      placeholder: Paste sanitized logs or additional context here.
+    validations:
+      required: false
