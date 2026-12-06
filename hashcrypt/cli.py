@@ -335,7 +335,7 @@ def cmd_crack(args) -> int:
         if args.algo:
             algos = [cracker.resolve_algorithm(args.algo)]
         elif analysis.crackable and len(target) == 32:
-            algos = None        # MD5/NTLM/MD4 ambiguous — try all compatible engines
+            algos = None        # 32-hex shapes can match MD5, NTLM, MD4, or full LM
         elif analysis.crackable:
             algos = [analysis.crackable]
         else:
@@ -349,12 +349,24 @@ def cmd_crack(args) -> int:
         print(f"{RED}[!] {e}{RESET}")
         return 2
 
+    selected_algorithms = algos or (["md5", "ntlm", "md4", "lm"] if len(target) == 32 else [])
+    if any(algo in cracker.SALTED_ALGORITHMS for algo in selected_algorithms) and not args.salt:
+        print(f"{RED}[!] Selected salted format requires --salt.{RESET}")
+        return 2
+    if any(algo in cracker.ADAPTIVE_ALGOS for algo in selected_algorithms) and args.salt:
+        print(f"{RED}[!] bcrypt, sha512crypt, phpass, and LM do not accept an external --salt.{RESET}")
+        return 2
+
     # ---- gather candidates ---------------------------------------------------
     words: list[str] | None = None
     wordlist_path = args.wordlist or _bundled_wordlist_path()
     if wordlist_path:
         try:
             words = cracker.load_wordlist(wordlist_path)
+            if any(algo in cracker.ADAPTIVE_ALGOS for algo in selected_algorithms) and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+                raise ValueError(
+                    f"Adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} dictionary candidates per run."
+                )
             print(f"{c_C('[*] Wordlist')}   : {wordlist_path} "
                   f"({len(words):,} unique entries)")
             rules = getattr(args, "rules", None)
@@ -397,7 +409,7 @@ def cmd_crack(args) -> int:
         # ---- dictionary passes ------------------------------------------------
         passes = []
         if words:
-            passes = ["md5", "ntlm", "md4"] if algos is None else [algos[0]]
+            passes = ["md5", "ntlm", "md4", "lm"] if algos is None else [algos[0]]
 
         all_found = None
         for algo in passes:
@@ -406,7 +418,8 @@ def cmd_crack(args) -> int:
             res = cracker.crack_dictionary(
                 target, algo, words, workers=args.threads,
                 use_processes=args.processes,
-                salt=args.salt or "", position=args.salt_pos,
+                salt=args.salt or "",
+                position=cracker.salt_position_for_algorithm(algo) or args.salt_pos,
                 progress_callback=lp, stop=stop)
             total_result = res
             res["algorithm"], res["method"], res["target"] = algo, "dictionary", target
@@ -421,7 +434,7 @@ def cmd_crack(args) -> int:
         # ---- brute-force pass -------------------------------------------------
         if not all_found and args.brute:
             brute_algos = (algos if algos is not None else
-                           (["md5", "ntlm", "md4"] if len(target) == 32
+                           (["md5", "ntlm", "md4", "lm"] if len(target) == 32
                             else [analysis.crackable or "md5"]))
             keyspace = cracker._keyspace_size(len(args.brute), *args.lengths)
             print(f"{c_C('[*] Brute-force keyspace')}  : {keyspace:,} candidates "
@@ -432,7 +445,8 @@ def cmd_crack(args) -> int:
                 res = cracker.crack_bruteforce(
                     target, algo, args.brute, *args.lengths, workers=args.threads,
                     use_processes=args.processes, salt=args.salt or "",
-                    position=args.salt_pos, progress_callback=lp, stop=stop)
+                    position=cracker.salt_position_for_algorithm(algo) or args.salt_pos,
+                    progress_callback=lp, stop=stop)
                 total_result = res
                 res["algorithm"], res["method"], res["target"] = algo, "bruteforce", target
                 pass_results.append(dict(res))
