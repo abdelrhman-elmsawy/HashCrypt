@@ -1493,7 +1493,10 @@ def t_webapp():
           'html[data-theme="light"] .analytics-head h3' in dashboard_css
           and 'html[data-theme="light"] .algo-report-table td' in dashboard_css
           and 'html[data-theme="light"] .history-filters input' in dashboard_css
-          and 'html[data-theme="light"] .security-note p' in dashboard_css)
+          and 'html[data-theme="light"] .security-note p' in dashboard_css
+          and 'html[data-theme="light"] .estimate-grid strong' in dashboard_css
+          and 'html[data-theme="light"] th' in dashboard_css
+          and 'html[data-theme="light"] nav .author' in dashboard_css)
     check("light theme keeps disabled controls visible and refresh actions readable",
           'html[data-theme="light"] .btn-refresh' in dashboard_css
           and 'html[data-theme="light"] button:disabled' in dashboard_css
