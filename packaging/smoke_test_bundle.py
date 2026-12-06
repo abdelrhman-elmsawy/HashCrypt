@@ -40,14 +40,21 @@ def main() -> int:
     if not launcher.is_file():
         raise SystemExit("Start-HashCrypt.bat is missing from the repository root")
     launcher_text = launcher.read_text(encoding="utf-8").lower()
-    if (
-        "hashcrypt.exe" not in launcher_text
-        or "127.0.0.1" not in launcher_text
-        or "/healthz" not in launcher_text
-        or "invokerestmethod" not in launcher_text
-        or "$r.status -eq 'ok'" not in launcher_text
-    ):
-        raise SystemExit("Start-HashCrypt.bat does not verify the HashCrypt health response before opening the dashboard")
+    required_launcher_tokens = (
+        "hashcrypt.exe",
+        "127.0.0.1",
+        "/healthz",
+        "invoke-restmethod",
+        "$r.status -eq 'ok'",
+    )
+    missing_launcher_tokens = [
+        token for token in required_launcher_tokens if token not in launcher_text
+    ]
+    if missing_launcher_tokens:
+        raise SystemExit(
+            "Start-HashCrypt.bat is missing expected local-dashboard checks: "
+            + ", ".join(missing_launcher_tokens)
+        )
 
     version_source = Path(__file__).resolve().parents[1] / "hashcrypt" / "__init__.py"
     version_match = re.search(
