@@ -103,8 +103,17 @@ else:
         phase = payload.get("phase")
         if phase not in ("dictionary", "bruteforce"):
             return False, "checkpoint search phase is invalid"
-        if phase == "dictionary" and wordlist is None:
-            return False, "dictionary checkpoint has no wordlist"
+        if phase == "dictionary":
+            if wordlist is None:
+                return False, "dictionary checkpoint has no wordlist"
+            try:
+                wordlist_size = os.path.getsize(wordlist)
+                if wordlist_size > 10 * 1024 * 1024:
+                    return False, "checkpoint wordlist exceeds the supported size limit"
+                words = cracker.load_wordlist(
+                    wordlist, max_bytes=10 * 1024 * 1024, max_entries=250_000)
+            except (OSError, ValueError):
+                return False, "checkpoint wordlist cannot be loaded safely"
         if phase == "bruteforce" and not charset:
             return False, "brute-force checkpoint has no character set"
 
@@ -123,6 +132,8 @@ else:
         algorithms = _algorithm_candidates(target, algo or None, analysis)
         if algorithm_index >= len(algorithms):
             return False, "checkpoint algorithm offset is outside the search"
+        if phase == "dictionary" and candidate_index > len(words):
+            return False, "checkpoint candidate offset is outside the wordlist"
         if phase == "bruteforce":
             keyspace = cracker._keyspace_size(len(charset), min_len, max_len)
             if candidate_index > keyspace:
