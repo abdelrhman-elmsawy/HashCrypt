@@ -154,7 +154,7 @@ class AuditDB:
 
 def fmt_session_row(row: sqlite3.Row) -> str:
     status = "CRACKED" if row["found"] else "failed "
-    plain = row["plaintext"] if row["found"] else "-"
+    plain = (row["plaintext"] or "[not stored]") if row["found"] else "-"
     wordlist = (row["wordlist"] or "-")
     short_wl = os.path.basename(str(wordlist)) if wordlist != "-" else "-"
     return (f"[{row['id']:>4}] {status} | {row['ts_utc']} | "
