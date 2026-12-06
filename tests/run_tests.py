@@ -78,6 +78,31 @@ def t_identifier():
         check(f"bare {label} marker is not identified",
               identifier.analyze_hash(marker).best != label)
 
+    pbkdf2 = identifier.analyze_hash(
+        "$pbkdf2-sha256$29000$c2FsdA$Y2hlY2tzdW0")
+    check("complete PBKDF2 structure is identified",
+          pbkdf2.best == "PBKDF2")
+    malformed_pbkdf2 = identifier.analyze_hash(
+        "$pbkdf2-sha256$not-a-round-count$c2FsdA$Y2hlY2tzdW0")
+    check("malformed PBKDF2 rounds are not identified",
+          malformed_pbkdf2.best != "PBKDF2")
+
+    scram = identifier.analyze_hash(
+        "SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:a2V5")
+    check("complete SCRAM-SHA-256 structure is identified",
+          scram.best == "SCRAM-SHA-256")
+    malformed_scram = identifier.analyze_hash(
+        "SCRAM-SHA-256$rounds:salt$stored:server")
+    check("malformed SCRAM iteration count is not identified",
+          malformed_scram.best != "SCRAM-SHA-256")
+
+    mysql41 = identifier.analyze_hash("*" + "A" * 40)
+    check("MySQL 4.1+ structure is identified",
+          mysql41.best == "MySQL 4.1+")
+    malformed_mysql41 = identifier.analyze_hash("*" + "A" * 39)
+    check("truncated MySQL 4.1+ hash is not identified",
+          malformed_mysql41.best != "MySQL 4.1+")
+
     md5crypt = identifier.analyze_hash("$1$salt1234$" + "a" * 22)
     check("complete md5crypt structure is identified",
           md5crypt.best == "MD5 crypt (md5crypt, Unix $1$)")
