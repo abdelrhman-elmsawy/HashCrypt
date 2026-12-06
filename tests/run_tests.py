@@ -1357,7 +1357,7 @@ def t_webapp():
           f"missing IDs: {sorted(script_ids - template_ids)}")
     check("dashboard announces history and analytics loading states",
           'id="history-table-wrap"' in dashboard_html
-          and 'id="analytics-panel"' in dashboard_html
+          and 'id="analytics"' in dashboard_html
           and 'aria-live="polite"' in dashboard_html
           and 'aria-busy", "true"' in dashboard_js
           and "Loading matching audit passes" in dashboard_js)
