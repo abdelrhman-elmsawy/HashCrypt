@@ -33,18 +33,18 @@ jobs:
         run: |
           python -m pip install build
           python -m build
-          python -c "from pathlib import Path; import tarfile, zipfile; wheels=list(Path('dist').glob('*.whl')); sdists=list(Path('dist').glob('*.tar.gz')); assert len(wheels)==1 and len(sdists)==1, 'expected exactly one wheel and one sdist'; assert any(n.endswith('hashcrypt/data/common_passwords.txt') for n in zipfile.ZipFile(wheels[0]).namelist()), 'demo wordlist missing from wheel'; assert any(n.endswith('hashcrypt/data/common_passwords.txt') for n in tarfile.open(sdists[0]).getnames()), 'demo wordlist missing from sdist'"
+          python -c "from pathlib import Path; import tarfile, zipfile; wheels=list(Path('dist').glob('*.whl')); sdists=list(Path('dist').glob('*.tar.gz')); assert len(wheels)==1 and len(sdists)==1, 'expected exactly one wheel and one sdist'; required=('hashcrypt/data/common_passwords.txt','hashcrypt/static/dashboard.css','hashcrypt/static/dashboard.js'); assert all(any(n.endswith(item) for n in zipfile.ZipFile(wheels[0]).namelist()) for item in required), 'required dashboard assets or demo wordlist missing from wheel'; assert all(any(n.endswith(item) for n in tarfile.open(sdists[0]).getnames()) for item in required), 'required dashboard assets or demo wordlist missing from sdist'"
       - name: Test installed wheel outside the repository
         run: |
           python -m pip install --no-deps --target /tmp/hashcrypt-installed dist/*.whl
           cd /tmp
           export PYTHONPATH=/tmp/hashcrypt-installed
-          python -c "import os; from hashcrypt import cli, webapp, cracker; p=cli._bundled_wordlist_path(); assert os.path.isfile(p); assert cracker.load_wordlist(p); assert webapp._resolve_wordlist(None) == p"
+          python -c "import os; from pathlib import Path; from hashcrypt import cli, webapp, cracker; p=cli._bundled_wordlist_path(); assert os.path.isfile(p); assert cracker.load_wordlist(p); assert webapp._resolve_wordlist(None) == p; assets=Path(webapp.__file__).parent/'static'; assert (assets/'dashboard.css').is_file() and (assets/'dashboard.js').is_file()"
           H=$(python -c "import hashlib; print(hashlib.md5(b'dragon').hexdigest())")
           python -m hashcrypt --no-color crack "$H" --algo md5 --no-log
-      - name: Validate dashboard JavaScript syntax
+      - name: Validate dashboard static assets and JavaScript syntax
         run: |
-          python -c "from pathlib import Path; import re; html=Path('hashcrypt/templates/index.html').read_text(encoding='utf-8'); scripts=re.findall(r'<script>(.*?)</script>', html, re.S); assert len(scripts) == 1, 'expected one inline dashboard script'; Path('/tmp/hashcrypt-dashboard.js').write_text(scripts[0], encoding='utf-8')"
+          python -c "from pathlib import Path; html=Path('hashcrypt/templates/index.html').read_text(encoding='utf-8'); js=Path('hashcrypt/static/dashboard.js'); css=Path('hashcrypt/static/dashboard.css'); assert js.is_file() and css.is_file(), 'dashboard static assets missing'; assert 'dashboard.css' in html and 'dashboard.js' in html, 'dashboard template does not reference static assets'; assert '<style>' not in html and '<script>' not in html, 'inline dashboard assets remain'; Path('/tmp/hashcrypt-dashboard.js').write_text(js.read_text(encoding='utf-8'), encoding='utf-8')"
           node --check /tmp/hashcrypt-dashboard.js
       - name: Smoke test CLI (identify + history)
         run: |
@@ -74,13 +74,16 @@ jobs:
           python -m pip install -e ".[web,secure,server,adaptive]"
       - name: Run self-tests
         run: python tests/run_tests.py
-      - name: Validate dashboard JavaScript syntax
+      - name: Validate dashboard static assets and JavaScript syntax
         shell: pwsh
         run: |
           $html = Get-Content hashcrypt/templates/index.html -Raw
-          $match = [regex]::Match($html, '(?s)<script>(.*?)</script>')
-          if (-not $match.Success) { throw "Dashboard inline script not found" }
-          $match.Groups[1].Value | Set-Content -Path "$env:RUNNER_TEMP/hashcrypt-dashboard.js" -Encoding utf8
+          $jsPath = "hashcrypt/static/dashboard.js"
+          $cssPath = "hashcrypt/static/dashboard.css"
+          if (-not (Test-Path $jsPath) -or -not (Test-Path $cssPath)) { throw "Dashboard static assets missing" }
+          if ($html.Contains("<style>") -or $html.Contains("<script>")) { throw "Inline dashboard assets remain" }
+          if (-not $html.Contains("dashboard.js") -or -not $html.Contains("dashboard.css")) { throw "Dashboard template does not reference static assets" }
+          Copy-Item $jsPath "$env:RUNNER_TEMP/hashcrypt-dashboard.js"
           node --check "$env:RUNNER_TEMP/hashcrypt-dashboard.js"
 
   distributions:
