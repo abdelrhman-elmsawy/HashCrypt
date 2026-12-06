@@ -22,6 +22,7 @@
 - [CLI Reference](#cli-reference)
 - [Benchmark](#benchmark)
 - [Web Dashboard](#web-dashboard)
+- [Web Deployment](#web-deployment)
 - [Audit Database](#audit-database)
 - [Project Structure](#project-structure)
 - [Tests and Continuous Integration](#tests-and-continuous-integration)
@@ -55,6 +56,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Persistent dashboard checkpoints record configuration and candidate offsets only; recovered plaintext is not stored in the checkpoint.
 - Exact brute-force checkpoint offsets use the dashboard's single-worker execution path to preserve a contiguous, verifiable candidate prefix.
 - Optional Flask dashboard for submitting jobs and viewing their status.
+- Optional password-protected, single-operator remote deployment with persistent audit/checkpoint storage.
 - SQLite audit history for completed attempts, including successful and unsuccessful results.
 - Optional AES-GCM encryption for explicitly retained recovered plaintext, with passphrase-based CLI unlocking and environment-based dashboard unlocking.
 - CLI utility for generating reference hashes during testing.
@@ -91,6 +93,7 @@ The identifier recognizes additional formats and markers, including bcrypt, Unix
 - Git (to clone the repository).
 - Flask 2.3 or newer only if you want to use the web dashboard.
 - The optional `secure` extra installs `cryptography` for AES-GCM encrypted audit plaintext.
+- The optional `server` extra installs Waitress for production WSGI hosting.
 - No third-party dependencies are required for the core CLI and candidate-search engine; they use the Python standard library.
 
 ## Installation
@@ -334,7 +337,13 @@ The optional Flask dashboard provides:
 
 When auto mode evaluates an ambiguous 32-character hexadecimal digest, the dashboard tries MD5, NTLM, and raw MD4 in sequence. Progress totals and the local audit history include every attempted algorithm pass.
 
-The dashboard currently handles one job at a time and does not provide user authentication. The launcher now refuses non-loopback bind addresses and runs with Flask debug mode and the reloader disabled. Keep it on localhost; do not place it behind a public reverse proxy or expose it to an untrusted network. The dashboard applies bounded worker, charset, and candidate-length inputs, but it is still a local development interface rather than a production service.
+The dashboard handles one job at a time and is designed for one trusted operator; it does not provide multi-user accounts or tenant isolation. By default, `hashcrypt web` remains unauthenticated and bound to localhost. The optional protected deployment mode adds HTTP Basic Authentication, an exact host allowlist, HTTPS-only same-origin mutations, and private non-cacheable responses. Keep remote access restricted to trusted operators; do not expose unauthenticated job-submission or cracking endpoints to the public internet. The local launcher keeps Flask debug mode and the reloader disabled.
+
+## Web Deployment
+
+The default dashboard remains local-only. For remote access, use the protected deployment configuration in [DEPLOYMENT.md](DEPLOYMENT.md) and the included [Render Blueprint](render.yaml). The remote mode requires a long, secret Basic Auth password, an exact hostname allowlist, HTTPS, and same-origin mutation requests. It is designed for one trusted operator, not public anonymous access or multiple customer accounts.
+
+The deployment uses a single Waitress process with multiple request threads because the current job manager is in-memory and supports one active job at a time. A persistent disk is required for SQLite audit history and saved checkpoints. Do not use a free ephemeral service for this workload.
 
 ## Audit Database
 
