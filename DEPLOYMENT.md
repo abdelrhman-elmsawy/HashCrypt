@@ -67,6 +67,7 @@ The public deployment uses Waitress and protected remote mode; it does not chang
 ## Important usage notes
 
 - The web form's wordlist path refers to a path on the **server**, not a path on your Windows computer. The packaged demo wordlist is available by default. This initial deployment does not upload arbitrary local wordlist files.
+- Remote wordlist paths are restricted to files under the persistent data directory (`/var/data`), the bundled wordlist directory, or trusted directories explicitly listed in `HASHCRYPT_WEB_WORDLIST_DIRS`. On Render, separate multiple directories with colons, for example `HASHCRYPT_WEB_WORDLIST_DIRS=/var/data/wordlists:/var/data/shared-lists`. Each directory must already exist and be readable by the service. Paths are resolved before use, so a symlink that points outside an approved directory is rejected. Avoid broad roots such as `/`.
 - Keep the dashboard restricted to yourself. Do not share the Basic Auth password or remove the authentication/hostname/HTTPS checks.
 - Use only hashes and systems you own or are explicitly authorized to audit.
 - SQLite audit records can contain target hashes, notes, and operational metadata. Treat the persistent disk and exports as sensitive.
