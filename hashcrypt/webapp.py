@@ -12,6 +12,7 @@ import csv
 import io
 import json
 import os
+import hmac
 import threading
 import time
 from datetime import datetime, timezone
@@ -31,6 +32,12 @@ else:
     from . import checkpoint, cracker, identifier, storage
 
     app = Flask(__name__)
+
+    # Render terminates public TLS before forwarding requests to this WSGI app.
+    # Trust only the single proxy hop configured by the deployment blueprint.
+    if os.environ.get("HASHCRYPT_TRUST_PROXY", "").strip() == "1":
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
 
     # ---- in-memory job state (single job at a time keeps the demo simple) ----
     _job_lock = threading.Lock()
@@ -140,8 +147,58 @@ else:
                 return False, "checkpoint candidate offset is outside the keyspace"
         return True, None
 
+    def _public_access_enabled() -> bool:
+        """Whether the dashboard is running in its explicitly protected web mode."""
+        return os.environ.get("HASHCRYPT_PUBLIC_ACCESS", "").strip().lower() in {
+            "1", "true", "yes",
+        }
+
+    def _public_allowed_hosts() -> set[str]:
+        """Return exact hostnames accepted by public mode (never wildcard hosts)."""
+        configured = os.environ.get("HASHCRYPT_WEB_ALLOWED_HOSTS", "")
+        hosts = {
+            item.strip().lower().rstrip(".")
+            for item in configured.split(",") if item.strip()
+        }
+        render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
+        if render_host:
+            hosts.add(render_host.lower().rstrip("."))
+        return hosts
+
+    def _public_auth_configured() -> bool:
+        username = os.environ.get("HASHCRYPT_WEB_USERNAME", "")
+        password = os.environ.get("HASHCRYPT_WEB_PASSWORD", "")
+        return (
+            bool(username)
+            and ":" not in username
+            and len(username) <= 128
+            and len(password) >= 24
+            and bool(_public_allowed_hosts())
+        )
+
+    def _public_host_is_allowed() -> bool:
+        from urllib.parse import urlsplit
+        try:
+            hostname = urlsplit("//" + request.host).hostname
+        except ValueError:
+            return False
+        return bool(hostname and hostname.lower().rstrip(".") in _public_allowed_hosts())
+
+    def _public_auth_is_valid() -> bool:
+        credentials = request.authorization
+        if not credentials or credentials.type.lower() != "basic":
+            return False
+        expected_user = os.environ.get("HASHCRYPT_WEB_USERNAME", "")
+        expected_password = os.environ.get("HASHCRYPT_WEB_PASSWORD", "")
+        supplied_user = credentials.username or ""
+        supplied_password = credentials.password or ""
+        return (
+            hmac.compare_digest(supplied_user, expected_user)
+            and hmac.compare_digest(supplied_password, expected_password)
+        )
+
     def _request_host_is_loopback() -> bool:
-        """Accept requests only when their Host header names a loopback host."""
+        """Accept local-mode requests only when Host names a loopback host."""
         from urllib.parse import urlsplit
         try:
             hostname = urlsplit("//" + request.host).hostname
@@ -150,21 +207,29 @@ else:
         return hostname in {"127.0.0.1", "localhost", "::1"}
 
     def _same_origin_request() -> bool:
-        """Reject cross-origin browser POSTs to the unauthenticated localhost UI.
-
-        Requests without an Origin header remain available for CLI/API clients.
-        Host validation is performed separately for every route, including GETs,
-        to prevent DNS-rebinding access to local dashboard data.
-        """
+        """Reject cross-origin browser mutations in local and protected web modes."""
         origin = request.headers.get("Origin")
+        public_mode = _public_access_enabled()
         if not origin:
-            return True
+            return not public_mode
         from urllib.parse import urlsplit
         try:
             parsed = urlsplit(origin)
             request_host = urlsplit("//" + request.host)
         except ValueError:
             return False
+
+        if public_mode:
+            return (
+                request.scheme == "https"
+                and parsed.scheme == "https"
+                and parsed.hostname is not None
+                and parsed.hostname.lower().rstrip(".") in _public_allowed_hosts()
+                and parsed.netloc.lower() == request.host.lower()
+                and parsed.username is None
+                and parsed.password is None
+            )
+
         return (
             request_host.hostname in {"127.0.0.1", "localhost", "::1"}
             and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
@@ -175,12 +240,42 @@ else:
         )
 
     @app.before_request
-    def _protect_local_dashboard():
+    def _protect_dashboard():
+        if _public_access_enabled():
+            if not _public_host_is_allowed():
+                return jsonify(error="request Host is not on the dashboard allowlist"), 403
+            if not _public_auth_configured():
+                app.logger.error("Protected web mode is enabled but its credentials or host allowlist are incomplete.")
+                return jsonify(error="protected web access is not configured"), 503
+            if request.endpoint == "healthz":
+                return None
+            if not _public_auth_is_valid():
+                response = jsonify(error="authentication required")
+                response.headers["WWW-Authenticate"] = (
+                    'Basic realm="HashCrypt Private Dashboard", charset="UTF-8"'
+                )
+                return response, 401
+            if request.method not in {"GET", "HEAD", "OPTIONS"} and not _same_origin_request():
+                return jsonify(error="same-origin HTTPS requests are required"), 403
+            return None
+
         if not _request_host_is_loopback():
             return jsonify(error="dashboard requests must use a loopback Host"), 403
         if request.method == "POST" and not _same_origin_request():
             return jsonify(error="cross-origin requests are not allowed"), 403
         return None
+
+    @app.after_request
+    def _security_response_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if _public_access_enabled():
+            # Audit results and exports must not be cached by shared proxies.
+            response.headers["Cache-Control"] = "private, no-store"
+            if request.is_secure:
+                response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
 
     def _resolve_wordlist(path: str | None) -> str | None:
         """Use an explicit wordlist as-is; otherwise fall back to the bundled demo."""
@@ -191,9 +286,18 @@ else:
         return bundled if os.path.isfile(bundled) else None
 
 
+    @app.route("/healthz")
+    def healthz():
+        """Minimal unauthenticated health check for the hosting platform."""
+        return jsonify(status="ok"), 200
+
+
     @app.route("/")
     def index():
-        return render_template("index.html", version=__version__)
+        return render_template(
+            "index.html", version=__version__,
+            public_access=_public_access_enabled(),
+        )
 
 
     def _algorithm_candidates(h: str, algo_input: str | None, analysis) -> list[str]:
