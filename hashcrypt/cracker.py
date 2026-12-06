@@ -202,6 +202,8 @@ def _md4(data: bytes) -> bytes:
 def compute_digest(word: str, algorithm: str) -> str:
     """Hash one plaintext candidate with the requested algorithm -> hex digest."""
     data = word.encode("utf-8", "surrogatepass")
+    if algorithm == "md4":
+        return _md4(data).hex()
     if algorithm == "ntlm":
         return _md4(data.decode("utf-8", "replace").encode("utf-16-le")).hex()
     return hashlib.new(HASHLIB_ALGOS[algorithm], data).hexdigest()
@@ -293,7 +295,9 @@ def _probe_block(words, target_hash: str, algorithm: str,
         if index % 128 == 0 and _STOP_HIT():
             raise SearchAborted()
         candidate = _salted(word, salt, position)
-        if algorithm == "ntlm":
+        if algorithm == "md4":
+            computed = _md4(candidate.encode("utf-8", "surrogatepass")).hex()
+        elif algorithm == "ntlm":
             computed = _md4(candidate.encode("utf-16-le", "replace")).hex()
         else:
             computed = new_hash(HASHLIB_ALGOS[algorithm],
