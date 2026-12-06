@@ -25,6 +25,7 @@ a{color:inherit;text-decoration:none}button,input{font:inherit}button{cursor:poi
 .empty{display:none;padding:30px;text-align:center;border:1px dashed var(--line);border-radius:13px;color:var(--muted)}
 .notice{margin-top:24px;padding:14px 16px;border:1px solid color-mix(in srgb,var(--accent2) 28%,var(--line));border-radius:12px;color:var(--muted);font-size:11px;background:color-mix(in srgb,var(--accent2) 5%,var(--panel))}
 footer{text-align:center;color:var(--muted);font-size:10px;padding:20px}
+.creator-credit{margin-top:8px;font-size:11px}.creator-credit a{color:var(--accent2);font-weight:700}.creator-credit a:hover{text-decoration:underline}
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{display:block}.source{text-align:left;margin-top:14px}}
 @media(max-width:600px){.topbar{padding:0 14px}.wrap{padding:26px 14px 42px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:1fr}.brand{font-size:14px}.version{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
@@ -39,7 +40,10 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:20px}
 <div class="filters" id="filters" aria-label="Filter by category"></div>
 <div id="catalog"></div><div class="empty" id="empty" role="status">No resources match your search. Try another keyword or category.</div>
 <div class="notice"><strong>Responsible use:</strong> These entries are external learning and reference links, not tools executed by HashCrypt. Only assess systems you own or have explicit permission to test. Resource availability and third-party terms may change.</div>
-</main><footer>HashCrypt v{{ version }} · Curated external references · Authorized security learning and testing only</footer>
+</main><footer>
+  <div>HashCrypt v{{ version }} · Curated external references · Authorized security learning and testing only</div>
+  <div class="creator-credit">Designed &amp; developed by <a href="https://abdelrhman-elmsawy.github.io/" target="_blank" rel="noopener noreferrer">Abdelrhman Elmsawy</a> · <a href="https://abdelrhman-elmsawy.github.io/" target="_blank" rel="noopener noreferrer">Personal Portfolio ↗</a></div>
+</footer>
 <script>
 const resources=[
 {category:"Security Tools",icon:"🧰",items:[
