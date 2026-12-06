@@ -1451,7 +1451,9 @@ def t_webapp():
           "sessionActionInFlight" in dashboard_js
           and "async function postSessionAction(" in dashboard_js
           and '["pausebtn", "resumebtn", "stopbtn", "resume-saved-btn", "discard-saved-btn"]' in dashboard_js
-          and 'sessionActionInFlight || hashlistMode' in dashboard_js
+          and 'sessionActionInFlight || j.state !== "running"' in dashboard_js
+          and 'sessionActionInFlight || j.state !== "paused"' in dashboard_js
+          and "hashlistMode" not in dashboard_js
           and 'sessionActionInFlight || !["running", "starting", "paused"].includes(j.state)' in dashboard_js)
     check("checkpoint resume and discard share the session action lock",
           "async function resumeSavedCheckpoint()" in dashboard_js
@@ -3670,6 +3672,147 @@ def t_dashboard_input_uploads():
             else:
                 os.environ["HASHCRYPT_DATA_DIR"] = original_data_dir
 
+
+def t_hashlist_pause_resume():
+    print("- Phase 8: hashlist pause and resume")
+    from hashcrypt.hashlist import search_hashlist, search_mixed_hashlist
+
+    single_target = cracker.compute_digest("resume-word", "sha256")
+    pause = threading.Event()
+    pause.set()
+    stopped = threading.Event()
+    completed = threading.Event()
+    result_holder = {}
+
+    def run_paused_search():
+        result_holder["single"] = search_hashlist(
+            [single_target], "sha256",
+            ["first", "second", "resume-word"],
+            pause_event=pause, stop=stopped,
+        )
+        completed.set()
+
+    worker = threading.Thread(target=run_paused_search, daemon=True)
+    worker.start()
+    stayed_paused = not completed.wait(0.15)
+    pause.clear()
+    worker.join(timeout=2)
+    single = result_holder.get("single", {})
+    check("single-format hashlist waits while paused then resumes",
+          stayed_paused and not worker.is_alive()
+          and single.get("matches", {}).get(single_target) == "resume-word"
+          and single.get("candidate_offset") == 3)
+
+    mixed_targets = [
+        ("md5", cracker.compute_digest("gamma", "md5")),
+        ("sha256", cracker.compute_digest("beta", "sha256")),
+    ]
+    mixed = search_mixed_hashlist(
+        mixed_targets, ["skip", "beta", "gamma"], start_index=1,
+    )
+    check("mixed hashlist resumes from an exact candidate offset",
+          mixed.get("matches", {}).get(mixed_targets[0]) == "gamma"
+          and mixed.get("matches", {}).get(mixed_targets[1]) == "beta"
+          and mixed.get("candidate_offset") == 3
+          and mixed.get("attempts") == 2)
+
+    pause = threading.Event()
+    pause.set()
+    stop = threading.Event()
+    stop.set()
+    stopped_result = search_mixed_hashlist(
+        mixed_targets, ["first", "second"], stop=stop, pause_event=pause,
+    )
+    check("stopping a paused hashlist exits without consuming another candidate",
+          stopped_result.get("aborted") is True
+          and stopped_result.get("attempts") == 0
+          and stopped_result.get("candidate_offset") == 0)
+
+    try:
+        search_mixed_hashlist(mixed_targets, ["one"], start_index=2)
+        invalid_offset_rejected = False
+    except ValueError:
+        invalid_offset_rejected = True
+    check("hashlist search rejects resume offsets outside the wordlist",
+          invalid_offset_rejected)
+
+
+def t_webapp_hashlist_pause_resume():
+    print("- Phase 5: dashboard hashlist pause and resume controls")
+    from hashcrypt import webapp, hashlist as hashlist_module
+    if webapp.Flask is None:
+        check("dashboard hashlist pause/resume requires Flask", False)
+        return
+
+    original_resolve = webapp._resolve_wordlist
+    original_search = hashlist_module.search_mixed_hashlist
+    original_audit_db = webapp.storage.AuditDB
+    started = threading.Event()
+    release = threading.Event()
+
+    with tempfile.TemporaryDirectory() as directory:
+        wordlist_path = os.path.join(directory, "pause-words.txt")
+        hashlist_path = os.path.join(directory, "pause-targets.txt")
+        db_path = os.path.join(directory, "pause-audit.db")
+        with open(wordlist_path, "w", encoding="utf-8") as handle:
+            handle.write("first\nsecond\nthird\n")
+        target = cracker.compute_digest("third", "sha256")
+        with open(hashlist_path, "w", encoding="utf-8") as handle:
+            handle.write(f"sha256:{target}\n")
+
+        def gate_search(targets, words, **kwargs):
+            started.set()
+            if not release.wait(5):
+                raise RuntimeError("test release gate timed out")
+            return original_search(targets, words, **kwargs)
+
+        webapp._resolve_wordlist = lambda path: (
+            path if isinstance(path, str) and os.path.isfile(path) else None
+        )
+        hashlist_module.search_mixed_hashlist = gate_search
+        webapp.storage.AuditDB = lambda: original_audit_db(db_path)
+        webapp._job.clear()
+        webapp._job.update({"state": "idle"})
+        client = webapp.app.test_client()
+        origin = {"Origin": "http://localhost"}
+        try:
+            response = client.post("/hashlist", data={
+                "hashlist": hashlist_path, "wordlist": wordlist_path,
+            }, headers=origin)
+            launched = response.status_code == 200 and started.wait(2)
+            pause_response = client.post("/pause", headers=origin) if launched else None
+            paused_status = client.get("/status").get_json() if launched else {}
+            resume_response = client.post("/resume", headers=origin) if launched else None
+            resumed_status = client.get("/status").get_json() if launched else {}
+            release.set()
+
+            deadline = time.time() + 4
+            final_state = None
+            while time.time() < deadline:
+                final_state = client.get("/status").get_json()
+                if final_state.get("state") in ("done", "error", "aborted"):
+                    break
+                time.sleep(0.01)
+
+            check("dashboard hashlist jobs can be paused and resumed through the API",
+                  launched and pause_response is not None
+                  and pause_response.status_code == 200
+                  and paused_status.get("state") == "paused"
+                  and resume_response is not None
+                  and resume_response.status_code == 200
+                  and resumed_status.get("state") == "running")
+            check("resumed dashboard hashlist finishes and records the target",
+                  final_state is not None and final_state.get("state") == "done"
+                  and final_state.get("match_count") == 1
+                  and final_state.get("matches", [{}])[0].get("plaintext") == "third")
+        finally:
+            release.set()
+            webapp._resolve_wordlist = original_resolve
+            hashlist_module.search_mixed_hashlist = original_search
+            webapp.storage.AuditDB = original_audit_db
+            webapp._job.clear()
+            webapp._job.update({"state": "idle"})
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -3693,9 +3836,11 @@ if __name__ == "__main__":
     t_webapp_benchmark()
     t_webapp_reports()
     t_webapp_multi_algorithm_audit()
+    t_webapp_hashlist_pause_resume()
     t_benchmark()
     t_mutations()
     t_hashlist()
+    t_hashlist_pause_resume()
     t_dictionary_resume_offset()
     t_bruteforce_resume_offset()
     t_checkpoint_storage()
