@@ -307,6 +307,14 @@ def t_webapp():
     check("dashboard page loads", response.status_code == 200)
     response = client.get("/status")
     check("initial job state is idle", response.status_code == 200 and response.get_json()["state"] == "idle")
+    bundled_wordlist = webapp._resolve_wordlist(None)
+    check("dashboard finds packaged demo wordlist",
+          bundled_wordlist is not None and os.path.isfile(bundled_wordlist))
+    check("packaged demo wordlist loads",
+          bool(cracker.load_wordlist(bundled_wordlist)) if bundled_wordlist else False)
+    from hashcrypt import cli
+    check("CLI bundled demo wordlist exists",
+          os.path.isfile(cli._bundled_wordlist_path()))
     stop_event = threading.Event()
     webapp._job.update({"state": "starting", "stop_event": stop_event})
     response = client.post("/stop")
