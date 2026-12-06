@@ -1,0 +1,29 @@
+# Changelog
+
+All notable HashCrypt changes are documented here.
+
+## 2.2.0 — 2026-12-06
+
+### Added
+- Pre-flight brute-force keyspace estimates with explicit multi-algorithm pass counts and workload warnings.
+- All-time audit summary metrics in the local dashboard.
+- Audit-history search by partial target hash, algorithm, result, and inclusive UTC date range.
+- CSV export for all rows matching the active history filters, with spreadsheet-formula neutralization and non-cacheable responses.
+- Per-algorithm audit comparisons covering recovered and failed passes, attempts, average elapsed time, and average hash rate.
+- Daily audit activity trends with selectable 7-, 30-, and 90-day UTC periods, including zero-activity dates.
+
+### Improved
+- SQLite indexes and range-based timestamp queries for more efficient audit-history filtering and daily reporting.
+- Audit-pass aggregation across ambiguous MD5, NTLM, and raw MD4 auto-mode runs.
+- Dashboard result summaries and audit-history wording to distinguish individual algorithm passes from a user-requested run.
+
+### Verified
+- Self-test suite across Python 3.9, 3.10, 3.11, 3.12, and 3.13.
+- Windows compatibility checks on Python 3.9 and 3.13.
+- Source and wheel distribution builds, installed-wheel smoke checks, dashboard JavaScript syntax, and CLI smoke tests.
+
+### Security and use
+- HashCrypt remains intended for authorized coursework, controlled labs, and security assessments.
+- The unauthenticated web dashboard is restricted to loopback access; it is not a public-facing service.
+- Recovered plaintext remains excluded from audit storage unless the operator explicitly opts in.
+- The project remains classified as Beta; this release does not claim production certification.
