@@ -347,7 +347,7 @@ def cmd_crack(args) -> int:
     if not args.no_log:
         try:
             db = storage.AuditDB(args.db, store_plaintext=args.store_plaintext)
-        except sqlite3.Error as e:
+        except (OSError, sqlite3.Error) as e:
             print(f"{YELLOW}[!] Could not open audit DB ({e}); continuing without "
                   "logging.{RESET}")
 
@@ -459,7 +459,11 @@ def cmd_history(args) -> int:
     if not os.path.exists(args.db):
         print(f"{YELLOW}No audit database yet at {args.db}{RESET}")
         return 0
-    storage.print_history(args.db, args.limit, args.found_only, args.algo)
+    try:
+        storage.print_history(args.db, args.limit, args.found_only, args.algo)
+    except (OSError, sqlite3.Error) as e:
+        print(f"{RED}[!] Could not read audit history: {e}{RESET}")
+        return 2
     return 0
 
 
@@ -468,7 +472,11 @@ def cmd_stats(args) -> int:
     if not os.path.exists(args.db):
         print(f"{YELLOW}No audit database yet at {args.db}{RESET}")
         return 0
-    db = storage.AuditDB(args.db)
+    try:
+        db = storage.AuditDB(args.db)
+    except (OSError, sqlite3.Error) as e:
+        print(f"{RED}[!] Could not open audit database: {e}{RESET}")
+        return 2
     try:
         conn = db._conn
         totals = conn.execute(
@@ -524,6 +532,9 @@ def cmd_stats(args) -> int:
         print(f"{'═' * 74}")
         print(f"{DIM}  wordlists tracked : {db.stats()['wordlists_tracked']}{RESET}")
         return 0
+    except (OSError, sqlite3.Error) as e:
+        print(f"{RED}[!] Could not read audit statistics: {e}{RESET}")
+        return 2
     finally:
         db.close()
 
