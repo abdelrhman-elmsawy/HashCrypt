@@ -1,0 +1,132 @@
+name: Portable builds and releases
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "hashcrypt/**"
+      - "pyproject.toml"
+      - "packaging/**"
+      - "README-RELEASE.md"
+      - "LICENSE"
+      - ".github/workflows/release-build.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  windows:
+    name: Windows x64 portable build
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Read and validate package version
+        shell: pwsh
+        run: |
+          $version = python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
+          if ($env:GITHUB_EVENT_NAME -eq "release" -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Release tag $env:GITHUB_REF_NAME does not match package version v$version"
+          }
+          [System.IO.File]::AppendAllText($env:GITHUB_ENV, "VERSION=$version`n", [System.Text.UTF8Encoding]::new($false))
+      - name: Install application and freezer
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[web,secure]" "pyinstaller==6.22.3"
+      - name: Build Windows executable
+        run: |
+          python -m PyInstaller --clean --noconfirm --onefile --console --name hashcrypt --hidden-import hashcrypt.webapp --collect-all hashcrypt --collect-all flask --collect-all cryptography hashcrypt/__main__.py
+      - name: Test packaged CLI and dashboard
+        run: python packaging/smoke_test_bundle.py dist/hashcrypt.exe
+      - name: Create portable ZIP archive
+        shell: pwsh
+        run: |
+          $folder = "release\hashcrypt-$env:VERSION-windows-x64"
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          Copy-Item dist\hashcrypt.exe "$folder\hashcrypt.exe"
+          Copy-Item README-RELEASE.md "$folder\README.txt"
+          Copy-Item LICENSE "$folder\LICENSE"
+          Compress-Archive -Path "$folder\*" -DestinationPath "dist\hashcrypt-$env:VERSION-windows-x64.zip" -Force
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v7
+        with:
+          name: hashcrypt-windows-x64
+          path: dist/hashcrypt-*-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Linux x86_64 portable build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Read and validate package version
+        shell: bash
+        run: |
+          VERSION="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [[ "$GITHUB_EVENT_NAME" == "release" && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "Release tag $GITHUB_REF_NAME does not match package version v$VERSION" >&2
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Install application and freezer
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[web,secure]" "pyinstaller==6.22.3"
+      - name: Build Linux executable
+        run: |
+          python -m PyInstaller --clean --noconfirm --onefile --console --name hashcrypt --hidden-import hashcrypt.webapp --collect-all hashcrypt --collect-all flask --collect-all cryptography hashcrypt/__main__.py
+          chmod +x dist/hashcrypt
+      - name: Test packaged CLI and dashboard
+        run: python packaging/smoke_test_bundle.py dist/hashcrypt
+      - name: Create portable tarball
+        run: |
+          mkdir -p "release/hashcrypt-$VERSION-linux-x86_64"
+          cp dist/hashcrypt "release/hashcrypt-$VERSION-linux-x86_64/hashcrypt"
+          chmod 755 "release/hashcrypt-$VERSION-linux-x86_64/hashcrypt"
+          cp README-RELEASE.md "release/hashcrypt-$VERSION-linux-x86_64/README.txt"
+          cp LICENSE "release/hashcrypt-$VERSION-linux-x86_64/LICENSE"
+          tar -czf "dist/hashcrypt-$VERSION-linux-x86_64.tar.gz" -C release "hashcrypt-$VERSION-linux-x86_64"
+      - name: Upload Linux build
+        uses: actions/upload-artifact@v7
+        with:
+          name: hashcrypt-linux-x86_64
+          path: dist/hashcrypt-*-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-assets:
+    name: Attach binaries to GitHub Release
+    if: github.event_name == 'release' && github.event.action == 'published'
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download platform archives
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA-256 checksums
+        run: |
+          cd release-assets
+          sha256sum hashcrypt-*.zip hashcrypt-*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Upload binaries and checksums to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
