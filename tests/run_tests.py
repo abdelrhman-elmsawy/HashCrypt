@@ -134,6 +134,17 @@ def t_engines():
     )
     check("ntlm dict (multiprocessing)", res["found"] and res["plaintext"] == "welcome")
 
+    # A hit at the start of one process chunk should stop the other workers
+    # instead of forcing the entire dictionary to be exhausted.
+    early_words = ["early-hit"] + [f"candidate-{i}" for i in range(20000)]
+    early_target = cracker.compute_digest("early-hit", "md5")
+    early_res = cracker.crack_dictionary(
+        early_target, "md5", early_words, workers=2, use_processes=True
+    )
+    check("multiprocessing dictionary stops remaining work after a hit",
+          early_res["found"] and early_res["plaintext"] == "early-hit"
+          and early_res["attempts"] < len(early_words))
+
     # Salts
     target = hashlib.md5(b"2024dragon").hexdigest()
     res = cracker.crack_dictionary(
