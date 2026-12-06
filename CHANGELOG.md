@@ -10,6 +10,7 @@ All notable HashCrypt changes are documented here.
 - Regression coverage for mixed MD5, SHA-256, NTLM, unmatched targets, duplicate entries, parser validation, CLI persistence, and Dashboard execution.
 
 ### Improved
+- Make portable-bundle smoke tests read the version from package metadata and verify the dashboard health, CSS, and JavaScript endpoints.
 - Improve light-theme contrast for analytics, reports, security notes, filters, navigation hover states, and copy controls; keep disabled controls legible.
 - Stack audit controls and brute-force inputs cleanly on narrow 320–480px viewports, and make benchmark and analytics controls fill the available mobile width.
 - Make algorithm-comparison and benchmark tables keyboard-focusable scroll regions, with touch-friendly horizontal scrolling on narrow screens.
@@ -21,6 +22,7 @@ All notable HashCrypt changes are documented here.
 - Reconcile rejected audit submissions against the authoritative server state instead of resetting a still-active session.
 
 ### Fixed
+- Require the Windows launcher health check to identify a HashCrypt response before reusing the default local dashboard port.
 - Transition paused dashboard audits to stopping when a stop request is received, keeping the live session state aligned with the stop signal.
 - Prevent saved-checkpoint controls from reappearing after an older availability request returns.
 - Reject checkpoint deletion while an audit is starting, running, stopping, or paused.
