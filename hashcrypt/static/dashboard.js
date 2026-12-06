@@ -221,8 +221,11 @@ function submitHash(ev) {
   if (mode === "hashlist") body.set("hashlist", $("hashlist").value.trim());
   else body.set("hash", $("hash").value.trim());
   Array.from($("rules").selectedOptions).forEach(option => body.append("rules", option.value));
-  $("go").disabled = true; $("stopbtn").disabled = false;
-  $("pausebtn").disabled = mode === "hashlist"; $("resumebtn").disabled = true;
+  // Keep session controls locked until the server confirms the job exists.
+  $("go").disabled = true;
+  $("stopbtn").disabled = true;
+  $("pausebtn").disabled = true;
+  $("resumebtn").disabled = true;
   $("result").className = "result";
   $("result").replaceChildren();
   $("histempty").textContent = "";
@@ -731,8 +734,18 @@ function toast(msg, okStyle) {
   t._h = setTimeout(() => t.style.display = "none", 3200);
 }
 function resetUI() {
-  $("go").disabled = false; $("stopbtn").disabled = true;
+  $("go").disabled = false;
+  $("stopbtn").disabled = true;
+  $("pausebtn").disabled = true;
+  $("resumebtn").disabled = true;
+  $("jobstate").style.display = "none";
+  $("st-state").textContent = "idle";
+  $("st-state").setAttribute("data-state", "idle");
+  $("session-label").textContent = "READY";
   $("bar").className = "progress-bar";
+  $("bar").style.width = "0%";
+  $("pct").textContent = "0.0";
+  $("progress-shell").setAttribute("aria-valuenow", "0");
 }
 loadHistory();
 loadReports();
