@@ -335,10 +335,11 @@ def cmd_crack(args) -> int:
             words = cracker.load_wordlist(wordlist_path)
             print(f"{c_C('[*] Wordlist')}   : {wordlist_path} "
                   f"({len(words):,} unique entries)")
-            if args.rules:
+            rules = getattr(args, "rules", None)
+            if rules:
                 original_count = len(words)
-                words = mutate_candidates(words, args.rules)
-                print(f"{c_C('[*] Mutations')}  : {', '.join(args.rules)} "
+                words = mutate_candidates(words, rules)
+                print(f"{c_C('[*] Mutations')}  : {', '.join(rules)} "
                       f"({len(words) - original_count:,} added; {len(words):,} total)")
         except (OSError, ValueError) as e:
             print(f"{RED}[!] Could not load or expand wordlist: {e}{RESET}")
