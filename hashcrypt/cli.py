@@ -356,6 +356,15 @@ def cmd_crack(args) -> int:
     if any(algo in cracker.SLOW_ALGOS for algo in selected_algorithms) and args.salt:
         print(f"{RED}[!] bcrypt, sha512crypt, phpass, and LM do not accept an external --salt.{RESET}")
         return 2
+    for algorithm in selected_algorithms:
+        try:
+            valid_target = cracker.validate_hash_target(target, algorithm)
+        except (RuntimeError, ValueError) as exc:
+            print(f"{RED}[!] {algorithm} is unavailable or the target is invalid: {exc}{RESET}")
+            return 2
+        if not valid_target:
+            print(f"{RED}[!] Target hash does not match the {algorithm} format.{RESET}")
+            return 2
 
     # ---- gather candidates ---------------------------------------------------
     words: list[str] | None = None
@@ -536,9 +545,19 @@ def cmd_hashlist(args) -> int:
     from hashcrypt.hashlist import load_hashlist, search_hashlist
     try:
         algorithm = cracker.resolve_algorithm(args.algo)
+        if algorithm in cracker.ADAPTIVE_ALGOS:
+            raise ValueError("adaptive hashes must be audited one target at a time")
+        if algorithm in cracker.SALTED_ALGORITHMS and not args.salt:
+            raise ValueError("the selected salted format requires --salt")
+        if algorithm in cracker.SLOW_ALGOS and args.salt:
+            raise ValueError("LM and adaptive formats do not accept an external --salt")
         targets = load_hashlist(args.hashlist, algorithm)
         words = cracker.load_wordlist(args.wordlist)
-    except (OSError, ValueError) as exc:
+        if algorithm in cracker.SLOW_ALGOS and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+            raise ValueError(
+                f"LM hashlist searches are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
+            )
+    except (OSError, ValueError, RuntimeError) as exc:
         print(f"{RED}[!] {exc}{RESET}")
         return 2
     encryption_passphrase = None
@@ -552,8 +571,10 @@ def cmd_hashlist(args) -> int:
     print(f"{c_C('[*] Wordlist')}   : {len(words):,} unique candidates")
     stop = threading.Event()
     try:
-        result = search_hashlist(targets, algorithm, words, salt=args.salt or "",
-                                 position=args.salt_pos, stop=stop)
+        result = search_hashlist(
+            targets, algorithm, words, salt=args.salt or "",
+            position=cracker.salt_position_for_algorithm(algorithm) or args.salt_pos,
+            stop=stop)
     except KeyboardInterrupt:
         stop.set()
         print(f"\\n{YELLOW}[⏹] interrupted by user{RESET}")
