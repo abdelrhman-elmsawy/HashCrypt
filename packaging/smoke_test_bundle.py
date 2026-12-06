@@ -51,7 +51,7 @@ def main() -> int:
 
     version_source = Path(__file__).resolve().parents[1] / "hashcrypt" / "__init__.py"
     version_match = re.search(
-        r"""(?m)^__version__\\s*=\\s*["']([^"']+)["']\\s*$""",
+        r"""(?m)^__version__\s*=\s*["']([^"']+)["']\s*$""",
         version_source.read_text(encoding="utf-8"),
     )
     if version_match is None:
