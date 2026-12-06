@@ -1371,6 +1371,12 @@ def t_webapp():
     check("live session state and final results are announced accessibly",
           'id="st-state" role="status" aria-live="polite"' in dashboard_html
           and 'id="result" aria-live="polite"' in dashboard_html)
+    check("live session controls serialize pause, resume and stop requests",
+          "sessionActionInFlight" in dashboard_js
+          and "async function postSessionAction(" in dashboard_js
+          and '["pausebtn", "resumebtn", "stopbtn"]' in dashboard_js
+          and 'sessionActionInFlight || hashlistMode' in dashboard_js
+          and 'sessionActionInFlight || !["running", "starting", "paused"].includes(j.state)' in dashboard_js)
     check("dashboard explains heuristic identification scores",
           "Scores are heuristic rankings, not probabilities."
           in dashboard_js)
