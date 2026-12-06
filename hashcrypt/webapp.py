@@ -306,12 +306,16 @@ else:
 
     @app.route("/history")
     def history():
-        db = storage.AuditDB()
+        db = None
         try:
+            db = storage.AuditDB()
             rows = db.history(limit=25)
             return jsonify(history=[dict(r) for r in rows])
+        except Exception as exc:
+            return jsonify(error=f"{type(exc).__name__}: {exc}"), 503
         finally:
-            db.close()
+            if db is not None:
+                db.close()
 
 
     def run(host: str = "127.0.0.1", port: int = 5000):
