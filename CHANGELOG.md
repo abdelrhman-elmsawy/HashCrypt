@@ -4,6 +4,9 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
+### Fixed
+- Hashlist CLI audit logging now explicitly opens and closes SQLite storage instead of treating `AuditDB` as a context manager; added an end-to-end persistence regression test.
+
 ### Added
 - Filter-aware JSON export for complete dashboard audit history, alongside the existing CSV export.
 - Bounded dictionary mutation rules (case variants, leetspeak, numeric and year suffixes) with deduplication and a 250,000-candidate cap.
