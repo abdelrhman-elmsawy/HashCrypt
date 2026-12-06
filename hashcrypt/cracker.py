@@ -661,7 +661,9 @@ def _probe_brute_slice(n, start, end, charset, target_hash, algorithm,
             raise SearchAborted()
         word = _word_at_index(idx, charset, n)
         candidate = salted(word, salt, position)
-        if algorithm == "ntlm":
+        if algorithm == "md4":
+            computed = _md4(candidate.encode("utf-8", "surrogatepass")).hex()
+        elif algorithm == "ntlm":
             computed = _md4(candidate.encode("utf-16-le", "replace")).hex()
         else:
             computed = new_hash(HASHLIB_ALGOS[algorithm],
