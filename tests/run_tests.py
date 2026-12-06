@@ -58,6 +58,14 @@ def t_identifier():
     check("hex digest retains a candidate engine",
           valid_hex.crackable == "sha256")
 
+    argon2 = identifier.analyze_hash(
+        "$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA")
+    check("complete Argon2 PHC string is identified",
+          argon2.best == "Argon2 (id|i|d)")
+    malformed_argon2 = identifier.analyze_hash("$argon2id$not-a-valid-record")
+    check("incomplete Argon2 prefix is not treated as a valid format",
+          malformed_argon2.best != "Argon2 (id|i|d)")
+
 
 def t_engines():
     print("- Phase 2: cracking engines")
