@@ -91,6 +91,12 @@ else:
         return render_template("index.html", version=__version__)
 
 
+    @app.route("/resources")
+    def resources():
+        """Render the curated cybersecurity resource directory."""
+        return render_template("resources.html", version=__version__)
+
+
     def _algorithm_candidates(h: str, algo_input: str | None, analysis) -> list[str]:
         """Return the ordered algorithms used by auto mode or an explicit choice."""
         if algo_input:
