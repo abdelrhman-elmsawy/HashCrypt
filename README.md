@@ -339,6 +339,8 @@ When auto mode evaluates an ambiguous 32-character hexadecimal digest, the dashb
 
 The dashboard handles one job at a time and is designed for one trusted operator; it does not provide multi-user accounts or tenant isolation. By default, `hashcrypt web` remains unauthenticated and bound to localhost. The optional protected deployment mode adds HTTP Basic Authentication, an exact host allowlist, HTTPS-only same-origin mutations, and private non-cacheable responses. Keep remote access restricted to trusted operators; do not expose unauthenticated job-submission or cracking endpoints to the public internet. The local launcher keeps Flask debug mode and the reloader disabled.
 
+Dashboard wordlist paths are canonicalized and accepted only when the resolved file remains inside a trusted directory. Local mode allows the current user's home directory, the process working directory, HashCrypt's data directory, and the bundled wordlist directory. Protected remote mode excludes the host home and working directories; it allows the configured data directory, bundled data, and additional trusted directories listed in `HASHCRYPT_WEB_WORDLIST_DIRS`. Separate multiple directories with the platform path separator (semicolon on Windows, colon on Linux/macOS).
+
 ## Web Deployment
 
 The default dashboard remains local-only. For remote access, use the protected deployment configuration in [DEPLOYMENT.md](DEPLOYMENT.md) and the included [Render Blueprint](render.yaml). The remote mode requires a long, secret Basic Auth password, an exact hostname allowlist, HTTPS, and same-origin mutation requests. It is designed for one trusted operator, not public anonymous access or multiple customer accounts.
