@@ -200,6 +200,8 @@ def t_storage():
         private_hist = private_db.history()
         check("plaintext is not stored by default",
               len(private_hist) == 1 and private_hist[0]["plaintext"] is None)
+        check("redacted audit row formats safely",
+              "[not stored]" in storage.fmt_session_row(private_hist[0]))
         private_db.close()
 
 
