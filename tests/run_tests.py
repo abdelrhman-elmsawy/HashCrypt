@@ -227,6 +227,24 @@ def t_engines():
     check("auto mode includes raw MD4 for ambiguous 32-hex hashes",
           raw_md4_auto and raw_md4_auto["algorithm"] == "md4"
           and raw_md4_auto["plaintext"] == "raw-md4-auto")
+    original_crack_dictionary = cracker.crack_dictionary
+    auto_attempted_algorithms = []
+    def track_auto_pass(target_hash, algorithm, words, workers=4,
+                        use_processes=False, **kwargs):
+        auto_attempted_algorithms.append(algorithm)
+        return original_crack_dictionary(
+            target_hash, algorithm, words, workers=workers,
+            use_processes=use_processes, **kwargs)
+    cracker.crack_dictionary = track_auto_pass
+    try:
+        no_match = cracker.universal_crack(
+            cracker.compute_digest("not-in-list", "md5"), ["wrong-a", "wrong-b"])
+    finally:
+        cracker.crack_dictionary = original_crack_dictionary
+    check("auto mode runs each ambiguous algorithm once",
+          no_match is not None and not no_match["found"]
+          and auto_attempted_algorithms == ["md5", "ntlm", "md4"]
+          and no_match["algorithm"] == "md4")
 
 
 def t_md4_fallback():
