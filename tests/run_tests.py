@@ -284,6 +284,34 @@ def t_storage():
               "[not stored]" in storage.fmt_session_row(private_hist[0]))
         private_db.close()
 
+        # CLI statistics must aggregate the complete table, not just the
+        # most recent 10,000 rows.
+        large_path = os.path.join(d, "large-audit.db")
+        large_db = storage.AuditDB(large_path)
+        large_db._conn.executemany(
+            """INSERT INTO crack_sessions
+               (ts_utc, hash_algo, target_hash, method, found, plaintext,
+                attempts, total_candidates, elapsed_sec, rate_hps, workers,
+                engine, wordlist, salt_used, user_note)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            [
+                ("2026-12-06 00:00:00 UTC", "md5", f"{i:032x}",
+                 "dictionary", 0, None, 2, 2, 0.5, 4.0, 1,
+                 "sequential", None, None, None)
+                for i in range(10005)
+            ],
+        )
+        large_db._conn.commit()
+        large_db.close()
+        from hashcrypt import cli
+        from contextlib import redirect_stdout
+        from io import StringIO
+        output = StringIO()
+        with redirect_stdout(output):
+            stats_code = cli.cmd_stats(SimpleNamespace(db=large_path))
+        check("CLI stats include sessions beyond the latest 10,000",
+              stats_code == 0 and "10,005" in output.getvalue())
+
 
 def t_cli_wordlist_errors():
     print("- Phase 5: CLI wordlist filesystem errors")
