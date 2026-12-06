@@ -10,14 +10,20 @@ All notable HashCrypt changes are documented here.
 - Server-authoritative `GET /api/formats` catalog used by Dashboard algorithm selectors, with format families and hashlist capability metadata.
 - Configurable candidate budgets in CLI and Dashboard, defaulting to 1,000,000 planned brute-force candidates with a hard maximum of 10,000,000.
 - Packaged `/changelog` Dashboard page so release history is available in installed and portable builds.
+- Bounded multipart wordlist and hashlist uploads to private local storage, with UTF-8 validation, file/entry limits, random filenames, and restrictive permissions.
+- Dashboard hashlist pause/resume and restart-safe checkpoints. Checkpoints store verified candidate offsets and indexes, not recovered plaintext.
 
 ### Improved
-- - Mixed-algorithm Hashlist parsing with algorithm-qualified lines (algorithm:hash), optional fallback algorithm for legacy bare-hash files, and per-target algorithm metadata in CLI, Dashboard results, and SQLite history.
+- Mixed-algorithm Hashlist parsing with algorithm-qualified lines (algorithm:hash), optional fallback algorithm for legacy bare-hash files, and per-target algorithm metadata in CLI, Dashboard results, and SQLite history.
 - Shared candidate-pass accounting across algorithms, including optimized LM full/half-hash lookup.
-- Regression coverage for mixed MD5, SHA-256, NTLM, unmatched targets, duplicate entries, parser validation, CLI persistence, and Dashboard execution.
+- Portable-bundle smoke tests read the version from package metadata and verify the dashboard health, CSS, and JavaScript endpoints.
+- Light-theme contrast, narrow-screen layouts, accessible table scrolling, and safe Dashboard session-state handling.
+- Hashlist upload controls now use the same local-only and same-origin protections as other Dashboard mutations.
 
-### Improved
-- Make portable-bundle smoke tests read the version from package metadata and verify the dashboard health, CSS, and JavaScript endpoints.
+### Tests
+- Added coverage for CLI exports, clear-history transactions, format-catalog responses, candidate budgets, private uploads, pause/resume, and hashlist checkpoint recovery without plaintext persistence.
+- Verify restart-resume rejects changed or untrusted hashlist/wordlist inputs and validates saved matches against the original candidates.
+
 - Improve light-theme contrast for analytics, reports, security notes, filters, navigation hover states, and copy controls; keep disabled controls legible.
 - Stack audit controls and brute-force inputs cleanly on narrow 320–480px viewports, and make benchmark and analytics controls fill the available mobile width.
 - Make algorithm-comparison and benchmark tables keyboard-focusable scroll regions, with touch-friendly horizontal scrolling on narrow screens.
