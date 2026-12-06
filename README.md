@@ -19,7 +19,7 @@
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
-- [CLI Reference](#cli-reference)
+- [CLI Reference](#cli-reference)\n- [Benchmark](#benchmark)
 - [Web Dashboard](#web-dashboard)
 - [Audit Database](#audit-database)
 - [Project Structure](#project-structure)
@@ -51,7 +51,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Cooperative cancellation using `Ctrl+C` in the CLI or the Stop control in the dashboard.
 - Optional Flask dashboard for submitting jobs and viewing their status.
 - SQLite audit history for completed attempts, including successful and unsuccessful results.
-- CLI utility for generating reference hashes during testing.
+- CLI utility for generating reference hashes during testing.\n- Local per-algorithm throughput benchmark using a synthetic sample; results are not persisted.
 
 ## Supported Algorithms and Formats
 
@@ -228,7 +228,7 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser.
 | `hashcrypt gen <WORD>` | Generate reference hashes for a word. |
 | `hashcrypt crack <HASH>` | Run a dictionary search, brute-force search, or both. |
 | `hashcrypt history` | Display recent audit records. |
-| `hashcrypt stats` | Display aggregate audit statistics. |
+| `hashcrypt stats` | Display aggregate audit statistics. |\n| `hashcrypt benchmark` | Measure local per-algorithm throughput. |
 | `hashcrypt web` | Start the optional Flask dashboard. |
 
 ### Common `crack` options
