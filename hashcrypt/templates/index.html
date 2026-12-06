@@ -878,6 +878,49 @@ const $ = id => document.getElementById(id);
 const fmt = n => (n===undefined||n===null) ? "—" : Number(n).toLocaleString();
 const fmtRate = n => !n ? "0 h/s" : (n>=1e6 ? (n/1e6).toFixed(1)+"M" :
                      n>=1e3 ? (n/1e3).toFixed(1)+"k" : Math.round(n)) + " h/s";
+const fmtEta = seconds => {
+  if (seconds === undefined || seconds === null || !Number.isFinite(Number(seconds))) return "—";
+  const value = Math.max(0, Math.floor(Number(seconds)));
+  if (value < 60) return value + "s";
+  if (value < 3600) return Math.floor(value/60) + "m " + (value%60) + "s";
+  const hours = Math.floor(value/3600), minutes = Math.floor((value%3600)/60);
+  return hours + "h " + minutes + "m";
+};
+
+/* ---------------- appearance and audit mode ---------------- */
+const themeButton = $("theme-toggle");
+function applyTheme(theme) {
+  const selected = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = selected;
+  themeButton.textContent = selected === "dark" ? "☼ Light" : "☾ Dark";
+  themeButton.setAttribute("aria-label", selected === "dark" ? "Switch to light theme" : "Switch to dark theme");
+}
+let initialTheme = "dark";
+try { initialTheme = localStorage.getItem("hashcrypt-theme") || "dark"; } catch (_) {}
+applyTheme(initialTheme);
+themeButton.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  applyTheme(next);
+  try { localStorage.setItem("hashcrypt-theme", next); } catch (_) {}
+});
+
+function syncAuditMode() {
+  const hashlistMode = $("audit-mode").value === "hashlist";
+  $("hash-target-fields").hidden = hashlistMode;
+  $("hashlist-fields").hidden = !hashlistMode;
+  $("hash").required = !hashlistMode;
+  $("hashlist").required = hashlistMode;
+  $("pausebtn").disabled = hashlistMode || $("pausebtn").disabled;
+  $("resumebtn").disabled = hashlistMode || $("resumebtn").disabled;
+  if (hashlistMode) {
+    $("idbox").style.display = "none";
+    setEstimateState("HASHLIST MODE", "Hashlist mode scans one selected wordlist against many hashes in a single pass.");
+  } else {
+    scheduleEstimate();
+  }
+}
+$("audit-mode").addEventListener("change", syncAuditMode);
+syncAuditMode();
 
 /* ---------------- live identification preview ---------------- */
 let idTimer = null;
@@ -939,6 +982,10 @@ function setEstimateState(state, note, level="") {
 function scheduleEstimate() {
   const requestId = ++estimateRequestId;
   clearTimeout(estimateTimer);
+  if ($("audit-mode").value === "hashlist") {
+    setEstimateState("HASHLIST MODE", "Brute-force estimates are available in single-target mode.");
+    return;
+  }
   const hash = $("hash").value.trim();
   const charset = $("charset").value.trim();
   if (!hash) {
@@ -998,22 +1045,65 @@ function scheduleEstimate() {
   $(id).addEventListener("change", scheduleEstimate);
 });
 
+function autoFit() {
+  if ($("audit-mode").value === "hashlist") {
+    toast("Auto-fit is available for single-target brute-force mode.");
+    return;
+  }
+  const hash = $("hash").value.trim();
+  if (!hash) { toast("Paste a target hash before using Auto-fit."); return; }
+  const algorithm = $("algo").value.trim().toLowerCase().replaceAll("-", "").replaceAll("_", "");
+  if (["bcrypt", "sha512crypt", "phpass", "lm"].includes(algorithm)) {
+    toast("Auto-fit is not offered for adaptive or LM formats; use a small, deliberate candidate range.");
+    return;
+  }
+  const charset = $("charset").value.trim() || "abcdefghijklmnopqrstuvwxyz0123456789";
+  $("charset").value = charset;
+  const algorithmCount = !algorithm && hash.length === 32 ? 4 : 1;
+  const limit = 10000000;
+  let total = 0, maxLength = 0;
+  for (let length = 1; length <= 8; length++) {
+    const next = total + Math.pow(charset.length, length) * algorithmCount;
+    if (next > limit) break;
+    total = next;
+    maxLength = length;
+  }
+  if (!maxLength) {
+    toast("The selected charset is too large for the 10-million candidate Auto-fit budget.");
+    return;
+  }
+  $("minlen").value = "1";
+  $("maxlen").value = String(maxLength);
+  scheduleEstimate();
+  toast(`Auto-fit set lengths 1–${maxLength} within ${fmt(total)} candidates.`, true);
+}
+$("autofit").addEventListener("click", autoFit);
+
 /* ---------------- submit ---------------- */
 function submitHash(ev) {
   ev.preventDefault();
   jobDone = false;
+  const mode = $("audit-mode").value;
   const body = new URLSearchParams({
-    hash: $("hash").value.trim(),        wordlist: $("wordlist").value.trim(),
-    algo: $("algo").value.trim(),        threads: $("threads").value,
-    charset: $("charset").value.trim(),  minlen: $("minlen").value,
+    wordlist: $("wordlist").value.trim(),
+    algo: $("algo").value.trim(),
+    threads: $("threads").value,
+    charset: $("charset").value.trim(),
+    minlen: $("minlen").value,
     maxlen: $("maxlen").value,
+    salt: $("salt").value,
+    salt_pos: $("salt-pos").value
   });
+  if (mode === "hashlist") body.set("hashlist", $("hashlist").value.trim());
+  else body.set("hash", $("hash").value.trim());
+  Array.from($("rules").selectedOptions).forEach(option => body.append("rules", option.value));
   $("go").disabled = true; $("stopbtn").disabled = false;
-  $("pausebtn").disabled = false; $("resumebtn").disabled = true;
+  $("pausebtn").disabled = mode === "hashlist"; $("resumebtn").disabled = true;
   $("result").className = "result";
   $("result").replaceChildren();
   $("histempty").textContent = "";
-  fetch("/crack", {method:"POST",
+  const endpoint = mode === "hashlist" ? "/hashlist" : "/crack";
+  fetch(endpoint, {method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"}, body})
     .then(async r => {
       let j;
@@ -1136,6 +1226,10 @@ function refreshStatus() {
     $("st-rate").textContent = j.rate ? fmtRate(j.rate) : "0 h/s";
     $("st-engine").textContent = j.engine || "—";
     $("st-method").textContent = j.method || "—";
+    $("st-eta").textContent = j.mode === "hashlist" ? "—" : fmtEta(j.eta_seconds);
+    const hashlistMode = j.mode === "hashlist";
+    $("pausebtn").disabled = hashlistMode || j.state !== "running";
+    $("resumebtn").disabled = hashlistMode || j.state !== "paused";
     $("jobstate").style.display =
       (j.state === "running" || j.state === "starting" ||
        j.state === "stopping" || j.state === "paused") ? "" : "none";
@@ -1164,6 +1258,37 @@ function refreshStatus() {
       box.className = "result bad";
       box.innerHTML = `<div class="pw">⏹ aborted</div>
         <div class="sub">${fmt(j.attempts)} attempts scanned across ${fmt(j.pass_count || 0)} pass(es) before stop.</div>`;
+    } else if (j.mode === "hashlist" && Array.isArray(j.matches)) {
+      box.className = j.matches.length ? "result ok" : "result bad";
+      const heading = document.createElement("div");
+      heading.className = "pw";
+      heading.textContent = `${fmt(j.match_count || 0)} / ${fmt(j.hashlist_targets || 0)} hashes matched`;
+      const summary = document.createElement("div");
+      summary.className = "sub";
+      summary.textContent = `${fmt(j.unmatched_count || 0)} unmatched · ${fmt(j.attempts)} candidates checked · ${(j.elapsed || 0).toFixed(2)}s`;
+      const list = document.createElement("div");
+      list.className = "hashlist-results";
+      j.matches.slice(0, 100).forEach(item => {
+        const row = document.createElement("div");
+        row.className = "hashlist-result-row";
+        const hash = document.createElement("span");
+        hash.textContent = item.hash;
+        const plaintext = document.createElement("code");
+        plaintext.textContent = item.plaintext;
+        const copy = document.createElement("button");
+        copy.className = "copy";
+        copy.textContent = "COPY";
+        copy.onclick = () => copyText(item.plaintext);
+        row.append(hash, plaintext, copy);
+        list.appendChild(row);
+      });
+      if (j.matches.length > 100) {
+        const more = document.createElement("div");
+        more.className = "sub";
+        more.textContent = `Showing first 100 of ${fmt(j.matches.length)} matches.`;
+        list.appendChild(more);
+      }
+      box.append(heading, summary, list);
     } else if (j.found) {
       box.className = "result ok";
       const pw = document.createElement("div"); pw.className = "pw";
