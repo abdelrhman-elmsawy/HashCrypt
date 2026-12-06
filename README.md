@@ -281,32 +281,6 @@ When auto mode evaluates an ambiguous 32-character hexadecimal digest, the dashb
 
 The dashboard currently handles one job at a time and does not provide user authentication. The launcher now refuses non-loopback bind addresses and runs with Flask debug mode and the reloader disabled. Keep it on localhost; do not place it behind a public reverse proxy or expose it to an untrusted network. The dashboard applies bounded worker, charset, and candidate-length inputs, but it is still a local development interface rather than a production service.
 
-## CyberSec Resource Center
-
-The optional Flask dashboard includes a local **Resource Center** at `/resources`.
-It provides a searchable directory of curated external references across:
-
-- Security tools and password-auditing utilities
-- OSINT resources
-- Hands-on learning labs and CTF platforms
-- Bug bounty platforms and public research
-- Vulnerability writeups and advisories
-- AI and developer tools
-
-Open the dashboard at `http://127.0.0.1:5000/resources` after launching
-`hashcrypt web`. The directory supports category filters, text search, saved
-favorites, and dark/light appearance preferences. Favorites and theme preference
-are stored in the browser's local storage.
-
-These are external reference links; HashCrypt does not execute or integrate
-the listed third-party tools. Their inclusion is not an endorsement. Follow
-each provider's terms and only test systems for which you have authorization.
-
-The directory is inspired by
-[CyberSec-Resources](https://github.com/xismail606/CyberSec-Resources).
-HashCrypt's initial curated entries are independently authored; the upstream
-project is MIT-licensed and retains its own copyright and license.
-
 ## Audit Database
 
 By default, HashCrypt stores its SQLite audit database in a per-user data directory so an installed package does not need write access to its installation folder:
