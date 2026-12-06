@@ -64,7 +64,8 @@ STRUCTURAL_MARKERS: list[tuple[str, str, float]] = [
                                         "SHA-512 crypt (Unix $6$)",                0.99),
     (r"^\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$",
                                         "SHA-512 crypt (Unix $6$)",                0.98),
-    (r"^\$2[aby]\$\d{2}\$[\w./]{53}$","bcrypt",                                  0.99),
+    (r"^\$2[abxy]\$(?:0[4-9]|[12][0-9]|3[01])\$[./A-Za-z0-9]{53}$",
+                                        "bcrypt",                                  0.99),
     (r"^\$apr1\$[./0-9A-Za-z]{1,8}\$[./0-9A-Za-z]{22}$",
                                         "MD5 crypt (APR1, Apache)",                0.99),
     (r"^\$argon2(id|i|d)\$(?:v=\d+\$)?m=\d+,t=\d+,p=\d+\$[^$]+\$[^$]+$",
@@ -76,7 +77,9 @@ STRUCTURAL_MARKERS: list[tuple[str, str, float]] = [
     (r"^\*[0-9a-f]{40}$",              "MySQL 4.1+",                              0.99),
     (r"^\$NT\$[0-9a-f]{32}$",         "NTLM (hashcat $NT$ form)",                0.99),
     (r"^\$lm\$[0-9a-f]{32}$",         "LAN Manager (LM)",                        0.99),
-    (r"^[0-9a-f]{32}:[0-9a-f]{32}$",  "NTLM pair (NtHash:DcHash / DCC2)",        0.95),
+    (r"^\$DCC2\$[1-9]\d*#[^#\r\n]+#[0-9a-f]{32}$",
+                                        "MS Cache 2 (DCC2)",                        0.99),
+    (r"^[0-9a-f]{32}:[0-9a-f]{32}$",  "NTLM hash pair (32-hex:32-hex)",             0.95),
 ]
 
 def _charset_label(s: str) -> str:
