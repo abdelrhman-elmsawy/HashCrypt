@@ -276,8 +276,8 @@ else:
                 response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
 
-    def _wordlist_allowed_roots() -> tuple[Path, ...]:
-        """Return canonical directories trusted for dashboard wordlist reads."""
+    def _wordlist_root_specs() -> tuple[Path, ...]:
+        """Return server-configured wordlist roots before canonicalization."""
         roots = [
             Path(__file__).resolve().parent / "data",
             Path(storage._default_data_dir()),
@@ -292,9 +292,13 @@ else:
             Path(item.strip()).expanduser()
             for item in configured.split(os.pathsep) if item.strip()
         )
+        return tuple(roots)
 
+
+    def _wordlist_allowed_roots() -> tuple[Path, ...]:
+        """Return canonical directories trusted for dashboard wordlist reads."""
         allowed = []
-        for root in roots:
+        for root in _wordlist_root_specs():
             try:
                 canonical = root.resolve(strict=True)
             except (OSError, RuntimeError):
@@ -317,7 +321,21 @@ else:
         key and is never passed to Path, open, stat, or another filesystem API.
         """
         matches: dict[str, set[str]] = {}
+        root_specs = _wordlist_root_specs()
+        root_aliases: dict[Path, set[str]] = {}
+        for root_spec in root_specs:
+            try:
+                canonical_root = root_spec.resolve(strict=True)
+            except (OSError, RuntimeError):
+                continue
+            root_aliases.setdefault(canonical_root, set()).add(str(root_spec))
+            try:
+                root_aliases[canonical_root].add(str(root_spec.absolute()))
+            except (OSError, RuntimeError):
+                pass
+
         for root in _wordlist_allowed_roots():
+            aliases_for_root = root_aliases.get(root, {str(root)})
             try:
                 with os.scandir(root) as entries:
                     for index, entry in enumerate(entries):
@@ -332,11 +350,19 @@ else:
                             trusted_path = os.path.abspath(entry.path)
                         except OSError:
                             continue
-                        aliases = (
+                        aliases = {
                             entry.path,
                             trusted_path,
                             os.path.relpath(trusted_path, str(root)),
                             entry.name,
+                        }
+                        # Preserve the configured spelling of trusted roots as
+                        # lookup aliases. This matters on Windows where a path
+                        # may use a short 8.3 name while resolve() returns the
+                        # canonical long path. These aliases never touch disk.
+                        aliases.update(
+                            os.path.join(root_alias, entry.name)
+                            for root_alias in aliases_for_root
                         )
                         for alias in aliases:
                             key = _wordlist_lookup_key(alias)
