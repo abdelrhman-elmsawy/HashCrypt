@@ -250,6 +250,52 @@ function autoFit() {
 }
 $("autofit").addEventListener("click", autoFit);
 
+/* ---------------- bounded input uploads ---------------- */
+async function uploadDashboardFile(kind) {
+  if (!["wordlist", "hashlist"].includes(kind)) return;
+  const fileInput = $(kind + "-file");
+  const button = $(kind + "-upload-button");
+  const status = $(kind + "-upload-status");
+  const file = fileInput.files && fileInput.files[0];
+  if (!file) {
+    toast("Choose a " + kind + " file first.");
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    status.textContent = "File exceeds the 10 MiB upload limit.";
+    return;
+  }
+  const form = new FormData();
+  form.append("file", file);
+  button.disabled = true;
+  status.textContent = "Uploading and validating…";
+  try {
+    const response = await fetch("/upload/" + kind, {
+      method: "POST",
+      body: form
+    });
+    let payload;
+    try { payload = await response.json(); }
+    catch (_) { throw new Error("upload service returned an invalid response"); }
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || ("upload failed (HTTP " + response.status + ")"));
+    }
+    const target = kind === "wordlist" ? $("wordlist") : $("hashlist");
+    target.value = payload.filename;
+    status.textContent =
+      payload.filename + " · " + fmt(payload.bytes) + " bytes · " +
+      fmt(payload.entries) + " entries";
+    fileInput.value = "";
+    if (kind === "wordlist") scheduleEstimate();
+    toast(kind + " uploaded to private local storage.", true);
+  } catch (error) {
+    status.textContent = error.message || "Upload failed.";
+    toast(status.textContent);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 /* ---------------- submit ---------------- */
 function submitHash(ev) {
   ev.preventDefault();
