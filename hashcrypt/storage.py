@@ -18,7 +18,7 @@ import sqlite3
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 def _default_data_dir() -> str:
     """Return a writable per-user data directory for installed deployments."""
@@ -218,6 +218,79 @@ class AuditDB:
                FROM crack_sessions""").fetchone()
         wl = self._conn.execute("SELECT COUNT(*) AS lists FROM wordlist_stats").fetchone()
         return dict(cur) | {"wordlists_tracked": wl["lists"]}
+
+    def reports(self, days: int = 30) -> dict:
+        """Summarize per-algorithm performance and a gap-filled UTC daily trend."""
+        if days not in (7, 30, 90):
+            raise ValueError("report period must be 7, 30, or 90 days")
+
+        today = datetime.now(timezone.utc).date()
+        start = today - timedelta(days=days - 1)
+        start_text, end_text = start.isoformat(), today.isoformat()
+
+        algorithm_rows = self._conn.execute(
+            """SELECT hash_algo AS algorithm,
+                      COUNT(*) AS passes,
+                      SUM(found) AS recovered,
+                      SUM(attempts) AS attempts,
+                      ROUND(AVG(elapsed_sec), 3) AS average_elapsed,
+                      ROUND(AVG(rate_hps), 2) AS average_rate,
+                      MAX(rate_hps) AS peak_rate
+               FROM crack_sessions
+               GROUP BY hash_algo
+               ORDER BY passes DESC, hash_algo ASC"""
+        ).fetchall()
+
+        daily_rows = self._conn.execute(
+            """SELECT substr(ts_utc, 1, 10) AS day,
+                      COUNT(*) AS passes,
+                      SUM(found) AS recovered,
+                      SUM(attempts) AS attempts
+               FROM crack_sessions
+               WHERE substr(ts_utc, 1, 10) BETWEEN ? AND ?
+               GROUP BY substr(ts_utc, 1, 10)
+               ORDER BY day ASC""",
+            (start_text, end_text),
+        ).fetchall()
+        daily_by_date = {row["day"]: dict(row) for row in daily_rows}
+
+        daily = []
+        for offset in range(days):
+            day = (start + timedelta(days=offset)).isoformat()
+            row = daily_by_date.get(day, {})
+            daily.append({
+                "day": day,
+                "passes": int(row.get("passes") or 0),
+                "recovered": int(row.get("recovered") or 0),
+                "failed": max(0, int(row.get("passes") or 0)
+                              - int(row.get("recovered") or 0)),
+                "attempts": int(row.get("attempts") or 0),
+            })
+
+        algorithms = []
+        for row in algorithm_rows:
+            record = dict(row)
+            passes = int(record.get("passes") or 0)
+            recovered = int(record.get("recovered") or 0)
+            record["passes"] = passes
+            record["recovered"] = recovered
+            record["failed"] = max(0, passes - recovered)
+            record["attempts"] = int(record.get("attempts") or 0)
+            record["success_rate"] = round(
+                recovered / passes * 100, 1) if passes else 0.0
+            record["average_elapsed"] = float(
+                record.get("average_elapsed") or 0.0)
+            record["average_rate"] = float(record.get("average_rate") or 0.0)
+            record["peak_rate"] = float(record.get("peak_rate") or 0.0)
+            algorithms.append(record)
+
+        return {
+            "days": days,
+            "from": start_text,
+            "to": end_text,
+            "algorithms": algorithms,
+            "daily": daily,
+        }
 
     def close(self):
         self._conn.close()
