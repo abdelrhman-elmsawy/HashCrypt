@@ -1348,6 +1348,9 @@ def t_webapp():
           'id="audit-mode"' in dashboard_html
           and 'id="hashlist-fields"' in dashboard_html
           and 'id="hash-target-fields"' in dashboard_html)
+    check("dashboard documents algorithm-prefixed mixed hashlists",
+          "algorithm:hash" in dashboard_html
+          and "Bare hashes use the default algorithm below" in dashboard_html)
     check("dashboard exposes salted formats, mutation rules and auto-fit",
           'id="salt"' in dashboard_html and 'id="salt-pos"' in dashboard_html
           and 'id="rules"' in dashboard_html and 'id="autofit"' in dashboard_html
@@ -2271,6 +2274,51 @@ def t_webapp_multi_algorithm_audit():
                       and {row["hash_algo"] for row in rows}
                           == {"md5", "ntlm", "md4"}
                       and sum(row["attempts"] for row in rows) == 9)
+            finally:
+                db.close()
+
+            # Mixed-format hashlist route: no fallback algorithm is required
+            # when every target carries its own algorithm prefix.
+            mixed_hashlist_path = os.path.join(d, "mixed-dashboard.txt")
+            mixed_targets = [
+                ("md5", cracker.compute_digest("alpha", "md5")),
+                ("sha256", cracker.compute_digest("gamma", "sha256")),
+                ("ntlm", cracker.compute_digest("beta", "ntlm")),
+            ]
+            with open(mixed_hashlist_path, "w", encoding="utf-8") as handle:
+                for algorithm, digest in mixed_targets:
+                    handle.write(f"{algorithm}:{digest}\\n")
+            webapp._job.clear()
+            webapp._job.update({"state": "idle"})
+            mixed_response = client.post("/hashlist", data={
+                "hashlist": mixed_hashlist_path,
+                "wordlist": "fixture-wordlist.txt",
+            })
+            mixed_state = None
+            deadline = time.time() + 3
+            while time.time() < deadline:
+                mixed_state = client.get("/status").get_json()
+                if mixed_state.get("state") in ("done", "error", "aborted"):
+                    break
+                time.sleep(0.01)
+            check("dashboard runs a mixed MD5/SHA-256/NTLM hashlist in one pass",
+                  mixed_response.status_code == 200
+                  and mixed_state is not None
+                  and mixed_state.get("state") == "done"
+                  and mixed_state.get("algorithm") == "mixed"
+                  and mixed_state.get("attempts") == 3
+                  and mixed_state.get("match_count") == 3
+                  and {item.get("algorithm") for item in mixed_state.get("matches", [])}
+                      == {"md5", "sha256", "ntlm"})
+            db = original_audit_db(db_path)
+            try:
+                rows = db.history(limit=None)
+                mixed_rows = [row for row in rows if row["method"] == "hashlist"]
+                check("dashboard mixed hashlist persists per-target algorithm metadata",
+                      len(mixed_rows) == 3
+                      and {row["hash_algo"] for row in mixed_rows}
+                          == {"md5", "sha256", "ntlm"}
+                      and all(row["attempts"] == 3 for row in mixed_rows))
             finally:
                 db.close()
         finally:
