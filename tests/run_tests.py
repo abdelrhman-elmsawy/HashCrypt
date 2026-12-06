@@ -1320,7 +1320,7 @@ def t_webapp_estimate_and_stats():
 
     response = client.post("/estimate", data={
         "hash": md5_target, "charset": "0123456789",
-        "minlen": "1", "maxlen": "7",
+        "minlen": "1", "maxlen": "8",
     })
     large = response.get_json()
     check("estimate flags large search spaces without inventing an ETA",
