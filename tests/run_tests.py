@@ -1483,6 +1483,12 @@ def t_webapp():
           'class="algo-report-wrap responsive-table-wrap" role="region" aria-label="Algorithm comparison results" tabindex="0"' in dashboard_html
           and 'class="benchmark-results responsive-table-wrap" id="benchmark-results" role="region" aria-label="Benchmark results" tabindex="0" aria-live="polite"' in dashboard_html
           and "-webkit-overflow-scrolling:touch" in dashboard_css)
+    check("dashboard stacks workspace controls on narrow mobile screens",
+          "@media (max-width: 480px)" in dashboard_css
+          and "#crackform > .row:not(#saved-checkpoint-row)" in dashboard_css
+          and "@media (max-width: 360px)" in dashboard_css
+          and ".grid3 > div:first-child { grid-column:1/-1; }" in dashboard_css
+          and ".history-actions button:last-child { grid-column:1/-1; }" in dashboard_css)
     check("dashboard clipboard reports success only after copy resolves",
           "await navigator.clipboard.writeText(t)" in dashboard_js
           and "Copy failed. Select the value and copy it manually." in dashboard_js)
