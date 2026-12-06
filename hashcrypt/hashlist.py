@@ -73,7 +73,8 @@ def search_hashlist(targets: list[str], algorithm: str, words: list[str],
             if algorithm == "lm" else ([digest] if digest in remaining else [])
         )
         for target in matched:
-            matches[target] = candidate
+            # Store the original candidate, not the salt-decorated input bytes.
+            matches[target] = word
             remaining.remove(target)
         if not remaining:
             break
