@@ -32,7 +32,7 @@
     <main id="home">
       <section class="hero">
         <div class="hero-copy">
-          <div class="eyebrow"><span class="pulse"></span> VERSION 2.2.2 <span class="eyebrow-divider">/</span> WINDOWS + LINUX</div>
+          <div class="eyebrow"><span class="pulse"></span> VERSION 2.3.0 <span class="eyebrow-divider">/</span> WINDOWS + LINUX</div>
           <h1>Understand the hash.<br><span>Verify the result.</span></h1>
           <p class="hero-lede">A focused toolkit for hash identification and authorized password audits. Work from the terminal or open the local browser dashboard when you need a visual workspace.</p>
           <div class="hero-actions">
@@ -63,7 +63,7 @@
 
       <section class="trust-strip" aria-label="Project highlights">
         <div><strong>13</strong><span>Code scanning alerts resolved</span></div>
-        <div><strong>379+</strong><span>Automated tests in the release pipeline</span></div>
+        <div><strong>5</strong><span>Supported Python versions in CI</span></div>
         <div><strong>2</strong><span>Portable desktop platforms</span></div>
         <div><strong>0</strong><span>Recovered plaintext saved by default</span></div>
       </section>
@@ -76,9 +76,12 @@
         <div class="feature-grid">
           <article class="feature-card"><div class="feature-icon icon-cyan">⌕</div><h3>Hash identification</h3><p>Rank likely algorithms using digest length, character set, and recognizable format markers. Results are hints, not guarantees.</p><span class="feature-tag">IDENTIFY</span></article>
           <article class="feature-card"><div class="feature-icon icon-violet">▤</div><h3>Dictionary search</h3><p>Compare a target against a selected wordlist, with bounded mutation rules and optional multiprocessing.</p><span class="feature-tag">DICTIONARY</span></article>
-          <article class="feature-card"><div class="feature-icon icon-green">⌘</div><h3>Brute-force engine</h3><p>Define a character set and length range, inspect the keyspace estimate, and monitor progress while a job runs.</p><span class="feature-tag">CANDIDATE SEARCH</span></article>
+          <article class="feature-card"><div class="feature-icon icon-amber">▦</div><h3>Multi-target Hashlist</h3><p>Scan one wordlist against many targets in a single pass, with individual audit records for each hash.</p><span class="feature-tag">HASHLIST</span></article>
+          <article class="feature-card"><div class="feature-icon icon-green">⌘</div><h3>Brute-force engine</h3><p>Define a character set and length range, inspect the keyspace estimate, use Auto-fit, and monitor ETA while a job runs.</p><span class="feature-tag">CANDIDATE SEARCH</span></article>
+          <article class="feature-card"><div class="feature-icon icon-cyan">⇄</div><h3>Salted formats</h3><p>Eight explicit MD5, SHA-1, SHA-256, and SHA-512 password/salt ordering variants.</p><span class="feature-tag">SALTED HASHES</span></article>
+          <article class="feature-card"><div class="feature-icon icon-rose">⛨</div><h3>Adaptive verification</h3><p>Optional bounded bcrypt, sha512crypt and phpass checks, with LM full and half-hash support.</p><span class="feature-tag">ADAPTIVE FORMATS</span></article>
           <article class="feature-card"><div class="feature-icon icon-amber">▥</div><h3>Local audit history</h3><p>Review completed passes, attempts, elapsed time, and hash rate in a SQLite audit database stored on your device.</p><span class="feature-tag">AUDIT</span></article>
-          <article class="feature-card"><div class="feature-icon icon-blue">◫</div><h3>Browser dashboard</h3><p>Launch a local Flask dashboard from the Windows or Linux app to configure jobs, view status, and export audit history.</p><span class="feature-tag">LOCAL WEB UI</span></article>
+          <article class="feature-card"><div class="feature-icon icon-blue">◫</div><h3>Browser dashboard</h3><p>Launch the local workspace with single-target or Hashlist mode, ETA, mutation controls, and a light/dark theme.</p><span class="feature-tag">LOCAL WEB UI</span></article>
           <article class="feature-card"><div class="feature-icon icon-rose">⬡</div><h3>Privacy controls</h3><p>Recovered plaintext is excluded from audit records by default. Optional AES-GCM encryption is available for explicitly retained values.</p><span class="feature-tag">PRIVACY FIRST</span></article>
         </div>
       </section>
@@ -139,7 +142,7 @@
       <a class="brand" href="#home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span>HASH<span class="brand-accent">CRYPT</span></span></a>
       <p>Built for transparent, authorized security labs.</p>
       <div class="footer-links"><a href="https://github.com/abdelrhman-elmsawy/HashCrypt" target="_blank" rel="noreferrer">GitHub</a><a href="https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/SECURITY.md" target="_blank" rel="noreferrer">Security</a><a href="https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a></div>
-      <small>© 2026 HashCrypt · Version 2.2.2</small>
+      <small>© 2026 HashCrypt · Version 2.3.0</small>
     </footer>
   </div>
 </body>
