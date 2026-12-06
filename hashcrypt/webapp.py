@@ -431,6 +431,36 @@ else:
         )
 
 
+    @app.route("/reports")
+    def reports():
+        """Return algorithm comparisons and a gap-filled daily audit trend."""
+        try:
+            days = int(request.args.get("days", "30"))
+        except (TypeError, ValueError):
+            return jsonify(error="report period must be 7, 30, or 90 days"), 400
+        if days not in (7, 30, 90):
+            return jsonify(error="report period must be 7, 30, or 90 days"), 400
+
+        db = None
+        error = None
+        report = None
+        try:
+            db = storage.AuditDB()
+            report = db.reports(days=days)
+        except Exception as exc:
+            error = exc
+        finally:
+            if db is not None:
+                try:
+                    db.close()
+                except Exception as exc:
+                    if error is None:
+                        error = exc
+        if error is not None:
+            return jsonify(error=f"{type(error).__name__}: {error}"), 503
+        return jsonify(report)
+
+
     def _history_options() -> tuple[dict[str, Any] | None, str | None]:
         """Validate dashboard history filters before querying local audit data."""
         algo_input = (request.args.get("algo") or "").strip()
