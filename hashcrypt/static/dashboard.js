@@ -713,7 +713,7 @@ async function clearHistory() {
       true
     );
     loadHistory();
-    loadHistoryStats();
+    window["loadHistoryStats"]();
     loadReports();
   } catch (error) {
     toast(error.message || "history could not be cleared");
