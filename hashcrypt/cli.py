@@ -323,7 +323,7 @@ def cmd_crack(args) -> int:
     except (AttributeError, TypeError, ValueError) as e:
         print(f"{RED}[!] Invalid crack options: {e}{RESET}")
         return 2
-    target = args.hash.strip().lower()
+    target = args.hash.strip()
     analysis = identifier.analyze_hash(target)
 
     print(f"{c_C('[*] Target')}     : {target}")
@@ -349,7 +349,7 @@ def cmd_crack(args) -> int:
         print(f"{RED}[!] {e}{RESET}")
         return 2
 
-    selected_algorithms = algos or (["md5", "ntlm", "md4", "lm"] if len(target) == 32 else [])
+    selected_algorithms = algos or (["md5", "ntlm", "md4"] if len(target) == 32 else [])
     if any(algo in cracker.SALTED_ALGORITHMS for algo in selected_algorithms) and not args.salt:
         print(f"{RED}[!] Selected salted format requires --salt.{RESET}")
         return 2
