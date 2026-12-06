@@ -589,21 +589,31 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
                      use_processes: bool = False, salt: str = "",
                      position: str = "append", progress_callback=None,
                      stop: threading.Event | None = None,
-                     pause_event: threading.Event | None = None) -> dict:
+                     pause_event: threading.Event | None = None,
+                     start_index: int = 0) -> dict:
     """Brute-force `target_hash` over every permutation of `charset`."""
     target_hash = target_hash.strip().lower()
     base = len(charset)
     if base < 1:
         raise ValueError("charset is empty")
     total = _keyspace_size(base, min_len, max_len)
+    if isinstance(start_index, bool) or not isinstance(start_index, int) or not 0 <= start_index <= total:
+        raise ValueError("start_index must be between zero and the keyspace size")
 
-    # Build (length, start_index, end_index) work slices — arithmetic only,
-    # so enormous keyspaces never get materialized in RAM.
+    # Persistent checkpoints use a single worker so the completed count is
+    # always a contiguous prefix and therefore an exact restart offset.
+    effective_workers = max(1, workers)
+    if effective_workers > 1:
+        effective_workers = workers
     slices = []
+    base_offset = 0
     for n in range(min_len, max_len + 1):
         size_n = base ** n
-        for start, end in _index_slices(size_n, workers):
-            slices.append((n, start, end))
+        local_start = max(0, start_index - base_offset)
+        if local_start < size_n:
+            for start, end in _index_slices(size_n - local_start, effective_workers):
+                slices.append((n, local_start + start, local_start + end))
+        base_offset += size_n
 
     started = time.perf_counter()
     found = None
@@ -620,7 +630,7 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
             watcher = threading.Thread(
                 target=_watch_stop, args=(stop, mp_stop), daemon=True)
             watcher.start()
-        self_prog = _MultiprocessProgress(counter, lock, total, workers, progress_callback)
+        self_prog = _MultiprocessProgress(counter, lock, total - start_index, workers, progress_callback)
         try:
             with ProcessPoolExecutor(
                     max_workers=workers,
@@ -666,7 +676,7 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
         def should_stop():
             return internal_stop.is_set() or (stop is not None and stop.is_set())
         globals()["_STOP_HIT"] = should_stop
-        progress = _ThreadProgress(total, progress_callback)
+        progress = _ThreadProgress(total - start_index, progress_callback)
         try:
             with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
                 futures = [
@@ -716,6 +726,7 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
         "engine": engine,
         "total_candidates": total,
         "keyspace": total,
+        "candidate_offset": start_index + attempts,
         "aborted": aborted,
     }
 
