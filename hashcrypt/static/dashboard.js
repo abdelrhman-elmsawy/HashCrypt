@@ -244,34 +244,39 @@ function submitHash(ev) {
   return false;
 }
 
+let sessionActionInFlight = false;
+async function postSessionAction(endpoint, successMessage, fallbackMessage) {
+  if (sessionActionInFlight) return;
+  sessionActionInFlight = true;
+  ["pausebtn", "resumebtn", "stopbtn"].forEach(id => { $(id).disabled = true; });
+  try {
+    const response = await fetch(endpoint, {method:"POST"});
+    let payload;
+    try { payload = await response.json(); }
+    catch (_) { throw new Error("dashboard returned an invalid response"); }
+    if (!response.ok || payload.error) {
+      throw new Error(payload.error || (endpoint.slice(1) + " request failed (HTTP " + response.status + ")"));
+    }
+    if (endpoint === "/stop") {
+      $("st-state").textContent = "stopping…";
+      $("st-state").setAttribute("data-state", "stopping");
+    }
+    toast(successMessage, endpoint !== "/pause");
+  } catch (error) {
+    toast(error.message || fallbackMessage);
+  } finally {
+    sessionActionInFlight = false;
+    refreshStatus();
+  }
+}
 function requestPause() {
-  fetch("/pause", {method:"POST"}).then(async r => {
-    const j = await r.json();
-    if (!r.ok || j.error) throw new Error(j.error || "pause request failed");
-    toast("Audit paused");
-  }).catch(err => toast(err.message || "could not pause audit"));
+  return postSessionAction("/pause", "Audit paused", "could not pause audit");
 }
 function requestResume() {
-  fetch("/resume", {method:"POST"}).then(async r => {
-    const j = await r.json();
-    if (!r.ok || j.error) throw new Error(j.error || "resume request failed");
-    toast("Audit resumed", true);
-  }).catch(err => toast(err.message || "could not resume audit"));
+  return postSessionAction("/resume", "Audit resumed", "could not resume audit");
 }
-
 function requestStop() {
-  const button = $("stopbtn");
-  button.disabled = true;
-  fetch("/stop", {method:"POST"})
-    .then(async r => {
-      const j = await r.json();
-      if (!r.ok || j.error) throw new Error(j.error || "stop request failed");
-      $("st-state").textContent = "stopping…";
-    })
-    .catch(err => {
-      toast(err.message || "could not contact dashboard");
-      if (!jobDone) button.disabled = false;
-    });
+  return postSessionAction("/stop", "Stop requested", "could not contact dashboard");
 }
 
 
@@ -355,8 +360,9 @@ function refreshStatus() {
     $("st-method").textContent = j.method || "—";
     $("st-eta").textContent = fmtEta(j.eta_seconds);
     const hashlistMode = j.mode === "hashlist";
-    $("pausebtn").disabled = hashlistMode || j.state !== "running";
-    $("resumebtn").disabled = hashlistMode || j.state !== "paused";
+    $("pausebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "running";
+    $("resumebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "paused";
+    $("stopbtn").disabled = sessionActionInFlight || !["running", "starting", "paused"].includes(j.state);
     $("jobstate").style.display =
       (j.state === "running" || j.state === "starting" ||
        j.state === "stopping" || j.state === "paused") ? "" : "none";
