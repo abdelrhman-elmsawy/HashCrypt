@@ -188,7 +188,7 @@ else:
                     if algo_input:
                         algos = [cracker.resolve_algorithm(algo_input)]
                     elif analysis.crackable and len(h) == 32:
-                        algos = ["md5", "ntlm"]
+                        algos = ["md5", "ntlm", "md4"]
                     elif analysis.crackable:
                         algos = [analysis.crackable]
                     else:
