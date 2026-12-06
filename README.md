@@ -254,10 +254,19 @@ For standardized concatenation formats, select an explicit algorithm name such a
 
 ### 7. Search multiple hashes in one pass
 
-Prepare a text file with one hexadecimal target per line (blank lines and lines beginning with `#` are ignored):
+Prepare a text file with one algorithm-qualified target per line (blank lines and lines beginning with `#` are ignored):
+
+```text
+md5:d41d8cd98f00b204e9800998ecf8427e
+sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+ntlm:31d6cfe0d16ae931b73c59d7e0c089c0
+```
+
+Run mixed mode without a fallback, or use `--algo` for a legacy file containing bare hashes:
 
 ```bash
-hashcrypt hashlist targets.txt -w wordlist.txt --algo sha256
+hashcrypt hashlist targets.txt -w wordlist.txt
+hashcrypt hashlist sha256-targets.txt -w wordlist.txt --algo sha256
 ```
 
 Hashlist mode accepts `algorithm:hash` lines for mixed MD5, MD4, NTLM, LM, SHA, SHA-3, BLAKE2, and RIPEMD-160 targets. Bare hashes remain supported when one fallback algorithm is supplied with `--algo`. Each candidate is counted once across the shared pass, and each target receives its own algorithm-specific audit record. The legacy single-algorithm mode also supports the salted fast-hash formats. Mixed mode excludes salted and adaptive bcrypt/sha512crypt/phpass targets; audit those with the single-algorithm workflow. Files are limited to 10 MiB and 100,000 unique targets; LM searches retain the 128-candidate safety cap. Plaintext remains excluded unless `--store-plaintext` is explicitly supplied.
