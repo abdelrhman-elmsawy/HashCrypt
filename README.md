@@ -58,7 +58,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Dictionary mutation rules in the dashboard and CLI, with deduplication and a 250,000-candidate ceiling.
 - Optional Passlib-backed bcrypt, sha512crypt, and phpass verification, plus LM support; slow formats are limited to 128 candidates per run.
 - Manual light/dark dashboard theme with remembered local preference.
-- Windows one-click dashboard launcher (Start-HashCrypt.bat) included in the portable ZIP.
+- Windows one-click dashboard launcher ([Start-HashCrypt.bat](Start-HashCrypt.bat)) included in the portable ZIP.
 - Cooperative cancellation using `Ctrl+C` in the CLI or the Stop control in the dashboard.
 - Dashboard pause/resume while the process remains open, plus crash-safe local checkpoints that can be resumed after restarting the dashboard.
 - Persistent dashboard checkpoints record configuration and candidate offsets only; recovered plaintext is not stored in the checkpoint.
