@@ -66,6 +66,18 @@ def t_identifier():
     check("incomplete Argon2 prefix is not treated as a valid format",
           malformed_argon2.best != "Argon2 (id|i|d)")
 
+    # A bare family marker is not a complete structured hash.
+    for marker, label in [
+        ("$pbkdf2$", "PBKDF2"),
+        ("$pbkdf2-sha256$", "PBKDF2"),
+        ("$scram$", "SCRAM"),
+        ("$mysql$", "MySQL hash"),
+        ("$mysql41$", "MySQL hash"),
+        ("$blowfish$", "Blowfish/Eggdrop"),
+    ]:
+        check(f"bare {label} marker is not identified",
+              identifier.analyze_hash(marker).best != label)
+
     md5crypt = identifier.analyze_hash("$1$salt1234$" + "a" * 22)
     check("complete md5crypt structure is identified",
           md5crypt.best == "MD5 crypt (md5crypt, Unix $1$)")
