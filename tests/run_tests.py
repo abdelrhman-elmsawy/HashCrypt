@@ -1902,6 +1902,33 @@ def t_hashlist():
             size_rejected = True
         check("hashlist loader enforces byte limits", size_rejected)
 
+        # Exercise the actual CLI persistence path, not only the search helper.
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(targets[0] + "\\n" + targets[1] + "\\n")
+        wordlist_path = os.path.join(d, "words.txt")
+        with open(wordlist_path, "w", encoding="utf-8") as fh:
+            fh.write("alpha\\nbeta\\ngamma\\n")
+        audit_path = os.path.join(d, "hashlist-audit.db")
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from hashcrypt import cli
+        args = SimpleNamespace(
+            algo="sha256", hashlist=path, wordlist=wordlist_path,
+            salt=None, salt_pos="append", no_log=False, db=audit_path,
+            store_plaintext=False, note="hashlist cli test")
+        with redirect_stdout(StringIO()):
+            cli_code = cli.cmd_hashlist(args)
+        audit = storage.AuditDB(audit_path)
+        try:
+            rows = audit.history(limit=None)
+            cli_logged = (cli_code == 0 and len(rows) == 2
+                          and all(row["method"] == "hashlist" for row in rows)
+                          and all(row["plaintext"] is None for row in rows))
+        finally:
+            audit.close()
+        check("hashlist CLI persists every target and closes the audit DB",
+              cli_logged)
+
 
 def t_dictionary_resume_offset():
     print("- Phase 10: dictionary resume offsets")
