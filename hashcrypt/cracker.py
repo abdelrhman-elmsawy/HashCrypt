@@ -638,6 +638,8 @@ def _probe_brute_slice(n, start, end, charset, target_hash, algorithm,
     bump_every = 4096
     since = 0
     for idx in range(start, end):
+        if (idx - start) % 128 == 0 and _STOP_HIT():
+            raise SearchAborted()
         word = _word_at_index(idx, charset, n)
         candidate = salted(word, salt, position)
         if algorithm == "ntlm":
@@ -656,6 +658,8 @@ def _probe_brute_slice(n, start, end, charset, target_hash, algorithm,
                 raise SearchAborted()
     if since:
         progress.bump(since)
+    if _STOP_HIT():
+        raise SearchAborted()
     return None
 
 
