@@ -209,19 +209,22 @@ else:
                                                 result.get("aborted"))):
                     analysis = identifier.analyze_hash(h)
                     if algo_input:
-                        algo = cracker.resolve_algorithm(algo_input)
-                    elif analysis.crackable:
-                        algo = analysis.crackable        # sha256 etc. from length
+                        brute_algos = [cracker.resolve_algorithm(algo_input)]
+                    elif analysis.crackable and len(h) == 32:
+                        brute_algos = ["md5", "ntlm", "md4"]
                     else:
-                        algo = "md5"
-                    with _job_lock:
-                        _job["algorithm"] = algo
-                        _job["total"] = cracker._keyspace_size(len(charset), lo, hi)
-                    result = cracker.crack_bruteforce(
-                        h, algo, charset, lo, hi, workers=threads,
-                        progress_callback=cb, stop=stop_event)
-                    result["algorithm"] = algo
-                    result["method"] = "bruteforce"
+                        brute_algos = [analysis.crackable or "md5"]
+                    for algo in brute_algos:
+                        with _job_lock:
+                            _job["algorithm"] = algo
+                            _job["total"] = cracker._keyspace_size(len(charset), lo, hi)
+                        result = cracker.crack_bruteforce(
+                            h, algo, charset, lo, hi, workers=threads,
+                            progress_callback=cb, stop=stop_event)
+                        result["algorithm"] = algo
+                        result["method"] = "bruteforce"
+                        if result["found"] or result.get("aborted"):
+                            break
 
                 result = result or {"found": False, "attempts": 0, "elapsed": 0.0}
 
