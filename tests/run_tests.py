@@ -1388,6 +1388,16 @@ def t_webapp():
           and dashboard_js.count('$("resumebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "paused";') == 1
           and dashboard_js.count('$("stopbtn").disabled = sessionActionInFlight || !["running", "starting", "paused"].includes(j.state);') == 1
           and '$("pausebtn").disabled = j.state !== "running";' not in dashboard_js)
+    check("session actions invalidate status snapshots requested before the action",
+          "let statusRequestVersion = 0;" in dashboard_js
+          and "function beginSessionAction()" in dashboard_js
+          and "statusRequestVersion += 1;" in dashboard_js
+          and dashboard_js.count("beginSessionAction();") == 4
+          and "const requestVersion = statusRequestVersion;" in dashboard_js
+          and "requestVersion !== statusRequestVersion || sessionActionInFlight" in dashboard_js)
+    check("status polling pauses during session actions and ignores stale responses",
+          "if (statusRequestInFlight || sessionActionInFlight) return;" in dashboard_js
+          and "// Drop status snapshots that were requested before a session action began." in dashboard_js)
     check("new session controls stay locked until the server accepts the job",
           "// Serialize job creation with pause, resume, stop and checkpoint actions." in dashboard_js
           and "sessionActionInFlight = true;" in dashboard_js
