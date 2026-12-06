@@ -130,7 +130,7 @@ python -m hashcrypt --help
 Use this command to generate hashes for controlled tests:
 
 ```bash
-hashcrypt gen dragon --algorithms md5 ntlm sha256
+hashcrypt gen dragon --algorithms md5 md4 ntlm sha256
 ```
 
 ### 2. Identify a hash
