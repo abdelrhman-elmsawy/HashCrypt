@@ -87,10 +87,14 @@ jobs:
           node --check "$env:RUNNER_TEMP/hashcrypt-dashboard.js"
 
   rust:
-    name: Rust crate tests
+    name: Rust crate tests (${{ matrix.os }})
     permissions:
       contents: read
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Install stable Rust toolchain
@@ -98,6 +102,55 @@ jobs:
       - name: Compile and run Rust tests
         working-directory: rust
         run: cargo test --all-targets
+      - name: Set up Python for SQLite interoperability
+        if: runner.os == 'Linux'
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Verify Python and Rust share audit history
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          db="$tmp/shared-audit.db"
+          wordlist="$tmp/interop-words.txt"
+          printf 'password\\n' > "$wordlist"
+          export HASHCRYPT_INTEROP_DB="$db"
+          python - <<'PY'
+          import os
+          from hashcrypt.storage import AuditDB, AuditRecord
+          db = AuditDB(os.environ["HASHCRYPT_INTEROP_DB"])
+          db.log_session(AuditRecord(
+              algorithm="sha1",
+              target_hash="5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8",
+              method="dictionary",
+              found=False,
+              plaintext=None,
+              attempts=1,
+              total_candidates=1,
+              elapsed_sec=0.01,
+              rate_hps=100.0,
+              workers=1,
+              engine="sequential",
+          ))
+          db.close()
+          PY
+          cargo run --quiet --manifest-path rust/Cargo.toml -- history --db "$db" > "$tmp/before.txt"
+          grep -q '5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8' "$tmp/before.txt"
+          cargo run --quiet --manifest-path rust/Cargo.toml -- crack 5f4dcc3b5aa765d61d8327deb882cf99 --algo md5 --wordlist "$wordlist" --db "$db"
+          python - <<'PY'
+          import os
+          from hashcrypt.storage import AuditDB
+          db = AuditDB(os.environ["HASHCRYPT_INTEROP_DB"])
+          rows = db.history(limit=None)
+          db.close()
+          rust_row = next(row for row in rows if row["hash_algo"] == "md5")
+          assert rust_row["found"] == 1
+          assert rust_row["plaintext"] is None
+          assert rust_row["engine"] == "sequential"
+          print("Python/Rust SQLite audit interoperability passed")
+          PY
 
   distributions:
     name: Build release distributions
