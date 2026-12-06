@@ -220,7 +220,7 @@ mod tests {
         assert_eq!(digest_hex("sha1", b"password").unwrap(), "5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8");
         assert_eq!(digest_hex("sha256", b"password").unwrap(), "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8");
         assert_eq!(digest_hex("ntlm", b"password").unwrap(), "8846f7eaee8fb117ad06bdd830b7586c");
-        assert_eq!(digest_hex("ripemd160", b"password").unwrap(), "5d3d8d1b3cfa4f7d8f6f7b68b2a1c7d7fd7e2d5a");
+        assert_eq!(digest_hex("ripemd160", b"password").unwrap(), "2c08e8f5884750a7b99f6f2f342fc638db25ff31");
     }
 
     #[test]
