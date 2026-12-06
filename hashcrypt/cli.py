@@ -619,12 +619,18 @@ def main(argv=None) -> int:
     p_stats = sub.add_parser("stats", help="aggregate audit-pass statistics")
     p_stats.add_argument("--db", default=storage.DEFAULT_DB, help="audit database path")
 
+    p_benchmark = sub.add_parser("benchmark", help="measure local algorithm throughput")
+    p_benchmark.add_argument("--seconds", type=float, default=1.0,
+                             help="measurement duration per algorithm (0.01–60 seconds)")
+    p_benchmark.add_argument("--algorithms", nargs="+",
+                             help="optional algorithm names; defaults to all supported engines")
+
     p_web = sub.add_parser("web", help="launch the Flask live dashboard")
     p_web.add_argument("--host", default="127.0.0.1")
     p_web.add_argument("--port", type=int, default=5000)
 
     # accept `--no-color` either before or after the sub-command
-    for _p in (p_id, p_gen, p_crack, p_hist, p_stats, p_web):
+    for _p in (p_id, p_gen, p_crack, p_hist, p_stats, p_benchmark, p_web):
         _p.add_argument("--no-color", action="store_true", default=argparse.SUPPRESS,
                         help=argparse.SUPPRESS)
 
