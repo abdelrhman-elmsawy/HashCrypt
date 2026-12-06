@@ -10,6 +10,8 @@ All notable HashCrypt changes are documented here.
 - Regression coverage for mixed MD5, SHA-256, NTLM, unmatched targets, duplicate entries, parser validation, CLI persistence, and Dashboard execution.
 
 ### Improved
+- Fetch global audit summary statistics only on initial load and after an audit completes, rather than on every History filter change.
+- Ignore stale audit-summary responses so older requests cannot overwrite newer dashboard metrics.
 - Pause dashboard status polling while the tab is hidden, then refresh immediately when the dashboard becomes visible again.
 - Serialize dashboard audit creation, pause/resume/stop controls, and saved-checkpoint actions to prevent overlapping state changes.
 - Ignore stale live-status and checkpoint-availability responses after newer actions, and keep new audits locked while a restored session is active.
@@ -20,7 +22,7 @@ All notable HashCrypt changes are documented here.
 - Reject checkpoint deletion while an audit is starting, running, stopping, or paused.
 
 ### Tests
-- Added dashboard regressions for visibility-aware polling, stale status/checkpoint responses, active-session control locking, rejected submissions, and checkpoint deletion during active audits.
+- Added dashboard regressions for independent History summary refresh, stale summary responses, visibility-aware polling, stale status/checkpoint responses, active-session control locking, rejected submissions, and checkpoint deletion during active audits.
 
 ### Limits
 - Mixed mode intentionally excludes externally salted and adaptive bcrypt/sha512crypt/phpass targets; existing single-algorithm salted hashlist support remains available.
