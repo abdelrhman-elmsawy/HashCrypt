@@ -191,11 +191,8 @@ class AuditDB:
             clauses.append("hash_algo = ?")
             params.append(algo)
         if query:
-            escaped = (query.replace("\\\\", "\\\\\\\\")
-                            .replace("%", "\\\\%")
-                            .replace("_", "\\\\_"))
-            clauses.append("target_hash LIKE ? ESCAPE '\\\\'")
-            params.append("%" + escaped + "%")
+            clauses.append("instr(lower(target_hash), lower(?)) > 0")
+            params.append(query)
         if date_from:
             clauses.append("substr(ts_utc, 1, 10) >= ?")
             params.append(date_from)
