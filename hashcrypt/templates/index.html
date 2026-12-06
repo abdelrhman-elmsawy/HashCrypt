@@ -725,6 +725,7 @@
         <div class="history-actions">
           <button class="btn-refresh" type="button" onclick="resetHistoryFilters()">Reset</button>
           <button class="btn-refresh" type="button" onclick="exportHistory()">Export CSV</button>
+          <button class="btn-refresh" type="button" onclick="exportHistoryJSON()">Export JSON</button>
         </div>
       </div>
       <p class="history-count" id="history-count" role="status">Showing the latest 25 matching audit passes. CSV export includes every matching pass.</p>
@@ -1137,6 +1138,12 @@ function loadHistory() {
 function exportHistory() {
   const query = historyQueryString(false);
   window.location.assign("/history/export" + (query ? "?" + query : ""));
+}
+
+
+function exportHistoryJSON() {
+  const query = historyQueryString(false);
+  window.location.assign("/history/export.json" + (query ? "?" + query : ""));
 }
 
 function resetHistoryFilters() {
