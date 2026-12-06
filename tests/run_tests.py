@@ -453,6 +453,21 @@ def t_cli_wordlist_errors():
     finally:
         cracker.load_wordlist = original_loader
     check("CLI handles unreadable wordlist without traceback", code == 2)
+    with tempfile.TemporaryDirectory() as d:
+        wordlist_path = os.path.join(d, "small.txt")
+        with open(wordlist_path, "w", encoding="utf-8") as fh:
+            fh.write("not-a-match\\n")
+        md4_target = cracker.compute_digest("b", "md4")
+        output = StringIO()
+        with redirect_stdout(output):
+            md4_code = cli.cmd_crack(SimpleNamespace(
+                hash=md4_target, algo=None, wordlist=wordlist_path,
+                brute="abc", lengths=(1, 1), threads=2, processes=False,
+                salt=None, salt_pos="append", no_log=True, note=None,
+            ))
+        check("CLI auto brute-force falls back to raw MD4",
+              md4_code == 0 and "PASSWORD" in output.getvalue()
+              and "ALGORITHM  md4" in output.getvalue())
 
 
 def t_webapp():
