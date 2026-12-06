@@ -207,6 +207,11 @@ $("autofit").addEventListener("click", autoFit);
 function submitHash(ev) {
   ev.preventDefault();
   if (sessionActionInFlight) return false;
+  const currentSessionState = $("st-state").getAttribute("data-state");
+  if (["running", "starting", "stopping", "paused"].includes(currentSessionState)) {
+    toast("An audit is already active. Stop it before starting another.");
+    return false;
+  }
   jobDone = false;
   const mode = $("audit-mode").value;
   const body = new URLSearchParams({
@@ -245,7 +250,8 @@ function submitHash(ev) {
       sessionActionInFlight = false;
       setSessionActionControlsDisabled(false);
       toast(err.message || "dashboard unreachable");
-      resetUI();
+      // Reconcile with the server; a rejected start must not overwrite an active session.
+      pollStatus();
     });
   return false;
 }
@@ -781,28 +787,6 @@ function toast(msg, okStyle) {
          "rgba(248,113,113,.4)"; t.style.background = "#1c0f14"; }
   clearTimeout(t._h);
   t._h = setTimeout(() => t.style.display = "none", 3200);
-}
-function resetUI() {
-  $("go").disabled = false;
-  $("stopbtn").disabled = true;
-  $("pausebtn").disabled = true;
-  $("resumebtn").disabled = true;
-  $("jobstate").style.display = "none";
-  $("jobstate").textContent = "";
-  $("st-state").textContent = "idle";
-  $("st-state").setAttribute("data-state", "idle");
-  $("session-label").textContent = "READY";
-  $("st-algo").textContent = "—";
-  $("st-count").textContent = "0";
-  $("st-total").textContent = "—";
-  $("st-rate").textContent = "0 h/s";
-  $("st-engine").textContent = "—";
-  $("st-method").textContent = "—";
-  $("st-eta").textContent = "—";
-  $("bar").className = "progress-bar";
-  $("bar").style.width = "0%";
-  $("pct").textContent = "0.0";
-  $("progress-shell").setAttribute("aria-valuenow", "0");
 }
 loadHistory();
 loadReports();
