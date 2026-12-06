@@ -1055,7 +1055,7 @@ else:
             ev = _job.get("stop_event")
             if ev is not None:
                 ev.set()
-                if _job.get("state") in ("running", "starting"):
+                if _job.get("state") in ("running", "starting", "paused"):
                     _job["state"] = "stopping"
         return jsonify(ok=True)
 
