@@ -1372,6 +1372,10 @@ def t_webapp():
           and "loadHistoryStats();" not in history_loader
           and dashboard_js.count("loadHistoryStats();") == 2
           and "loadHistoryStats();\nloadHistory();" in dashboard_js)
+    check("history summary ignores stale statistics responses",
+          "let historyStatsRequestId = 0;" in dashboard_js
+          and "const requestId = ++historyStatsRequestId;" in dashboard_js
+          and dashboard_js.count("requestId !== historyStatsRequestId") == 2)
     check("live session polling avoids overlapping status requests",
           "statusRequestInFlight" in dashboard_js
           and ".finally(() => {" in dashboard_js
