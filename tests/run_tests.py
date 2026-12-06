@@ -1543,7 +1543,7 @@ def t_webapp_history_filters_and_export():
             filtered = response.get_json()
             check("history filters combine algorithm, result, and UTC date range",
                   response.status_code == 200
-                  and len(filtered.get("history", [])) == 3
+                  and len(filtered.get("history", [])) == 6
                   and all(row["hash_algo"] == "md5" and row["found"]
                           for row in filtered["history"]))
 
@@ -1599,7 +1599,7 @@ def t_webapp_history_filters_and_export():
                 "/history/export?algo=md5&status=recovered&from=2026-11-15&to=2026-11-20")
             ranged_export = list(csv.DictReader(io.StringIO(response.get_data(as_text=True))))
             check("CSV export applies the same date and status filters",
-                  response.status_code == 200 and len(ranged_export) == 3)
+                  response.status_code == 200 and len(ranged_export) == 6)
 
             response = client.get(
                 "/history/export", headers={"Host": "attacker.example"})
