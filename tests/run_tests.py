@@ -79,6 +79,8 @@ def t_identifier():
     valid_hex = identifier.analyze_hash("a" * 64)
     check("hex digest retains a candidate engine",
           valid_hex.crackable == "sha256")
+    check("CLI output labels identification scores as heuristic",
+          "not probabilities" in str(valid_hex))
 
     # Length/charset fingerprints are weak evidence, not calibrated
     # probabilities. Only complete structural formats should score highly.
