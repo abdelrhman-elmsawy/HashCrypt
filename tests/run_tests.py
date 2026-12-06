@@ -233,7 +233,15 @@ def t_engines():
         ("sha256", "letmein"),
         ("ntlm", "shadow"),
         ("sha1", "football"),
-        ("sha512", "monkey")
+        ("sha224", "football-224"),
+        ("sha384", "football-384"),
+        ("sha512", "monkey"),
+        ("sha3_224", "sha3-224"),
+        ("sha3_256", "sha3-256"),
+        ("sha3_384", "sha3-384"),
+        ("sha3_512", "sha3-512"),
+        ("blake2b", "blake2b"),
+        ("blake2s", "blake2s")
     ):
         target = cracker.compute_digest(word, algo)
         words = ["zzz", "wrong", word, "pass"]
