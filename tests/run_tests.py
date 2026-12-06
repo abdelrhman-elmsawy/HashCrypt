@@ -1869,7 +1869,23 @@ def t_hashlist():
             invalid_rejected = False
         except ValueError:
             invalid_rejected = True
-        check("hashlist loader rejects malformed targets", invalid_rejected)
+    
+    resume_words = ["skip-me", "also-skip", "resume-here", "last"]
+    resume_target = cracker.compute_digest("resume-here", "sha256")
+    resumed = cracker.crack_dictionary(
+        resume_target, "sha256", resume_words, workers=1, start_index=2)
+    check("dictionary engine resumes at the exact candidate offset",
+          resumed["found"] and resumed["plaintext"] == "resume-here"
+          and resumed["candidate_offset"] == 3
+          and resumed["total_candidates"] == 4)
+    try:
+        cracker.crack_dictionary(resume_target, "sha256", resume_words,
+                                 start_index=5)
+        offset_rejected = False
+    except ValueError:
+        offset_rejected = True
+    check("dictionary engine rejects offsets outside the wordlist", offset_rejected)
+    check("hashlist loader rejects malformed targets", invalid_rejected)
         try:
             load_hashlist(path, "sha256", max_bytes=1)
             size_rejected = False
