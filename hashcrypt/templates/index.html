@@ -582,17 +582,57 @@ html[data-theme="light"] .result.bad{background:#fef2f2;border-color:#fecaca}
   .hashlist-result-row{flex-direction:column;gap:3px}
 }
 
+
+/* ---------- accessible dashboard navigation ---------- */
+html { scroll-behavior:smooth; scroll-padding-top:88px; }
+.skip-link {
+  position:fixed; left:16px; top:12px; z-index:100;
+  transform:translateY(-160%); padding:10px 14px; border-radius:9px;
+  background:var(--txt); color:var(--bg); font-weight:800;
+}
+.skip-link:focus { transform:translateY(0); }
+.nav-links { display:flex; align-items:center; gap:5px; }
+.nav-links a {
+  padding:8px 10px; border-radius:8px; color:var(--muted);
+  font-size:11px; font-weight:700; white-space:nowrap;
+  transition:background .15s,color .15s;
+}
+.nav-links a:hover,.nav-links a:focus-visible {
+  color:var(--txt); background:rgba(255,255,255,.07);
+}
+:where(a,button,input,select,textarea,[tabindex]):focus-visible {
+  outline:2px solid var(--accent); outline-offset:3px;
+}
+#workspace,#session,#history,#analytics { scroll-margin-top:90px; }
+@media(max-width:760px) {
+  nav { flex-wrap:wrap; gap:8px 12px; }
+  nav .nav-links { order:3; width:100%; overflow-x:auto; padding:2px 0 4px; }
+  nav .nav-links a { flex:0 0 auto; }
+  nav .spacer { flex:1 1 auto; }
+}
+@media(max-width:420px) {
+  nav .nav-links { scrollbar-width:thin; }
+  nav .nav-links a { padding:7px 8px; font-size:10px; }
+}
+
 </style>
 </head>
 <body>
+<a class="skip-link" href="#workspace">Skip to workspace</a>
 
-<nav>
+<nav aria-label="Primary navigation">
   <div class="logo">
     <div class="glyph" aria-hidden="true">H</div>
     <code>HashCrypt</code>
   </div>
   <span class="pill">v{{ version }}</span>
   <span class="pill live" id="jobstate" style="display:none">RUNNING</span>
+  <div class="nav-links" aria-label="Dashboard sections">
+    <a href="#workspace">Workspace</a>
+    <a href="#session">Live session</a>
+    <a href="#history">History</a>
+    <a href="#analytics">Analytics</a>
+  </div>
   <div class="spacer"></div>
   <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch theme">☼ Theme</button>
   <span class="author"><span class="status-dot" aria-hidden="true"></span> {% if public_access %}PRIVATE WEB SESSION · AUTHORIZED USE{% else %}LOCAL WORKSPACE · AUTHORIZED USE{% endif %}</span>
@@ -612,7 +652,7 @@ html[data-theme="light"] .result.bad{background:#fef2f2;border-color:#fecaca}
 
 <main>
   <!-- ================= left column ================= -->
-  <section>
+  <section id="workspace" aria-label="Audit workspace">
     <div class="card">
       <h2>Target Configuration</h2>
       <form id="crackform" onsubmit="return submitHash(event)">
@@ -741,8 +781,8 @@ html[data-theme="light"] .result.bad{background:#fef2f2;border-color:#fecaca}
   </section>
 
   <!-- ================= right column ================= -->
-  <section style="display:grid; gap:20px;">
-    <div class="card">
+  <section style="display:grid; gap:20px;" aria-label="Session and audit records">
+    <div class="card" id="session">
       <div class="card-heading"><div><h2>Live session</h2><p class="card-subtitle">Progress and runtime metrics for the active audit</p></div><span class="live-label" id="session-label">READY</span></div>
       <div class="pct-row">
         <div class="pct"><span id="pct">0.0</span><small>%</small></div>
@@ -761,7 +801,7 @@ html[data-theme="light"] .result.bad{background:#fef2f2;border-color:#fecaca}
       <div class="result" id="result"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="history">
       <div class="card-heading history-heading"><div><h2>Audit history</h2><p class="card-subtitle">Latest 25 algorithm passes recorded locally</p></div><button class="btn-refresh" type="button" onclick="loadHistory()">Refresh</button></div>
       <div class="history-stats" id="history-stats" aria-label="All-time audit statistics">
         <div class="history-stat"><span>Audit passes</span><strong id="hs-sessions">—</strong></div>
@@ -769,7 +809,7 @@ html[data-theme="light"] .result.bad{background:#fef2f2;border-color:#fecaca}
         <div class="history-stat"><span>Success rate</span><strong id="hs-success">—</strong></div>
         <div class="history-stat"><span>Total attempts</span><strong id="hs-attempts">—</strong></div>
       </div>
-      <section class="analytics-panel" aria-label="Audit analytics">
+      <section class="analytics-panel" id="analytics" aria-label="Audit analytics">
         <div class="analytics-head">
           <div><h3>Audit analytics</h3><p>Algorithm comparison and daily activity from your local audit log</p></div>
           <div><label for="report-days">Trend period</label>
