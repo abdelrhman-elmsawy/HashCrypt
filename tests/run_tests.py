@@ -3563,7 +3563,7 @@ def t_dashboard_input_uploads():
     with tempfile.TemporaryDirectory() as directory:
         os.environ["HASHCRYPT_DATA_DIR"] = os.path.join(directory, "app-data")
         client = webapp.app.test_client()
-        origin = {"Origin": "http://127.0.0.1"}
+        origin = {"Origin": "http://localhost"}
         try:
             wordlist_payload = b"alpha\nbeta\ngamma\n"
             response = client.post(
