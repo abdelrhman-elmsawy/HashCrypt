@@ -1390,6 +1390,11 @@ def t_webapp():
           and "const requestVersion = ++checkpointStatusRequestVersion;" in dashboard_js
           and "requestVersion !== checkpointStatusRequestVersion" in dashboard_js
           and dashboard_js.count("beginCheckpointAction();") == 2)
+    check("saved checkpoint controls are locked during active sessions",
+          '$("resume-saved-btn").disabled = sessionActionInFlight || activeSession;' in dashboard_js
+          and '$("discard-saved-btn").disabled = sessionActionInFlight || activeSession;' in dashboard_js
+          and '["running", "starting", "stopping", "paused"].includes(currentState)' in dashboard_js
+          and dashboard_js.count('const currentState = $("st-state").getAttribute("data-state");') == 2)
     check("status polling assigns live session button states once",
           dashboard_js.count('$("pausebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "running";') == 1
           and dashboard_js.count('$("resumebtn").disabled = sessionActionInFlight || hashlistMode || j.state !== "paused";') == 1
