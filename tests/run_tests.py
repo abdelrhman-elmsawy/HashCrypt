@@ -1275,6 +1275,87 @@ def t_webapp():
     response = client.get("/history", headers={"Host": "attacker.example"})
     check("dashboard rejects non-loopback Host on history reads",
           response.status_code == 403)
+
+    # Protected remote mode must require a long secret, an exact Host allowlist,
+    # HTTPS, and same-origin mutations while preserving the local-only default.
+    import base64
+    public_env_keys = (
+        "HASHCRYPT_PUBLIC_ACCESS", "HASHCRYPT_WEB_USERNAME",
+        "HASHCRYPT_WEB_PASSWORD", "HASHCRYPT_WEB_ALLOWED_HOSTS",
+        "RENDER_EXTERNAL_HOSTNAME",
+    )
+    saved_public_env = {key: os.environ.get(key) for key in public_env_keys}
+    try:
+        os.environ["HASHCRYPT_PUBLIC_ACCESS"] = "1"
+        os.environ["HASHCRYPT_WEB_USERNAME"] = "operator"
+        os.environ["HASHCRYPT_WEB_PASSWORD"] = "long-test-only-password-32-chars"
+        os.environ["HASHCRYPT_WEB_ALLOWED_HOSTS"] = "hashcrypt-test.onrender.com"
+        os.environ.pop("RENDER_EXTERNAL_HOSTNAME", None)
+        public_client = webapp.app.test_client()
+        public_url = "https://hashcrypt-test.onrender.com"
+
+        response = public_client.get("/", base_url=public_url)
+        check("protected web dashboard requires Basic authentication",
+              response.status_code == 401
+              and response.headers.get("WWW-Authenticate", "").startswith("Basic"))
+
+        auth_value = "Basic " + base64.b64encode(
+            b"operator:long-test-only-password-32-chars").decode("ascii")
+        auth_headers = {"Authorization": auth_value}
+        response = public_client.get("/", base_url=public_url,
+                                     headers={"Authorization": "Basic " +
+                                     base64.b64encode(b"operator:wrong-password").decode("ascii")})
+        check("protected web dashboard rejects incorrect credentials",
+              response.status_code == 401)
+
+        response = public_client.get("/", base_url=public_url, headers=auth_headers)
+        protected_html = response.get_data(as_text=True)
+        check("protected web dashboard loads after authentication",
+              response.status_code == 200
+              and "Password-protected dashboard" in protected_html
+              and "PRIVATE WEB SESSION" in protected_html
+              and response.headers.get("Cache-Control") == "private, no-store"
+              and response.headers.get("Strict-Transport-Security"))
+
+        response = public_client.get("/healthz", base_url=public_url)
+        check("deployment health endpoint does not expose dashboard data",
+              response.status_code == 200 and response.get_json() == {"status": "ok"})
+
+        response = public_client.get(
+            "/history", base_url="https://attacker.example", headers=auth_headers)
+        check("protected web dashboard rejects hosts outside its allowlist",
+              response.status_code == 403)
+
+        digest = hashlib.md5(b"authorized-demo").hexdigest()
+        response = public_client.post(
+            "/identify", base_url=public_url,
+            headers={**auth_headers, "Origin": "https://attacker.example"},
+            json={"hash": digest})
+        check("protected web dashboard rejects cross-origin mutations",
+              response.status_code == 403)
+
+        response = public_client.post(
+            "/identify", base_url=public_url,
+            headers={**auth_headers, "Origin": public_url},
+            json={"hash": digest})
+        check("protected web dashboard accepts authenticated same-origin HTTPS requests",
+              response.status_code == 200 and response.get_json().get("length") == 32)
+
+        os.environ["HASHCRYPT_WEB_PASSWORD"] = "too-short"
+        response = public_client.get("/", base_url=public_url, headers=auth_headers)
+        check("protected web dashboard fails closed for weak deployment secrets",
+              response.status_code == 503)
+
+        os.environ.pop("HASHCRYPT_WEB_USERNAME", None)
+        response = public_client.get("/healthz", base_url=public_url)
+        check("health endpoint fails closed when protected mode is misconfigured",
+              response.status_code == 503)
+    finally:
+        for key, value in saved_public_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
     original_history_db = webapp.storage.AuditDB
     class FailingHistoryDB:
         def __init__(self, *args, **kwargs):
