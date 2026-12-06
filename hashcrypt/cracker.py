@@ -63,7 +63,29 @@ HASHLIB_ALGOS: dict[str, str] = {
     "sha3_512": "sha3_512",
     "blake2b": "blake2b",
     "blake2s": "blake2s",
+    "md5_pass_salt": "md5",
+    "md5_salt_pass": "md5",
+    "sha1_pass_salt": "sha1",
+    "sha1_salt_pass": "sha1",
+    "sha256_pass_salt": "sha256",
+    "sha256_salt_pass": "sha256",
+    "sha512_pass_salt": "sha512",
+    "sha512_salt_pass": "sha512",
 }
+
+SALTED_ALGORITHMS = {
+    "md5_pass_salt": ("md5", "append"),
+    "md5_salt_pass": ("md5", "prepend"),
+    "sha1_pass_salt": ("sha1", "append"),
+    "sha1_salt_pass": ("sha1", "prepend"),
+    "sha256_pass_salt": ("sha256", "append"),
+    "sha256_salt_pass": ("sha256", "prepend"),
+    "sha512_pass_salt": ("sha512", "append"),
+    "sha512_salt_pass": ("sha512", "prepend"),
+}
+ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass", "lm"}
+MAX_ADAPTIVE_CANDIDATES = 1000
+_ADAPTIVE_HANDLERS: dict = {}
 
 FRIENDLY_NAMES: dict[str, str] = {
     "md5": "MD5",
@@ -83,12 +105,24 @@ FRIENDLY_NAMES: dict[str, str] = {
     "sha3_512": "SHA3-512",
     "blake2b": "BLAKE2b-512",
     "blake2s": "BLAKE2s-256",
+    "md5_pass_salt": "MD5(password + salt)",
+    "md5_salt_pass": "MD5(salt + password)",
+    "sha1_pass_salt": "SHA-1(password + salt)",
+    "sha1_salt_pass": "SHA-1(salt + password)",
+    "sha256_pass_salt": "SHA-256(password + salt)",
+    "sha256_salt_pass": "SHA-256(salt + password)",
+    "sha512_pass_salt": "SHA-512(password + salt)",
+    "sha512_salt_pass": "SHA-512(salt + password)",
+    "bcrypt": "bcrypt",
+    "sha512crypt": "sha512crypt",
+    "phpass": "phpass",
+    "lm": "LM",
     "crc32": "CRC32",
 }
 
 
 def supported_algorithms() -> list[str]:
-    return sorted(set(HASHLIB_ALGOS) | {"ntlm"})
+    return sorted(set(HASHLIB_ALGOS) | {"ntlm"} | ADAPTIVE_ALGOS)
 
 
 def resolve_algorithm(name: str) -> str:
@@ -121,12 +155,22 @@ def resolve_algorithm(name: str) -> str:
         "blake2b512": "blake2b",
         "blake2s": "blake2s",
         "blake2s256": "blake2s",
+        "md5passsalt": "md5_pass_salt",
+        "md5saltpass": "md5_salt_pass",
+        "sha1passsalt": "sha1_pass_salt",
+        "sha1saltpass": "sha1_salt_pass",
+        "sha256passsalt": "sha256_pass_salt",
+        "sha256saltpass": "sha256_salt_pass",
+        "sha512passsalt": "sha512_pass_salt",
+        "sha512saltpass": "sha512_salt_pass",
+        "bcrypt": "bcrypt",
+        "sha512crypt": "sha512crypt",
+        "phpass": "phpass",
+        "lm": "lm",
     }
-    if compact == "sha512crypt":
-        raise ValueError("salted sha512crypt is not supported by the demo engine")
 
     key = aliases.get(compact)
-    if key is None or (key not in HASHLIB_ALGOS and key != "ntlm"):
+    if key is None or (key not in HASHLIB_ALGOS and key not in ADAPTIVE_ALGOS and key != "ntlm"):
         raise ValueError(f"unsupported algorithm: {name!r}. "
                          f"Supported: {', '.join(supported_algorithms())}")
     return key
@@ -321,8 +365,71 @@ def _ripemd160(data: bytes) -> bytes:
     return struct.pack("<5I", h0, h1, h2, h3, h4)
 
 
+def _adaptive_handler(algorithm: str):
+    """Load optional Passlib verifiers only when adaptive formats are selected."""
+    if algorithm not in _ADAPTIVE_HANDLERS:
+        try:
+            from passlib.hash import bcrypt, lmhash, phpass, sha512_crypt
+        except ImportError as exc:
+            raise RuntimeError(
+                "adaptive hash support requires Passlib; install HashCrypt with the [adaptive] extra"
+            ) from exc
+        _ADAPTIVE_HANDLERS.update({
+            "bcrypt": bcrypt,
+            "sha512crypt": sha512_crypt,
+            "phpass": phpass,
+            "lm": lmhash,
+        })
+    return _ADAPTIVE_HANDLERS[algorithm]
+
+
+def salt_position_for_algorithm(algorithm: str) -> str | None:
+    """Return the required password/salt ordering for a named salted format."""
+    item = SALTED_ALGORITHMS.get(algorithm)
+    return item[1] if item else None
+
+
+def validate_hash_target(target_hash: str, algorithm: str) -> bool:
+    """Validate a raw digest shape or a complete encoded adaptive hash."""
+    if algorithm == "lm":
+        return len(target_hash) in (16, 32) and all(ch in "0123456789abcdefABCDEF" for ch in target_hash)
+    if algorithm in ADAPTIVE_ALGOS:
+        try:
+            return bool(_adaptive_handler(algorithm).identify(target_hash))
+        except (TypeError, ValueError):
+            return False
+    if algorithm in SALTED_ALGORITHMS:
+        base = SALTED_ALGORITHMS[algorithm][0]
+        expected = len(hashlib.new(HASHLIB_ALGOS[base], b"").hexdigest())
+    elif algorithm in ("md4", "ntlm", "ripemd160"):
+        expected = len(compute_digest("", algorithm))
+    else:
+        expected = len(hashlib.new(HASHLIB_ALGOS[algorithm], b"").hexdigest())
+    return len(target_hash) == expected and all(ch in "0123456789abcdefABCDEF" for ch in target_hash)
+
+
+def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
+    """Compare a candidate with a raw digest or Passlib adaptive verifier."""
+    if algorithm in ADAPTIVE_ALGOS:
+        handler = _adaptive_handler(algorithm)
+        if algorithm == "lm":
+            full_digest = handler.hash(candidate).lower()
+            return full_digest[:len(target_hash)] == target_hash.lower()
+        try:
+            return bool(handler.verify(candidate, target_hash))
+        except (TypeError, ValueError):
+            return False
+    return compute_digest(candidate, algorithm).lower() == target_hash.lower()
+
+
 def compute_digest(word: str, algorithm: str) -> str:
-    """Hash one plaintext candidate with the requested algorithm -> hex digest."""
+    """Hash one plaintext candidate with the requested raw or salted format."""
+    if algorithm in ADAPTIVE_ALGOS:
+        if algorithm == "lm":
+            return _adaptive_handler("lm").hash(word).lower()
+        raise ValueError(
+            f"{algorithm} uses an encoded adaptive target; use verify_candidate()"
+        )
     data = word.encode("utf-8", "surrogatepass")
     if algorithm == "md4":
         return _md4(data).hex()
@@ -422,16 +529,7 @@ def _probe_block(words, target_hash: str, algorithm: str,
             if _STOP_HIT():
                 raise SearchAborted()
         candidate = _salted(word, salt, position)
-        if algorithm == "md4":
-            computed = _md4(candidate.encode("utf-8", "surrogatepass")).hex()
-        elif algorithm == "ntlm":
-            computed = _md4(candidate.encode("utf-16-le", "replace")).hex()
-        elif algorithm == "ripemd160":
-            computed = _ripemd160(candidate.encode("utf-8", "surrogatepass")).hex()
-        else:
-            computed = new_hash(HASHLIB_ALGOS[algorithm],
-                                candidate.encode("utf-8", "surrogatepass")).hexdigest()
-        if computed == target_hash:
+        if verify_candidate(candidate, target_hash, algorithm):
             progress.bump(since + 1)
             return candidate
         since += 1
@@ -513,8 +611,14 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
     Set `stop` (threading.Event) to abort cooperatively.
     """
     started = time.perf_counter()
-    target_hash = target_hash.strip().lower()
+    target_hash = target_hash.strip()
+    if algorithm not in ADAPTIVE_ALGOS:
+        target_hash = target_hash.lower()
     total = len(words)
+    if algorithm in ADAPTIVE_ALGOS and total - start_index > MAX_ADAPTIVE_CANDIDATES:
+        raise ValueError(
+            f"{algorithm} is intentionally limited to {MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
+        )
     if isinstance(start_index, bool) or not isinstance(start_index, int) or not 0 <= start_index <= total:
         raise ValueError("start_index must be between zero and the wordlist length")
     words = words[start_index:]
@@ -694,11 +798,17 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
                      pause_event: threading.Event | None = None,
                      start_index: int = 0) -> dict:
     """Brute-force `target_hash` over every permutation of `charset`."""
-    target_hash = target_hash.strip().lower()
+    target_hash = target_hash.strip()
+    if algorithm not in ADAPTIVE_ALGOS:
+        target_hash = target_hash.lower()
     base = len(charset)
     if base < 1:
         raise ValueError("charset is empty")
     total = _keyspace_size(base, min_len, max_len)
+    if algorithm in ADAPTIVE_ALGOS and total - start_index > MAX_ADAPTIVE_CANDIDATES:
+        raise ValueError(
+            f"{algorithm} is intentionally limited to {MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
+        )
     if isinstance(start_index, bool) or not isinstance(start_index, int) or not 0 <= start_index <= total:
         raise ValueError("start_index must be between zero and the keyspace size")
 
@@ -848,16 +958,7 @@ def _probe_brute_slice(n, start, end, charset, target_hash, algorithm,
                 raise SearchAborted()
         word = _word_at_index(idx, charset, n)
         candidate = salted(word, salt, position)
-        if algorithm == "md4":
-            computed = _md4(candidate.encode("utf-8", "surrogatepass")).hex()
-        elif algorithm == "ntlm":
-            computed = _md4(candidate.encode("utf-16-le", "replace")).hex()
-        elif algorithm == "ripemd160":
-            computed = _ripemd160(candidate.encode("utf-8", "surrogatepass")).hex()
-        else:
-            computed = new_hash(HASHLIB_ALGOS[algorithm],
-                                candidate.encode("utf-8", "surrogatepass")).hexdigest()
-        if computed == target_hash:
+        if verify_candidate(candidate, target_hash, algorithm):
             progress.bump(since + 1)
             return candidate
         since += 1
