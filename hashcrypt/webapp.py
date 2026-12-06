@@ -381,7 +381,7 @@ else:
     @app.route("/resume", methods=["POST"])
     def resume():
         with _job_lock:
-            if _job.get("state") != "paused"
+            if _job.get("state") != "paused":
                 return jsonify(error="no paused job to resume"), 409
             event = _job.get("pause_event")
             if event is None:
