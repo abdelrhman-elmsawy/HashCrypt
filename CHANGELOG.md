@@ -2,6 +2,12 @@
 
 All notable HashCrypt changes are documented here.
 
+## 2.2.2 — 2026-12-06
+
+### Fixed
+- Stage portable releases as drafts, upload Windows and Linux archives plus SHA-256 checksums, and publish only after all assets are attached. This avoids attempts to modify a published immutable release.
+- Supersede the empty immutable `v2.2.1` release with `v2.2.2`, which carries the complete portable downloads.
+
 ## 2.2.1 — 2026-12-06
 
 ### Security
