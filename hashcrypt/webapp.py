@@ -32,6 +32,31 @@ else:
     _job_lock = threading.Lock()
     _job: dict[str, Any] = {"state": "idle"}
 
+    def _same_origin_request() -> bool:
+        """Reject cross-origin browser POSTs to the unauthenticated localhost UI.
+
+        Requests without an Origin header remain available for CLI/API clients;
+        browsers send Origin on cross-origin POSTs, which prevents drive-by job
+        submission from an unrelated website.
+        """
+        origin = request.headers.get("Origin")
+        if not origin:
+            return True
+        from urllib.parse import urlsplit
+        parsed = urlsplit(origin)
+        return (
+            parsed.scheme == request.scheme
+            and parsed.netloc.lower() == request.host.lower()
+            and parsed.username is None
+            and parsed.password is None
+        )
+
+    @app.before_request
+    def _protect_browser_posts():
+        if request.method == "POST" and not _same_origin_request():
+            return jsonify(error="cross-origin requests are not allowed"), 403
+        return None
+
     def _resolve_wordlist(path: str | None) -> str | None:
         """Fall back to the bundled demo wordlist when none is supplied."""
         if path and os.path.isfile(path):
