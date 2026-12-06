@@ -542,18 +542,18 @@
   <span class="pill">v{{ version }}</span>
   <span class="pill live" id="jobstate" style="display:none">RUNNING</span>
   <div class="spacer"></div>
-  <span class="author"><span class="status-dot" aria-hidden="true"></span> LOCAL WORKSPACE · AUTHORIZED USE</span>
+  <span class="author"><span class="status-dot" aria-hidden="true"></span> {% if public_access %}PRIVATE WEB SESSION · AUTHORIZED USE{% else %}LOCAL WORKSPACE · AUTHORIZED USE{% endif %}</span>
 </nav>
 
 <header class="page-head">
   <div class="page-copy">
-    <div class="eyebrow">SECURITY TOOLKIT <span></span> LOCAL SESSION</div>
+    <div class="eyebrow">SECURITY TOOLKIT <span></span> {% if public_access %}PRIVATE WEB SESSION{% else %}LOCAL SESSION{% endif %}</div>
     <h1>Hash auditing workspace</h1>
     <p>Identify digest formats, run controlled candidate checks, and review local audit history.</p>
   </div>
   <div class="local-card">
     <span class="local-icon" aria-hidden="true">⌂</span>
-    <div><strong>Local-only dashboard</strong><small>Bound to loopback · no remote access</small></div>
+    <div>{% if public_access %}<strong>Password-protected dashboard</strong><small>Private operator access · HTTPS required</small>{% else %}<strong>Local-only dashboard</strong><small>Bound to loopback · no remote access</small>{% endif %}</div>
   </div>
 </header>
 
