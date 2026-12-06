@@ -1815,6 +1815,48 @@ def t_mutations():
         check("mutation rejects unknown rules, expansion overflow, and invalid limits", valid)
 
 
+def t_hashlist():
+    print("- Phase 8: multi-target hashlist search")
+    from hashcrypt.hashlist import load_hashlist, search_hashlist
+    words = ["alpha", "beta", "gamma", "delta"]
+    targets = [cracker.compute_digest("alpha", "sha256"),
+               cracker.compute_digest("gamma", "sha256")]
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "targets.txt")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("# authorized lab targets\\n" + targets[0] + "\\n" +
+                     targets[0].upper() + "\\n" + targets[1] + "\\n")
+        loaded = load_hashlist(path, "sha256")
+        check("hashlist loader ignores comments and deduplicates targets",
+              loaded == targets)
+        result = search_hashlist(loaded, "sha256", words)
+        check("one-pass search recovers multiple targets",
+              result["matches"] == {targets[0]: "alpha", targets[1]: "gamma"}
+              and not result["unmatched"] and result["attempts"] == 3)
+        miss = search_hashlist([cracker.compute_digest("absent", "sha256")],
+                               "sha256", words)
+        check("hashlist search reports unmatched targets",
+              not miss["matches"] and len(miss["unmatched"]) == 1
+              and miss["attempts"] == len(words))
+        salted = [cracker.compute_digest("2026beta", "sha256")]
+        salt_result = search_hashlist(salted, "sha256", words,
+                                      salt="2026", position="prepend")
+        check("hashlist search supports prefix salts", salted[0] in salt_result["matches"])
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("not-a-hash\\n")
+            load_hashlist(path, "sha256")
+            invalid_rejected = False
+        except ValueError:
+            invalid_rejected = True
+        check("hashlist loader rejects malformed targets", invalid_rejected)
+        try:
+            load_hashlist(path, "sha256", max_bytes=1)
+            size_rejected = False
+        except ValueError:
+            size_rejected = True
+        check("hashlist loader enforces byte limits", size_rejected)
+
 
 if __name__ == "__main__":
     print("HashCrypt self-tests")
@@ -1834,6 +1876,7 @@ if __name__ == "__main__":
     t_webapp_multi_algorithm_audit()
     t_benchmark()
     t_mutations()
+    t_hashlist()
 
     print(f"\n{PASS} passed, {FAIL} failed")
 
