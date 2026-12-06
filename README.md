@@ -185,6 +185,22 @@ After installation, the `hashcrypt` command is available in the active environme
 python -m hashcrypt --help
 ```
 
+## Experimental Rust backend
+
+A separate native Rust crate now provides digest generation, hash identification, bounded dictionary searches for mixed-format hashlists, shared SQLite audit writes, CSV/JSON history export, and a loopback-only Axum API. It does not replace the default Python application.
+
+Install the stable Rust toolchain, then build it from the repository root:
+
+```bash
+cd rust
+cargo test --all-targets
+cargo build --release
+```
+
+The executable is `rust/target/release/hashcrypt-rs` (`.exe` on Windows). Run `hashcrypt-rs --help` for the command list or see [the Rust backend guide](rust/README.md).
+
+The Rust CLI uses the same SQLite table layout as Python and honors `HASHCRYPT_DATA_DIR`. The two engines can therefore read the same audit rows when pointed at the same data directory, but Python-compatible AES-GCM plaintext encryption/decryption is not implemented in Rust yet. Use the Python application for adaptive formats, LM, external-salt formats, brute-force, pause/resume/checkpoint recovery, and the full dashboard.
+
 ## Quick Start
 
 ### 1. Generate reference hashes
@@ -501,7 +517,7 @@ The GitHub Actions workflow is configured to test the supported Python matrix (3
 - Argon2, PBKDF2, md5crypt, sha256crypt, APR1, and other identification-only formats cannot be searched by the built-in engine. bcrypt, sha512crypt, and phpass require the optional adaptive extra and are restricted to bounded single-target searches.
 - Dictionary files are loaded into memory and de-duplicated before searching. Very large wordlists may require substantial RAM.
 - In the current implementation, dictionary mode uses multiprocessing when `-p` is supplied; without `-p`, it processes its chunks sequentially. Brute-force mode uses threads by default and can use processes with `-p`.
-- The candidate-search backend is Python only; a Rust backend is not implemented in this release. Its throughput depends on the algorithm, machine, and execution mode; no fixed performance figure is guaranteed.
+- The default full-featured CLI and dashboard still use the Python engine. A separate experimental Rust crate is available under `rust/`, but it does not yet have feature parity or Python-compatible encrypted-plaintext storage. Performance varies by algorithm, machine, and execution mode; no fixed figure is guaranteed.
 - GPU acceleration is not implemented.
 
 ## Security and Privacy
