@@ -1,4 +1,5 @@
 name: Portable builds and releases
+run-name: HashCrypt v2.2.1 portable release
 
 on:
   push:
