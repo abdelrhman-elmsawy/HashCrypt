@@ -316,7 +316,7 @@ def cmd_crack(args) -> int:
             return 2
 
     if not words and not args.brute:
-        print(f"{RED}[!] Nothing to do — provide -w WORDLIST and/or -b CHARSET.{RESET}")
+        print(f"{RED}[!] No candidates available — check the bundled wordlist or provide -w WORDLIST / -b CHARSET.{RESET}")
         return 2
 
     stop = threading.Event()
