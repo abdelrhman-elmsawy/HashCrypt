@@ -1380,7 +1380,9 @@ def t_webapp():
     check("checkpoint resume and discard serialize with other session actions",
           "async function resumeSavedCheckpoint()" in dashboard_js
           and "async function discardSavedCheckpoint()" in dashboard_js
-          and dashboard_js.count("if (sessionActionInFlight) return;") >= 3
+          and "if (sessionActionInFlight) return;" in dashboard_js
+          and 'if (sessionActionInFlight ||\n      ["running", "starting", "stopping", "paused"].includes(currentState)) return;' in dashboard_js
+          and dashboard_js.count("beginCheckpointAction();") == 2
           and "await checkSavedCheckpoint();" in dashboard_js
           and "sessionActionInFlight = true;" in dashboard_js)
     check("checkpoint availability lookups ignore stale responses",
