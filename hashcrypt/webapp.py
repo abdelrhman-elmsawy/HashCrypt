@@ -830,6 +830,8 @@ else:
 
         hashlist_input = (request.form.get("hashlist") or "").strip()
         wordlist_input = (request.form.get("wordlist") or "").strip()
+        if not hashlist_input:
+            return jsonify(error="select a hashlist file path"), 400
         hashlist_path = _resolve_wordlist(hashlist_input)
         wordlist_path = _resolve_wordlist(wordlist_input)
         if hashlist_path is None:
