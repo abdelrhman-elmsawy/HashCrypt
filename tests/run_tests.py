@@ -83,6 +83,7 @@ def t_engines():
 
     for algo, word in (
         ("md5", "dragon"),
+        ("md4", "raw-md4-check"),
         ("sha256", "letmein"),
         ("ntlm", "shadow"),
         ("sha1", "football"),
@@ -224,12 +225,20 @@ def t_md4_fallback():
         cracker._pure_md4(b"abc").hex() == "a448017aaf21d8525fc10ae87aa6729d"
     )
 
+    raw_md4 = cracker.compute_digest("password", "md4")
+    check("MD4 uses raw UTF-8 bytes",
+          raw_md4 == "8a9d093f14f8701df17732b2bb182c74")
     ntlm = cracker._pure_md4("password".encode("utf-16-le")).hex()
 
     check(
         "NTLM('password')",
         ntlm == "8846f7eaee8fb117ad06bdd830b7586c"
     )
+    check("MD4 and NTLM remain distinct",
+          raw_md4 != cracker.compute_digest("password", "ntlm"))
+    identified_md4 = identifier.analyze_hash(raw_md4)
+    check("MD4 identification selects the MD4 engine",
+          identified_md4.best == "MD4" and identified_md4.crackable == "md4")
 
 
 def t_storage():
