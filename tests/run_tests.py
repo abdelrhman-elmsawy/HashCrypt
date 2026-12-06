@@ -435,6 +435,30 @@ def t_storage():
               stats_code == 0 and "10,005" in output.getvalue())
 
 
+def t_cli_input_validation():
+    print("- Phase 5: CLI input validation")
+    from hashcrypt import cli
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    target = hashlib.md5(b"demo").hexdigest()
+    invalid_cases = [
+        ("rejects worker count below minimum", {"threads": 0, "lengths": (1, 1), "brute": "ab"}),
+        ("rejects worker count above maximum", {"threads": 17, "lengths": (1, 1), "brute": "ab"}),
+        ("rejects zero candidate length", {"threads": 2, "lengths": (0, 1), "brute": "ab"}),
+        ("rejects reversed candidate lengths", {"threads": 2, "lengths": (3, 2), "brute": "ab"}),
+        ("rejects candidate length above maximum", {"threads": 2, "lengths": (1, 9), "brute": "ab"}),
+        ("rejects duplicate charset characters", {"threads": 2, "lengths": (1, 1), "brute": "aab"}),
+        ("rejects empty brute-force charset", {"threads": 2, "lengths": (1, 1), "brute": ""}),
+        ("rejects oversized brute-force charset", {"threads": 2, "lengths": (1, 1), "brute": "abcdefghijklmnopqrstuvwxyz1234567"}),
+    ]
+    for name, options in invalid_cases:
+        output = StringIO()
+        with redirect_stdout(output):
+            code = cli.cmd_crack(SimpleNamespace(hash=target, **options))
+        check(name, code == 2 and "[!]" in output.getvalue())
+
+
 def t_cli_wordlist_errors():
     print("- Phase 5: CLI wordlist filesystem errors")
     from hashcrypt import cli
@@ -577,6 +601,7 @@ if __name__ == "__main__":
     t_engines()
     t_md4_fallback()
     t_storage()
+    t_cli_input_validation()
     t_cli_wordlist_errors()
     t_webapp()
 
