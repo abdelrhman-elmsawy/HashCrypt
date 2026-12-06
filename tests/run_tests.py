@@ -1378,10 +1378,11 @@ def t_webapp():
     webapp.storage.AuditDB = FailingHistoryDB
     try:
         response = client.get("/history")
-        check("history API returns a controlled error when storage is unavailable",
+        check("history API hides internal storage errors",
               response.status_code == 503
-              and "simulated history database failure" in
-              response.get_json().get("error", ""))
+              and response.get_json().get("error") ==
+                  "audit history is temporarily unavailable"
+              and "simulated history database failure" not in response.get_data(as_text=True))
     finally:
         webapp.storage.AuditDB = original_history_db
 
@@ -1394,10 +1395,11 @@ def t_webapp():
     webapp.storage.AuditDB = lambda: FailingHistoryQueryDB()
     try:
         response = client.get("/history")
-        check("history API closes storage after a query failure",
+        check("history API closes storage and hides query errors",
               response.status_code == 503 and history_db_closed == [True]
-              and "simulated history query failure" in
-              response.get_json().get("error", ""))
+              and response.get_json().get("error") ==
+                  "audit history is temporarily unavailable"
+              and "simulated history query failure" not in response.get_data(as_text=True))
     finally:
         webapp.storage.AuditDB = original_history_db
 
@@ -1409,10 +1411,11 @@ def t_webapp():
     webapp.storage.AuditDB = lambda: FailingHistoryCloseDB()
     try:
         response = client.get("/history")
-        check("history API returns a controlled error when storage close fails",
+        check("history API hides database close errors",
               response.status_code == 503
-              and "simulated history close failure" in
-              response.get_json().get("error", ""))
+              and response.get_json().get("error") ==
+                  "audit history is temporarily unavailable"
+              and "simulated history close failure" not in response.get_data(as_text=True))
     finally:
         webapp.storage.AuditDB = original_history_db
 
@@ -1444,15 +1447,48 @@ def t_webapp():
         response = client.post("/crack", data={
             "hash": hashlib.md5(b"demo").hexdigest(),
         })
-        check("dashboard reports worker thread startup failures",
+        check("dashboard hides worker thread startup details",
               response.status_code == 503
               and webapp._job.get("state") == "error"
-              and "simulated worker startup failure" in
-              webapp._job.get("error", ""))
+              and webapp._job.get("error") ==
+                  "Could not start the crack worker. Check the server logs for details."
+              and "simulated worker startup failure" not in
+                  webapp._job.get("error", ""))
     finally:
         webapp.threading.Thread = original_thread
         webapp._job.clear()
         webapp._job.update({"state": "idle"})
+
+    original_checkpoint_loader = webapp.checkpoint.load_checkpoint
+    def failing_checkpoint_loader(path):
+        raise webapp.checkpoint.CheckpointError(
+            "private checkpoint path and parser details"
+        )
+    webapp.checkpoint.load_checkpoint = failing_checkpoint_loader
+    try:
+        response = client.get("/checkpoint")
+        check("checkpoint status hides internal checkpoint errors",
+              response.status_code == 503
+              and response.get_json().get("error") ==
+                  "saved checkpoint is unavailable"
+              and "private checkpoint path" not in response.get_data(as_text=True))
+        response = client.post("/resume-checkpoint")
+        check("checkpoint resume hides internal checkpoint errors",
+              response.status_code == 503
+              and response.get_json().get("error") ==
+                  "saved checkpoint could not be loaded"
+              and "private checkpoint path" not in response.get_data(as_text=True))
+    finally:
+        webapp.checkpoint.load_checkpoint = original_checkpoint_loader
+
+    response = client.post("/benchmark", json={
+        "algorithms": ["not-a-supported-hash-algorithm"], "seconds": 0.05,
+    })
+    check("benchmark endpoint hides backend exception details",
+          response.status_code == 400
+          and response.get_json().get("error") ==
+              "benchmark request contains an unsupported option"
+          and "not-a-supported-hash-algorithm" not in response.get_data(as_text=True))
 
     response = client.post("/identify", json={"hash": hashlib.md5(b"demo").hexdigest()})
     check("identify JSON request", response.status_code == 200)
@@ -1492,6 +1528,41 @@ def t_webapp():
     check("invalid explicit wordlist is not silently replaced",
           webapp._resolve_wordlist("definitely-missing-wordlist.txt") is None)
 
+    saved_wordlist_env = {
+        key: os.environ.get(key)
+        for key in ("HASHCRYPT_PUBLIC_ACCESS", "HASHCRYPT_WEB_WORDLIST_DIRS")
+    }
+    try:
+        # Remote mode must not read arbitrary host paths. Only the bundled,
+        # application-data, and explicitly configured wordlist roots are trusted.
+        with tempfile.TemporaryDirectory() as allowed_dir, \
+                tempfile.TemporaryDirectory() as outside_dir:
+            allowed_path = os.path.join(allowed_dir, "allowed.txt")
+            outside_path = os.path.join(outside_dir, "outside.txt")
+            for path in (allowed_path, outside_path):
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write("test-candidate\\n")
+            os.environ["HASHCRYPT_PUBLIC_ACCESS"] = "1"
+            os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = allowed_dir
+            check("dashboard accepts wordlists inside an explicitly trusted remote directory",
+                  webapp._resolve_wordlist(allowed_path) == os.path.realpath(allowed_path))
+            check("remote dashboard rejects wordlists outside trusted directories",
+                  webapp._resolve_wordlist(outside_path) is None)
+            symlink_path = os.path.join(allowed_dir, "outside-link.txt")
+            try:
+                os.symlink(outside_path, symlink_path)
+            except (OSError, NotImplementedError):
+                pass
+            else:
+                check("remote dashboard rejects symlinks escaping trusted directories",
+                      webapp._resolve_wordlist(symlink_path) is None)
+    finally:
+        for key, value in saved_wordlist_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
     original_resolve = webapp._resolve_wordlist
     original_loader = cracker.load_wordlist
     webapp._resolve_wordlist = lambda path: path
@@ -1510,10 +1581,12 @@ def t_webapp():
             if state.get("state") == "error":
                 break
             time.sleep(0.01)
-        check("dashboard reports wordlist resource-limit errors",
+        check("dashboard reports wordlist resource-limit errors without leaking exceptions",
               response.status_code == 200 and state is not None
               and state.get("state") == "error"
-              and "size limit" in state.get("error", ""))
+              and state.get("error") ==
+                  "The crack job failed. Check the server logs for details."
+              and "size limit" not in state.get("error", ""))
         check("dashboard clears stale result fields after job error",
               state is not None and not state.get("found")
               and state.get("plaintext") is None)
@@ -1662,10 +1735,12 @@ def t_webapp():
             if state.get("state") in ("error", "done", "aborted"):
                 break
             time.sleep(0.01)
-        check("dashboard surfaces audit database initialization failures",
+        check("dashboard hides audit database initialization details",
               response.status_code == 200 and state is not None
               and state.get("state") == "error"
-              and "simulated audit storage failure" in state.get("error", ""))
+              and state.get("error") ==
+                  "The crack job failed. Check the server logs for details."
+              and "simulated audit storage failure" not in state.get("error", ""))
         check("audit failure does not report a successful completion",
               state is not None and state.get("state") != "done")
     finally:
@@ -1794,10 +1869,11 @@ def t_webapp_estimate_and_stats():
     webapp.storage.AuditDB = FailingStatsDB
     try:
         response = client.get("/stats")
-        check("stats endpoint reports storage failures safely",
+        check("stats endpoint hides internal storage failures",
               response.status_code == 503
-              and "simulated stats database failure" in
-              response.get_json().get("error", ""))
+              and response.get_json().get("error") ==
+                  "audit statistics are temporarily unavailable"
+              and "simulated stats database failure" not in response.get_data(as_text=True))
     finally:
         webapp.storage.AuditDB = original_audit_db
 
@@ -1921,10 +1997,11 @@ def t_webapp_reports():
     webapp.storage.AuditDB = FailingReportsDB
     try:
         response = webapp.app.test_client().get("/reports")
-        check("reports API handles audit storage failures safely",
+        check("reports API hides internal storage failures",
               response.status_code == 503
-              and "simulated reports database failure" in
-              response.get_json().get("error", ""))
+              and response.get_json().get("error") ==
+                  "audit reports are temporarily unavailable"
+              and "simulated reports database failure" not in response.get_data(as_text=True))
     finally:
         webapp.storage.AuditDB = original_audit_db
 
