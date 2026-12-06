@@ -193,8 +193,10 @@ else:
         supplied_user = credentials.username or ""
         supplied_password = credentials.password or ""
         return (
-            hmac.compare_digest(supplied_user, expected_user)
-            and hmac.compare_digest(supplied_password, expected_password)
+            hmac.compare_digest(supplied_user.encode("utf-8"),
+                                expected_user.encode("utf-8"))
+            and hmac.compare_digest(supplied_password.encode("utf-8"),
+                                    expected_password.encode("utf-8"))
         )
 
     def _request_host_is_loopback() -> bool:
@@ -715,8 +717,8 @@ else:
 
     @app.route("/benchmark", methods=["POST"])
     def benchmark():
-        """Run a bounded local-only throughput benchmark without audit writes."""
-        if not _request_host_is_loopback():
+        """Run a bounded synthetic throughput benchmark without audit writes."""
+        if not _public_access_enabled() and not _request_host_is_loopback():
             return jsonify(error="dashboard requests must use a loopback Host"), 403
         if not _same_origin_request():
             return jsonify(error="cross-origin requests are not allowed"), 403
