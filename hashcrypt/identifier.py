@@ -30,9 +30,11 @@ BASE64 = "base64"
 HASH_TABLE: list[dict] = [
     # --- Hex-digest hashes, identified by digest length ---------------------
     {"name": "CRC32",    "length": 8,   "confidence": 0.45, "charset": HEX, "algorithm": "crc32"},
+    {"name": "LM",       "length": 16,  "confidence": 0.90, "charset": HEX, "algorithm": "lm"},
     {"name": "MD5",      "length": 32,  "confidence": 0.45, "charset": HEX, "algorithm": "md5"},
     {"name": "NTLM",     "length": 32,  "confidence": 0.40, "charset": HEX, "algorithm": "ntlm"},
     {"name": "MD4",      "length": 32,  "confidence": 0.30, "charset": HEX, "algorithm": "md4"},
+    {"name": "LM",       "length": 32,  "confidence": 0.25, "charset": HEX, "algorithm": "lm"},
     {"name": "MD2",      "length": 32,  "confidence": 0.20, "charset": HEX, "algorithm": None},
     {"name": "RIPEMD128","length": 32,  "confidence": 0.20, "charset": HEX, "algorithm": None},
     {"name": "SHA-1",    "length": 40,  "confidence": 0.55, "charset": HEX, "algorithm": "sha1"},
@@ -68,6 +70,10 @@ STRUCTURAL_MARKERS: list[tuple[str, str, float]] = [
                                         "SHA-512 crypt (Unix $6$)",                0.98),
     (r"^\$2[abxy]\$(?:0[4-9]|[12][0-9]|3[01])\$[./A-Za-z0-9]{53}$",
                                         "bcrypt",                                  0.99),
+    (r"^\\$P\\$[./0-9A-Za-z]{31}$",
+                                        "phpass",                                  0.99),
+    (r"^\\$H\\$[./0-9A-Za-z]{31}$",
+                                        "phpass",                                  0.99),
     (r"^\$apr1\$[./0-9A-Za-z]{1,8}\$[./0-9A-Za-z]{22}$",
                                         "MD5 crypt (APR1, Apache)",                0.99),
     (r"^\$argon2(id|i|d)\$(?:v=\d+\$)?m=\d+,t=\d+,p=\d+\$[^$]+\$[^$]+$",
@@ -149,7 +155,12 @@ def analyze_hash(value: str) -> HashAnalysis:
             analysis = HashAnalysis(s, len(s), _charset_label(s),
                                     candidates=sorted(scores.items(), key=lambda kv: -kv[1]))
             analysis.best = best[0]
-            analysis.crackable = None  # salted formats aren't in the demo engine
+            structural_engines = {
+                "bcrypt": "bcrypt",
+                "phpass": "phpass",
+                "SHA-512 crypt (Unix $6$)": "sha512crypt",
+            }
+            analysis.crackable = structural_engines.get(best[0])
             return analysis
 
     # 2. Length + charset fingerprints ---------------------------------------
@@ -196,6 +207,8 @@ def _pick_engine(algorithm: str, s: str) -> tuple[str, str | None]:
         return algorithm, "md5"
     if algorithm == "md4":
         return algorithm, "md4"
+    if algorithm == "lm":
+        return algorithm, "lm"
     if algorithm in {"sha1", "sha224", "sha256", "sha384", "sha512",
                      "sha512_224", "sha512_256",
                      "sha3_224", "sha3_256", "sha3_384", "sha3_512",
