@@ -230,6 +230,58 @@
           jobs: Object.freeze(payload.jobs.map((job) => normalizeJob(job, payload.backend)))
         });
       }
+
+      async getHistory(filters, backend) {
+        const selectedBackend = backend || (await readCapabilities()).backend;
+        if (selectedBackend !== "rust" && selectedBackend !== "python") {
+          throw new Error("Unsupported HashCrypt history backend");
+        }
+        const values = filters || {};
+        const params = new URLSearchParams();
+        const fields = {
+          algorithm: "algo", status: "status", query: "q",
+          dateFrom: "from", dateTo: "to", limit: "limit"
+        };
+        Object.entries(fields).forEach(([key, parameter]) => {
+          const value = values[key];
+          if (value !== undefined && value !== null && String(value).length) {
+            params.set(parameter, String(value));
+          }
+        });
+        if (!params.has("limit")) params.set("limit", "25");
+        const path = selectedBackend === "rust" ? "/api/v1/history" : "/history";
+        const payload = await request(path + "?" + params.toString());
+        if (!payload || !Array.isArray(payload.history) ||
+            (selectedBackend === "rust" && payload.api_version !== 1)) {
+          throw new Error("HashCrypt audit history response has an invalid shape");
+        }
+        const history = payload.history.map((row) => {
+          if (!row || !Number.isInteger(row.id) || typeof row.hash_algo !== "string" ||
+              typeof row.target_hash !== "string" || typeof row.found !== "boolean") {
+            throw new Error("HashCrypt audit history contains an invalid entry");
+          }
+          return Object.freeze({
+            id: row.id,
+            ts_utc: typeof row.ts_utc === "string" ? row.ts_utc : "",
+            hash_algo: row.hash_algo,
+            target_hash: row.target_hash,
+            method: typeof row.method === "string" ? row.method : "",
+            found: row.found,
+            attempts: Number.isFinite(Number(row.attempts)) ? Number(row.attempts) : 0,
+            total_candidates: Number.isFinite(Number(row.total_candidates)) ? Number(row.total_candidates) : 0,
+            elapsed_sec: Number.isFinite(Number(row.elapsed_sec)) ? Number(row.elapsed_sec) : 0,
+            rate_hps: Number.isFinite(Number(row.rate_hps)) ? Number(row.rate_hps) : 0,
+            workers: Number.isFinite(Number(row.workers)) ? Number(row.workers) : 0,
+            engine: typeof row.engine === "string" ? row.engine : ""
+          });
+        });
+        return Object.freeze({
+          backend: selectedBackend,
+          limit: Number.isInteger(payload.limit) ? payload.limit : Number(values.limit || 25),
+          stats: payload.stats && typeof payload.stats === "object" ? Object.freeze(payload.stats) : null,
+          history: Object.freeze(history)
+        });
+      }
     });
   }
 
