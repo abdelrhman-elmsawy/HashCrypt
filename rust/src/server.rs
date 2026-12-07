@@ -2668,10 +2668,27 @@ mod tests {
         assert_eq!(resumed.status(), StatusCode::OK);
         let resumed_body = to_bytes(resumed.into_body(), usize::MAX).await.unwrap();
         let resumed_json: serde_json::Value = serde_json::from_slice(&resumed_body).unwrap();
-        assert!(resumed_json["id"].as_str().is_some());
+        let resumed_id = resumed_json["id"].as_str().expect("resumed job id").to_string();
         assert_eq!(resumed_json["total_candidates"], 2);
 
-        // Restore process environment even if later assertions are added.
+        // Wait until the worker has durably written its terminal snapshot
+        // before restoring the environment used to resolve the database path.
+        let mut terminal_snapshot = None;
+        for _ in 0..100 {
+            let id = resumed_id.clone();
+            let row = tokio::task::spawn_blocking(move || {
+                let connection = crate::db::open(None).unwrap();
+                crate::db::get_job_history(&connection, &id).unwrap()
+            }).await.unwrap();
+            if row.as_ref().is_some_and(|item| item.status == "completed") {
+                terminal_snapshot = row;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(terminal_snapshot.is_some(), "resumed worker persisted its completed state");
+
+        // Restore process environment after the background worker is finished.
         match previous {
             Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
             None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
