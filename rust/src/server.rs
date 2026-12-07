@@ -62,6 +62,12 @@ struct Sha512cryptSearchRequest {
 }
 
 #[derive(Debug, Deserialize)]
+struct PhpassSearchRequest {
+    target: String,
+    candidates: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct IdentifyRequest {
     value: String,
 }
@@ -87,6 +93,7 @@ fn format_label(name: &str) -> &'static str {
         "blake2s" => "BLAKE2s-256",
         "bcrypt" => "bcrypt",
         "sha512crypt" => "SHA-512crypt",
+        "phpass" => "PHPass portable",
         "md5_pass_salt" => "MD5(pass + salt)",
         "md5_salt_pass" => "MD5(salt + pass)",
         "sha1_pass_salt" => "SHA-1(pass + salt)",
@@ -109,6 +116,7 @@ fn format_family(name: &str) -> &'static str {
         "ripemd160" => "ripemd",
         "blake2b" | "blake2s" => "blake2",
         "sha512crypt" => "sha512crypt",
+        "phpass" => "phpass",
         "md5_pass_salt" | "md5_salt_pass" => "md",
         "sha1_pass_salt" | "sha1_salt_pass" => "sha1",
         "sha256_pass_salt" | "sha512_pass_salt" | "sha256_salt_pass" | "sha512_salt_pass" => "sha2",
@@ -152,6 +160,17 @@ async fn formats() -> Json<FormatResponse> {
         family: "sha512crypt",
         mode: "adaptive",
         digest_length: 86,
+        supports_hashing: false,
+        candidate_search: true,
+        supports_hashlist: false,
+        candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
+    });
+    entries.push(FormatEntry {
+        name: "phpass",
+        label: "PHPass portable",
+        family: "phpass",
+        mode: "adaptive",
+        digest_length: 22,
         supports_hashing: false,
         candidate_search: true,
         supports_hashlist: false,
@@ -238,6 +257,25 @@ async fn sha512crypt_search(
     Ok(Json(result))
 }
 
+async fn phpass_search(
+    Json(request): Json<PhpassSearchRequest>,
+) -> Result<Json<hashcrypt_rs::SearchResult>, (StatusCode, String)> {
+    if request.candidates.is_empty()
+        || request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!(
+                "candidates must contain between 1 and {} entries",
+                hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+            ),
+        ));
+    }
+    let result = hashcrypt_rs::search_phpass_wordlist(&request.target, &request.candidates)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    Ok(Json(result))
+}
+
 async fn identify(
     Json(request): Json<IdentifyRequest>,
 ) -> Json<hashcrypt_rs::Identification> {
@@ -252,6 +290,7 @@ pub fn router() -> Router {
         .route("/api/crack/salted", post(salted_search))
         .route("/api/crack/bcrypt", post(bcrypt_search))
         .route("/api/crack/sha512crypt", post(sha512crypt_search))
+        .route("/api/crack/phpass", post(phpass_search))
         .route("/api/identify", post(identify))
 }
 
@@ -309,6 +348,13 @@ mod tests {
         assert_eq!(sha512crypt["candidate_search"], true);
         assert_eq!(sha512crypt["supports_hashlist"], false);
         assert_eq!(sha512crypt["candidate_limit"], 128);
+        let phpass = formats.iter().find(|item| item["name"] == "phpass").unwrap();
+        assert_eq!(phpass["mode"], "adaptive");
+        assert_eq!(phpass["digest_length"], 22);
+        assert_eq!(phpass["supports_hashing"], false);
+        assert_eq!(phpass["candidate_search"], true);
+        assert_eq!(phpass["supports_hashlist"], false);
+        assert_eq!(phpass["candidate_limit"], 128);
     }
 
     #[tokio::test]
@@ -457,6 +503,42 @@ mod tests {
                 .header("content-type", "application/json")
                 .body(Body::from(serde_json::json!({
                     "target": target_text,
+                    "candidates": oversized
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn phpass_search_endpoint_returns_match_and_enforces_candidate_limit() {
+        let delimiter = char::from(36);
+        let target = format!("{delimiter}P{delimiter}8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1");
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/crack/phpass")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "target": target,
+                    "candidates": ["wrong", "password", "later"]
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["attempts"], 2);
+        assert_eq!(value["matches"][0]["candidate"], "password");
+
+        let oversized = vec!["x"; hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES + 1];
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/crack/phpass")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "target": target,
                     "candidates": oversized
                 }).to_string()))
                 .unwrap()
