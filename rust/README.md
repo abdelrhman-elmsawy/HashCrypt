@@ -21,6 +21,8 @@ hashcrypt-rs formats
 hashcrypt-rs hash --algo sha256 password
 hashcrypt-rs identify 5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8
 hashcrypt-rs crack <HASH> --algo sha256 --wordlist words.txt
+hashcrypt-rs crack <HASH> --algo sha256 --wordlist words.txt --rules capitalize,leetspeak,append-digits
+hashcrypt-rs crack <HASH> --algo sha256 --wordlist words.txt --rules all
 hashcrypt-rs crack <HASH> --algo sha256_pass_salt --salt pepper --wordlist words.txt
 hashcrypt-rs crack <BCRYPT_HASH> --algo bcrypt --wordlist small-words.txt
 hashcrypt-rs crack <SHA512CRYPT_HASH> --algo sha512crypt --wordlist small-words.txt
@@ -28,6 +30,7 @@ hashcrypt-rs crack <PHPASS_HASH> --algo phpass --wordlist small-words.txt
 hashcrypt-rs crack <LM_HASH> --algo lm --wordlist small-words.txt
 hashcrypt-rs crack <HASH> --algo sha256 --brute abc --lengths 1 5 --max-candidates 1000000
 hashcrypt-rs hashlist --file targets.txt --wordlist words.txt
+hashcrypt-rs hashlist --file targets.txt --wordlist words.txt --rules capitalize,append-years
 hashcrypt-rs history
 hashcrypt-rs stats
 hashcrypt-rs clear-history
@@ -40,6 +43,8 @@ hashcrypt-rs serve --bind 127.0.0.1:5001
 ```
 
 The Rust backend stores audit entries in the same SQLite table layout as the Python application. It honors `HASHCRYPT_DATA_DIR` and uses `audit_log.db` within that directory. The explicit `--db` option is available for CLI audit commands.
+
+Dictionary mutation rules are available for digest dictionary and hashlist searches through `--rules`. Supported rules are `capitalize`, `upper`, `lower`, `leetspeak`, `append-digits` (0–99), `append-years` (2000–2030), and `all`. Originals are tested first, candidates are deduplicated in stable order, and expansion is capped at 250,000 candidates. Mutation rules are not accepted with brute-force, salted, or adaptive searches.
 
 Brute-force candidate budgets default to 1,000,000 and have a hard maximum of 10,000,000. Charset input is limited to 32 unique characters and candidate lengths to 1–8.
 The `export` command supports `--algo`, `--status`, `--query`, `--from-date`, and `--to-date` filters; date bounds are inclusive UTC calendar dates in `YYYY-MM-DD` format.
