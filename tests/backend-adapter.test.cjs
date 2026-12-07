@@ -71,6 +71,49 @@ test("adapter attaches an in-memory bearer token and uses configured origin", as
   assert.equal(capture.init.headers.Authorization, "Bearer test-token");
 });
 
+test("job lifecycle methods use versioned routes and gate unsupported operations", async () => {
+  const calls = [];
+  const capabilities = {
+    read: true, create: true, pause: true, resume: true, cancel: true, checkpoint: true
+  };
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    let body = { api_version: 1, backend: "rust", capabilities, jobs: [] };
+    if (url.endsWith("/api/v1/jobs") && init.method === "POST") {
+      body = { id: "job-1", status: "queued", total_candidates: 2 };
+    } else if (url.endsWith("/api/v1/jobs/job-1")) {
+      body = { id: "job-1", status: "running", algorithm: "sha256", next_index: 1, total_candidates: 2 };
+    } else if (url.endsWith("/api/v1/jobs/job-1/pause")) {
+      body = { id: "job-1", status: "paused" };
+    } else if (url.endsWith("/api/v1/jobs/job-1/checkpoint")) {
+      body = { version: 1, algorithm: "sha256", target: "abc", next_index: 1,
+        total_candidates: 2, candidate_fingerprint: "fingerprint" };
+    } else if (url.endsWith("/api/v1/jobs/resume")) {
+      body = { id: "job-2", status: "queued", total_candidates: 2 };
+    }
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const adapter = createBackendAdapter({ fetchImpl });
+  assert.equal((await adapter.createJob({
+    algorithm: "sha256", target: "abc", candidates: ["one", "two"]
+  })).id, "job-1");
+  assert.equal((await adapter.getJob("job-1")).status, "running");
+  assert.equal((await adapter.controlJob("job-1", "pause")).status, "paused");
+  assert.equal((await adapter.getJobCheckpoint("job-1")).version, 1);
+  assert.equal((await adapter.resumeJob({ version: 1 }, ["one", "two"])).id, "job-2");
+  assert.ok(calls.some((call) => call.url.endsWith("/api/v1/jobs/job-1/pause")));
+
+  const pythonAdapter = createBackendAdapter({
+    fetchImpl: fakeFetch({ api_version: 1, backend: "python", capabilities: {
+      read: true, create: false, pause: false, resume: false, cancel: false, checkpoint: false
+    }, jobs: [] })
+  });
+  await assert.rejects(pythonAdapter.createJob({
+    algorithm: "sha256", target: "abc", candidates: ["one"]
+  }), /does not support v1 job creation/);
+  await assert.rejects(pythonAdapter.controlJob("job-1", "pause"), /does not support v1 job pause/);
+});
+
 test("API errors preserve HTTP status and server message", async () => {
   const adapter = createBackendAdapter({
     fetchImpl: fakeFetch({ api_version: 1, error: "unsupported hash algorithm" }, 400)
