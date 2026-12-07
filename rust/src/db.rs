@@ -518,6 +518,11 @@ mod tests {
                 .collect::<rusqlite::Result<Vec<_>>>().unwrap()
         };
         assert!(columns.iter().any(|name| name == "matched"));
+        let audit_table: bool = migrated.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='async_job_audit_events')",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert!(audit_table);
     }
 
     #[test]
