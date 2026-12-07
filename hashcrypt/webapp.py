@@ -703,6 +703,8 @@ else:
             canonical_root = root.resolve(strict=True)
             if os.path.commonpath((str(canonical_data), str(canonical_root))) != str(canonical_data):
                 raise OSError("unsafe wordlist storage")
+            if os.name == "posix":
+                os.chmod(canonical_root, 0o700)
             records = []
             with os.scandir(canonical_root) as entries:
                 for entry in entries:
@@ -763,6 +765,8 @@ else:
             canonical_root = root.resolve(strict=True)
             if os.path.commonpath((str(canonical_data), str(canonical_root))) != str(canonical_data):
                 return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
+            if os.name == "posix":
+                os.chmod(canonical_root, 0o700)
             total_bytes = 0
             file_count = 0
             with os.scandir(canonical_root) as existing:
