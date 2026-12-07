@@ -434,7 +434,8 @@ async fn run_job(id: String) {
                 }
                 let finished = matches!(job.status, JobStatus::Completed | JobStatus::Failed);
                 let snapshot = job.clone();
-                (snapshot, finished || snapshot.attempts % 16 == 0, finished)
+                let should_persist = finished || snapshot.attempts % 16 == 0;
+                (snapshot, should_persist, finished)
             }
         };
         if should_persist {
