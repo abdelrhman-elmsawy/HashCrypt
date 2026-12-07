@@ -307,7 +307,7 @@ struct V1JobsResponse {
 
 fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
     Ok(JobCheckpoint {
-        version: 1,
+        version: JOB_CHECKPOINT_VERSION,
         algorithm: job.algorithm.clone(),
         target: job.target.clone(),
         salt: job.salt.clone(),
@@ -487,6 +487,41 @@ fn candidate_fingerprint(candidates: &[String]) -> Result<String, String> {
         framed.extend_from_slice(candidate.as_bytes());
     }
     hashcrypt_rs::digest_hex("sha256", &framed).map_err(|error| error.to_string())
+}
+
+const JOB_CHECKPOINT_VERSION: u8 = 1;
+
+fn validate_checkpoint(
+    checkpoint: &JobCheckpoint,
+    candidates: &[String],
+) -> Result<(), (StatusCode, String)> {
+    if checkpoint.version != JOB_CHECKPOINT_VERSION
+        || checkpoint.total_candidates != candidates.len()
+        || checkpoint.next_index > checkpoint.total_candidates
+        || checkpoint.attempts != checkpoint.next_index
+    {
+        return Err((StatusCode::BAD_REQUEST,
+            "checkpoint version or progress metadata is invalid".to_string()));
+    }
+    let supplied_fingerprint = candidate_fingerprint(candidates)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error))?;
+    if checkpoint.candidate_fingerprint != supplied_fingerprint {
+        return Err((StatusCode::BAD_REQUEST,
+            "checkpoint does not match the supplied ordered candidate list".to_string()));
+    }
+    if checkpoint.found && checkpoint.matched.is_none() {
+        return Err((StatusCode::CONFLICT,
+            "this job already found a match; inspect its persisted history instead of resuming it".to_string()));
+    }
+    if !checkpoint.found && checkpoint.matched.is_some() {
+        return Err((StatusCode::BAD_REQUEST,
+            "checkpoint contains match data but is not marked as matched".to_string()));
+    }
+    if checkpoint.found && checkpoint.next_index == 0 {
+        return Err((StatusCode::BAD_REQUEST,
+            "a matched checkpoint must have completed at least one candidate".to_string()));
+    }
+    Ok(())
 }
 
 fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, String)> {
@@ -777,19 +812,7 @@ async fn resume_job(
     Json(request): Json<ResumeJobRequest>,
 ) -> Result<Json<JobCreatedResponse>, (StatusCode, String)> {
     let checkpoint = request.checkpoint;
-    if checkpoint.found && checkpoint.matched.is_none() {
-        return Err((StatusCode::CONFLICT,
-            "this job already found a match; inspect its persisted history instead of resuming it".to_string()));
-    }
-    if checkpoint.version != 1
-        || checkpoint.total_candidates != request.candidates.len()
-        || checkpoint.next_index > checkpoint.total_candidates
-        || checkpoint.attempts != checkpoint.next_index
-        || checkpoint.candidate_fingerprint != candidate_fingerprint(&request.candidates)
-            .map_err(|error| (StatusCode::BAD_REQUEST, error))?
-    {
-        return Err((StatusCode::BAD_REQUEST, "checkpoint is invalid or does not match the supplied candidate list".to_string()));
-    }
+    validate_checkpoint(&checkpoint, &request.candidates)?;
     let job_request = JobSearchRequest {
         algorithm: checkpoint.algorithm.clone(), target: checkpoint.target.clone(),
         salt: checkpoint.salt.clone(), candidates: request.candidates,
@@ -1697,6 +1720,67 @@ mod tests {
                 .unwrap()
         ).await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn checkpoint_validation_rejects_persisted_match_without_plaintext() {
+        let candidates = vec!["first".to_string()];
+        let checkpoint = JobCheckpoint {
+            version: JOB_CHECKPOINT_VERSION,
+            algorithm: "sha256".to_string(),
+            target: "00".repeat(32),
+            salt: None,
+            next_index: 1,
+            total_candidates: 1,
+            attempts: 1,
+            candidate_fingerprint: candidate_fingerprint(&candidates).unwrap(),
+            found: true,
+            matched: None,
+        };
+        let error = validate_checkpoint(&checkpoint, &candidates).unwrap_err();
+        assert_eq!(error.0, StatusCode::CONFLICT);
+    }
+
+    #[test]
+    fn checkpoint_validation_rejects_inconsistent_match_flag() {
+        let candidates = vec!["first".to_string()];
+        let checkpoint = JobCheckpoint {
+            version: JOB_CHECKPOINT_VERSION,
+            algorithm: "sha256".to_string(),
+            target: "00".repeat(32),
+            salt: None,
+            next_index: 0,
+            total_candidates: 1,
+            attempts: 0,
+            candidate_fingerprint: candidate_fingerprint(&candidates).unwrap(),
+            found: false,
+            matched: Some(hashcrypt_rs::HashMatch {
+                algorithm: "sha256".to_string(),
+                target: "00".repeat(32),
+                candidate: "first".to_string(),
+                candidate_index: 0,
+            }),
+        };
+        let error = validate_checkpoint(&checkpoint, &candidates).unwrap_err();
+        assert_eq!(error.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn checkpoint_validation_accepts_unmatched_matching_candidate_list() {
+        let candidates = vec!["first".to_string(), "second".to_string()];
+        let checkpoint = JobCheckpoint {
+            version: JOB_CHECKPOINT_VERSION,
+            algorithm: "sha256".to_string(),
+            target: "00".repeat(32),
+            salt: None,
+            next_index: 1,
+            total_candidates: 2,
+            attempts: 1,
+            candidate_fingerprint: candidate_fingerprint(&candidates).unwrap(),
+            found: false,
+            matched: None,
+        };
+        assert!(validate_checkpoint(&checkpoint, &candidates).is_ok());
     }
 
     #[tokio::test]
