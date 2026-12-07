@@ -195,6 +195,19 @@ pub fn open(path: Option<&Path>) -> Result<Connection> {
     connection.pragma_update(None, "journal_mode", "WAL")?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
     connection.execute_batch(SCHEMA)?;
+    // Upgrade databases created by an earlier job-snapshot schema revision.
+    let has_matched_column = {
+        let mut statement = connection.prepare("PRAGMA table_info(async_jobs)")?;
+        let names = statement.query_map([], |row| row.get::<_, String>(1))?;
+        names.collect::<rusqlite::Result<Vec<_>>>()?
+            .iter().any(|name| name == "matched")
+    };
+    if !has_matched_column {
+        connection.execute(
+            "ALTER TABLE async_jobs ADD COLUMN matched INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
     Ok(connection)
 }
 
@@ -416,6 +429,30 @@ pub fn stats(connection: &Connection) -> Result<AuditStats> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn async_job_schema_migrates_older_snapshot_tables() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("old-jobs.db");
+        let connection = Connection::open(&path).unwrap();
+        connection.execute_batch(
+            r#"CREATE TABLE async_jobs (
+                id TEXT PRIMARY KEY, status TEXT NOT NULL, algorithm TEXT NOT NULL,
+                target TEXT NOT NULL, total_candidates INTEGER NOT NULL,
+                next_index INTEGER NOT NULL, attempts INTEGER NOT NULL,
+                checkpoint_json TEXT NOT NULL, error TEXT,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )"#
+        ).unwrap();
+        drop(connection);
+        let migrated = open(Some(&path)).unwrap();
+        let columns = {
+            let mut statement = migrated.prepare("PRAGMA table_info(async_jobs)").unwrap();
+            statement.query_map([], |row| row.get::<_, String>(1)).unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>().unwrap()
+        };
+        assert!(columns.iter().any(|name| name == "matched"));
+    }
 
     #[test]
     fn async_job_snapshots_are_upserted_without_candidate_plaintext() {
