@@ -24,7 +24,7 @@ This document records the API shapes currently implemented on `main` and defines
 | POST | `/api/v1/hash` | Compute a raw or explicit pass/salt digest | Request: `{algorithm: string, value: string, salt?: string}`; response: `{api_version: 1, algorithm: string, digest: string}`. Both backends enforce 65,536-byte input and 1,024-byte salt bounds; adaptive/LM formats are not included in this endpoint. |
 | POST | `/api/v1/identify` | Identify a raw hexadecimal digest using a backend-neutral shape | Request: `{hash: string}`; response: `{input: string, candidates: string[], ambiguous: boolean}`. Both implementations reject empty, non-hexadecimal, or over-512-character input. Candidate lists contain only formats supported by the selected backend's raw-digest identifier. |
 
-The shipped v1 compatibility endpoints are listed above. Other normalized routes in this document remain a frontend-adapter proposal until implemented and tested on both backends.
+All v1 validation failures use the JSON envelope `{api_version: 1, error: string}` on both backends. The shipped v1 compatibility endpoints are listed above. Other normalized routes in this document remain a frontend-adapter proposal until implemented and tested on both backends.
 
 ### Shared routes
 
