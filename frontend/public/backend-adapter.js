@@ -1,0 +1,239 @@
+/* Backend-neutral client for the shipped HashCrypt v1 read/hash contract.
+ * Configure a different Rust or Python API origin at construction time. Tokens
+ * are held in memory only; callers must never persist API credentials in browser storage.
+ */
+(function (root) {
+  "use strict";
+
+  function createBackendAdapter(options) {
+    const config = options || {};
+    const baseUrl = String(config.baseUrl || "").replace(/\/+$/, "");
+    const fetchImpl = config.fetchImpl || root.fetch;
+    const token = typeof config.token === "string" ? config.token : null;
+
+    if (typeof fetchImpl !== "function") {
+      throw new TypeError("A Fetch-compatible function is required");
+    }
+
+    async function request(path, method, payload) {
+      const headers = { Accept: "application/json" };
+      const init = { method: method || "GET", headers };
+      if (payload !== undefined) {
+        headers["Content-Type"] = "application/json";
+        init.body = JSON.stringify(payload);
+      }
+      if (token) headers.Authorization = "Bearer " + token;
+
+      const response = await fetchImpl(baseUrl + path, init);
+      let body;
+      try {
+        body = await response.json();
+      } catch (_) {
+        throw new Error("HashCrypt API returned a non-JSON response (HTTP " + response.status + ")");
+      }
+      if (!response.ok || (body && typeof body.error === "string")) {
+        const error = new Error(
+          body && typeof body.error === "string"
+            ? body.error
+            : "HashCrypt API request failed (HTTP " + response.status + ")"
+        );
+        error.status = response.status;
+        throw error;
+      }
+      return body;
+    }
+
+    function validateEnvelope(payload, field) {
+      if (!payload || payload.api_version !== 1) {
+        throw new Error("Unsupported HashCrypt API version");
+      }
+      if (field && !Array.isArray(payload[field])) {
+        throw new Error("HashCrypt API response is missing " + field);
+      }
+      return payload;
+    }
+
+    function normalizeJob(job, backend) {
+      if (!job || typeof job.status !== "string" ||
+          (job.algorithm !== null && job.algorithm !== undefined && typeof job.algorithm !== "string")) {
+        throw new Error("HashCrypt job response has an invalid shape");
+      }
+      const sourceProgress = job.progress && typeof job.progress === "object" ? job.progress : {};
+      const completed = Number.isInteger(sourceProgress.completed) ? sourceProgress.completed :
+        (Number.isInteger(job.next_index) ? job.next_index : null);
+      const total = Number.isInteger(sourceProgress.total) ? sourceProgress.total :
+        (Number.isInteger(job.total_candidates) ? job.total_candidates : null);
+      const percent = typeof sourceProgress.percent === "number" && Number.isFinite(sourceProgress.percent)
+        ? Math.min(100, Math.max(0, sourceProgress.percent))
+        : (completed !== null && total !== null && total > 0
+          ? Math.min(100, Math.max(0, completed / total * 100)) : null);
+      return Object.freeze({
+        id: typeof job.id === "string" && job.id ? job.id : null,
+        backend,
+        status: job.status,
+        algorithm: typeof job.algorithm === "string" ? job.algorithm : null,
+        progress: Object.freeze({ completed, total, percent }),
+        attempts: Number.isInteger(job.attempts) ? job.attempts : null,
+        matched: typeof job.matched === "boolean" ? job.matched : null,
+        matched_candidate: typeof job.matched_candidate === "string" ? job.matched_candidate : null,
+        error: typeof job.error === "string" ? job.error : null
+      });
+    }
+
+    async function readCapabilities() {
+      const payload = validateEnvelope(await request("/api/v1/jobs"), "jobs");
+      if (typeof payload.backend !== "string") {
+        throw new Error("HashCrypt jobs response is missing backend metadata");
+      }
+      const capabilityNames = ["read", "read_detail", "create", "pause", "resume", "cancel", "checkpoint"];
+      if (!payload.capabilities ||
+          !capabilityNames.every((name) => typeof payload.capabilities[name] === "boolean")) {
+        throw new Error("HashCrypt jobs response is missing explicit lifecycle capabilities");
+      }
+      return {
+        ...payload,
+        capabilities: Object.freeze(Object.fromEntries(
+          capabilityNames.map((name) => [name, payload.capabilities[name]])
+        ))
+      };
+    }
+
+    return Object.freeze({
+      async getFormats() {
+        const payload = validateEnvelope(await request("/api/v1/formats"), "formats");
+        if (typeof payload.backend !== "string") {
+          throw new Error("HashCrypt format catalog is missing backend metadata");
+        }
+        const formats = payload.formats.map((item) => {
+          if (!item || typeof item.name !== "string" || typeof item.mode !== "string") {
+            throw new Error("HashCrypt format catalog contains an invalid entry");
+          }
+          return Object.freeze({
+            ...item,
+            label: typeof item.label === "string" && item.label ? item.label : item.name,
+            supports_hashing: item.supports_hashing === true,
+            candidate_search: item.candidate_search === true,
+            supports_hashlist: item.supports_hashlist === true
+          });
+        });
+        return Object.freeze({
+          api_version: 1,
+          backend: payload.backend,
+          formats: Object.freeze(formats)
+        });
+      },
+
+      async identify(hash) {
+        if (typeof hash !== "string" || !hash.trim()) {
+          throw new TypeError("hash must be a non-empty string");
+        }
+        const payload = await request("/api/v1/identify", "POST", { hash: hash.trim() });
+        if (typeof payload.input !== "string" || !Array.isArray(payload.candidates) ||
+            typeof payload.ambiguous !== "boolean" ||
+            !payload.candidates.every((candidate) => typeof candidate === "string")) {
+          throw new Error("HashCrypt identify response has an invalid shape");
+        }
+        return Object.freeze({
+          input: payload.input,
+          candidates: Object.freeze(payload.candidates.slice()),
+          ambiguous: payload.ambiguous
+        });
+      },
+
+      async hash(algorithm, value, salt) {
+        if (typeof algorithm !== "string" || !algorithm.trim() ||
+            typeof value !== "string") {
+          throw new TypeError("algorithm and value must be strings");
+        }
+        const payload = { algorithm: algorithm.trim(), value };
+        if (salt !== undefined) payload.salt = salt;
+        const result = validateEnvelope(await request("/api/v1/hash", "POST", payload));
+        if (typeof result.algorithm !== "string" || typeof result.digest !== "string") {
+          throw new Error("HashCrypt hash response has an invalid shape");
+        }
+        return Object.freeze({ algorithm: result.algorithm, digest: result.digest });
+      },
+
+      async createJob(job) {
+        const jobs = await readCapabilities();
+        if (!jobs.capabilities.create) throw new Error("This backend does not support v1 job creation");
+        if (!job || typeof job.algorithm !== "string" || typeof job.target !== "string" ||
+            !Array.isArray(job.candidates) || !job.candidates.every((item) => typeof item === "string")) {
+          throw new TypeError("job requires algorithm, target and a string candidate array");
+        }
+        const payload = await request("/api/v1/jobs", "POST", job);
+        if (typeof payload.id !== "string" || typeof payload.status !== "string" ||
+            !Number.isInteger(payload.total_candidates)) {
+          throw new Error("HashCrypt create-job response has an invalid shape");
+        }
+        return normalizeJob({ ...payload, algorithm: job.algorithm, next_index: 0 }, jobs.backend);
+      },
+
+      async getJob(id) {
+        const jobs = await readCapabilities();
+        if (!jobs.capabilities.read_detail) throw new Error("This backend does not support v1 individual job reads");
+        if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
+        const payload = await request("/api/v1/jobs/" + encodeURIComponent(id));
+        if (payload.id !== id || typeof payload.status !== "string" ||
+            typeof payload.algorithm !== "string" || !Number.isInteger(payload.next_index) ||
+            !Number.isInteger(payload.total_candidates)) {
+          throw new Error("HashCrypt job-status response has an invalid shape");
+        }
+        return normalizeJob(payload, jobs.backend);
+      },
+
+      async controlJob(id, action) {
+        const jobs = await readCapabilities();
+        if (!["pause", "resume", "cancel"].includes(action)) throw new TypeError("unsupported job action");
+        if (!jobs.capabilities[action]) throw new Error("This backend does not support v1 job " + action);
+        if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
+        const payload = await request("/api/v1/jobs/" + encodeURIComponent(id) + "/" + action, "POST");
+        if (payload.id !== id || typeof payload.status !== "string") {
+          throw new Error("HashCrypt job-control response has an invalid shape");
+        }
+        return normalizeJob(payload, jobs.backend);
+      },
+
+      async getJobCheckpoint(id) {
+        const jobs = await readCapabilities();
+        if (!jobs.capabilities.checkpoint) throw new Error("This backend does not support v1 job checkpoints");
+        if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
+        const payload = await request("/api/v1/jobs/" + encodeURIComponent(id) + "/checkpoint");
+        if (payload.version !== 1 || typeof payload.algorithm !== "string" ||
+            typeof payload.target !== "string" || !Number.isInteger(payload.next_index) ||
+            !Number.isInteger(payload.total_candidates) || typeof payload.candidate_fingerprint !== "string") {
+          throw new Error("HashCrypt checkpoint response has an invalid shape");
+        }
+        return Object.freeze(payload);
+      },
+
+      async resumeJob(checkpoint, candidates) {
+        const jobs = await readCapabilities();
+        if (!jobs.capabilities.resume) throw new Error("This backend does not support v1 job resume");
+        if (!checkpoint || !Array.isArray(candidates) ||
+            !candidates.every((item) => typeof item === "string")) {
+          throw new TypeError("resume requires a checkpoint and a string candidate array");
+        }
+        const payload = await request("/api/v1/jobs/resume", "POST", { checkpoint, candidates });
+        if (typeof payload.id !== "string" || typeof payload.status !== "string" ||
+            !Number.isInteger(payload.total_candidates)) {
+          throw new Error("HashCrypt resume-job response has an invalid shape");
+        }
+        return normalizeJob({ ...payload, next_index: 0, algorithm: checkpoint.algorithm }, jobs.backend);
+      },
+
+      async getJobs() {
+        const payload = await readCapabilities();
+        return Object.freeze({
+          backend: payload.backend,
+          capabilities: payload.capabilities,
+          jobs: Object.freeze(payload.jobs.map((job) => normalizeJob(job, payload.backend)))
+        });
+      }
+    });
+  }
+
+  const api = Object.freeze({ createBackendAdapter });
+  root.HashCryptBackend = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
