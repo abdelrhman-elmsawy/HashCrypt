@@ -4,8 +4,8 @@ mod server;
 use anyhow::{anyhow, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use hashcrypt_rs::{
-    brute_force_keyspace_size, digest_hex, identify_hash, parse_hashlist,
-    search_bruteforce, search_hashlist, HashTarget, DEFAULT_CANDIDATE_BUDGET,
+    digest_hex, identify_hash, parse_hashlist,
+    search_bruteforce, search_hashlist, search_salted_wordlist, HashTarget, DEFAULT_CANDIDATE_BUDGET,
     MAX_CANDIDATE_BUDGET, FORMATS,
 };
 use rusqlite::Connection;
@@ -47,6 +47,9 @@ enum Command {
         target: String,
         #[arg(short, long)]
         algo: String,
+        /// Explicit salt for supported pass+salt / salt+pass formats (dictionary mode only).
+        #[arg(long, requires = "wordlist", conflicts_with = "brute")]
+        salt: Option<String>,
         #[arg(short, long, required_unless_present = "brute", conflicts_with = "brute")]
         wordlist: Option<PathBuf>,
         /// Optional brute-force charset. Use --lengths MIN MAX to bound its keyspace.
@@ -321,6 +324,7 @@ fn execute_bruteforce(
         None,
         recovered.map(|item| item.candidate.as_str()),
         passphrase.as_deref(),
+        None,
     )?;
     if let Some(item) = recovered {
         println!(
@@ -381,6 +385,7 @@ fn execute_search(
                 .find(|item| item.algorithm == target.algorithm && item.target == target.target)
                 .map(|item| item.candidate.as_str()),
             passphrase.as_deref(),
+            None,
         )?;
     }
 
@@ -404,6 +409,66 @@ fn execute_search(
     Ok(())
 }
 
+fn execute_salted_search(
+    algorithm: &str,
+    target: &str,
+    salt: &str,
+    wordlist_path: &Path,
+    database_path: Option<&Path>,
+    encrypt_plaintext: bool,
+) -> Result<()> {
+    if salt.is_empty() || salt.len() > 1024 {
+        return Err(anyhow!("salt must contain between 1 and 1,024 bytes"));
+    }
+    let canonical = hashcrypt_rs::normalize_algorithm(algorithm)?;
+    if !(canonical.ends_with("_pass_salt") || canonical.ends_with("_salt_pass")) {
+        return Err(anyhow!("--salt is only valid with a supported salted format"));
+    }
+    let words = read_wordlist(wordlist_path)?;
+    let result = search_salted_wordlist(canonical, target, salt, &words)?;
+    let passphrase = if encrypt_plaintext && !result.matches.is_empty() {
+        Some(encryption_passphrase()?)
+    } else {
+        None
+    };
+    let wordlist_text = wordlist_path.to_string_lossy().to_string();
+    let connection = open_audit(database_path)?;
+    db::log_wordlist(
+        &connection,
+        &wordlist_text,
+        words.len(),
+        fs::metadata(wordlist_path)?.len(),
+    )?;
+    let recovered = result.matches.first();
+    db::log_audit(
+        &connection,
+        canonical,
+        target,
+        "salted-dictionary",
+        recovered.is_some(),
+        result.attempts,
+        result.total_candidates,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps,
+        Some(&wordlist_text),
+        recovered.map(|item| item.candidate.as_str()),
+        passphrase.as_deref(),
+        Some(salt),
+    )?;
+    if let Some(item) = recovered {
+        println!("[recovered] {}:{} -> {} (candidate #{})", item.algorithm, item.target, item.candidate, item.candidate_index + 1);
+    } else {
+        println!("[not recovered] {}:{}", canonical, target);
+    }
+    println!(
+        "{} candidates checked in {:.3}s ({:.1} candidates/s)",
+        result.attempts,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps
+    );
+    Ok(())
+}
+
 async fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
@@ -415,23 +480,37 @@ async fn run() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&identify_hash(&value))?);
         }
         Command::Crack {
-            target, algo, wordlist, brute, lengths, max_candidates,
+            target, algo, wordlist, brute, salt, lengths, max_candidates,
             db: db_path, encrypt_plaintext,
         } => {
             if max_candidates == 0 || max_candidates > MAX_CANDIDATE_BUDGET {
                 return Err(anyhow!("candidate budget must be between 1 and 10,000,000"));
             }
             if let Some(charset) = brute {
+                if salt.is_some() {
+                    return Err(anyhow!("--salt cannot be combined with --brute"));
+                }
                 execute_bruteforce(
                     &algo, &target, &charset, &lengths, max_candidates,
                     db_path.as_deref(), encrypt_plaintext,
                 )?;
             } else if let Some(wordlist) = wordlist {
                 let normalized = hashcrypt_rs::normalize_algorithm(&algo)?;
-                let targets = parse_hashlist(&format!("{normalized}:{target}"), None)?;
-                execute_search(
-                    targets, &wordlist, db_path.as_deref(), "dictionary", encrypt_plaintext,
-                )?;
+                let salted_format = normalized.ends_with("_pass_salt") || normalized.ends_with("_salt_pass");
+                match (salted_format, salt.as_deref()) {
+                    (true, Some(salt_value)) => execute_salted_search(
+                        normalized, &target, salt_value, &wordlist,
+                        db_path.as_deref(), encrypt_plaintext,
+                    )?,
+                    (true, None) => return Err(anyhow!("--salt is required for this salted format")),
+                    (false, Some(_)) => return Err(anyhow!("--salt is only valid for supported salted formats")),
+                    (false, None) => {
+                        let targets = parse_hashlist(&format!("{normalized}:{target}"), None)?;
+                        execute_search(
+                            targets, &wordlist, db_path.as_deref(), "dictionary", encrypt_plaintext,
+                        )?;
+                    }
+                }
             } else {
                 return Err(anyhow!("provide --wordlist or --brute"));
             }
