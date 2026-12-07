@@ -1662,6 +1662,17 @@ else:
         )
 
 
+    @app.route("/api/v1/formats")
+    def api_v1_formats():
+        """Expose the current format catalog through the versioned API envelope."""
+        legacy_payload = api_formats().get_json()
+        return jsonify(
+            api_version=1,
+            backend="python",
+            formats=legacy_payload["formats"],
+        )
+
+
     @app.route("/stats")
     def stats():
         """Return all-time audit aggregates for the dashboard summary."""
