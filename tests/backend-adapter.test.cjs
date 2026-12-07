@@ -203,3 +203,42 @@ test("Astro frontend ships the exact shared backend adapter source", () => {
   const frontendPath = path.join(__dirname, "..", "frontend", "public", "backend-adapter.js");
   assert.equal(fs.readFileSync(frontendPath, "utf8"), fs.readFileSync(sharedPath, "utf8"));
 });
+
+
+test("reads versioned Rust and legacy Python audit history through one adapter contract", async () => {
+  const calls = [];
+  const adapter = createBackendAdapter({
+    fetchImpl: async (url) => {
+      calls.push(url);
+      const isRust = url.includes("/api/v1/history");
+      return {
+        ok: true, status: 200,
+        json: async () => isRust ? {
+          api_version: 1, backend: "rust", limit: 50,
+          stats: { sessions: 2, recovered: 1, attempts: 12 },
+          history: [{ id: 7, ts_utc: "2026-12-07 10:00:00 UTC", hash_algo: "sha256",
+            target_hash: "abc", method: "async-job", found: true, attempts: 12,
+            total_candidates: 20, elapsed_sec: 1.5, rate_hps: 8, workers: 1, engine: "rust-async",
+            plaintext: "must-not-be-exposed" }]
+        } : {
+          limit: 25,
+          history: [{ id: 8, ts_utc: "2026-12-06 10:00:00 UTC", hash_algo: "md5",
+            target_hash: "def", method: "dictionary", found: false, attempts: 3,
+            total_candidates: 9, elapsed_sec: 0.4, rate_hps: 7.5, workers: 1, engine: "python",
+            plaintext: "must-not-be-exposed" }]
+        }
+      };
+    }
+  });
+  const rust = await adapter.getHistory({ algorithm: "sha256", status: "recovered", query: "abc", limit: 50 }, "rust");
+  assert.equal(calls[0], "/api/v1/history?algo=sha256&status=recovered&q=abc&limit=50");
+  assert.equal(rust.stats.sessions, 2);
+  assert.equal(rust.history[0].found, true);
+  assert.equal("plaintext" in rust.history[0], false);
+
+  const python = await adapter.getHistory({ algorithm: "md5", status: "failed", limit: 25 }, "python");
+  assert.equal(calls[1], "/history?algo=md5&status=failed&limit=25");
+  assert.equal(python.backend, "python");
+  assert.equal(python.history[0].hash_algo, "md5");
+  assert.equal("plaintext" in python.history[0], false);
+});
