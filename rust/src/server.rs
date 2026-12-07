@@ -258,6 +258,31 @@ struct JobHistoryResponse {
     jobs: Vec<crate::db::JobHistoryRow>,
 }
 
+#[derive(Serialize)]
+struct V1JobProgress {
+    completed: i64,
+    total: i64,
+    percent: f64,
+}
+
+#[derive(Serialize)]
+struct V1Job {
+    id: String,
+    status: String,
+    algorithm: String,
+    progress: V1JobProgress,
+    attempts: i64,
+    matched: bool,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct V1JobsResponse {
+    api_version: u8,
+    backend: &'static str,
+    jobs: Vec<V1Job>,
+}
+
 fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
     Ok(JobCheckpoint {
         version: 1,
@@ -295,6 +320,36 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
             &checkpoint_json, job.error.as_deref(),
         ).map_err(|error| error.to_string())
     }).await.map_err(|error| error.to_string())?
+}
+
+async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, String)> {
+    let mut rows = tokio::task::spawn_blocking(|| {
+        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
+        crate::db::list_job_history(&connection, 100).map_err(|error| error.to_string())
+    }).await.map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+      .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let jobs = rows.drain(..).map(|mut row| {
+        if row.status == "queued" || row.status == "running" {
+            row.status = "interrupted".to_string();
+        }
+        let total = row.total_candidates.max(0);
+        let completed = row.next_index.clamp(0, total);
+        let percent = if total > 0 {
+            (completed as f64 / total as f64 * 100.0).clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        V1Job {
+            id: row.id,
+            status: row.status,
+            algorithm: row.algorithm,
+            progress: V1JobProgress { completed, total, percent },
+            attempts: row.attempts.max(0),
+            matched: row.matched,
+            error: row.error,
+        }
+    }).collect();
+    Ok(Json(V1JobsResponse { api_version: 1, backend: "rust", jobs }))
 }
 
 async fn list_persisted_jobs() -> Result<Json<JobHistoryResponse>, (StatusCode, String)> {
@@ -993,6 +1048,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/crack/lm", post(lm_search))
         .route("/api/identify", post(identify))
         .route("/api/v1/identify", post(api_v1_identify))
+        .route("/api/v1/jobs", get(list_persisted_jobs_v1))
         .route("/api/jobs", get(list_persisted_jobs).post(create_job))
         .route("/api/jobs/:id", get(job_status))
         .route("/api/jobs/:id/:action", post(control_job))
