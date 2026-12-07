@@ -885,12 +885,6 @@ async fn resume_job(
     Ok(Json(response))
 }
 
-#[derive(Serialize)]
-struct ApiV1Error {
-    api_version: u8,
-    error: String,
-}
-
 fn versioned_job_error(error: (StatusCode, String)) -> (StatusCode, Json<ApiV1Error>) {
     (error.0, Json(ApiV1Error { api_version: 1, error: error.1 }))
 }
