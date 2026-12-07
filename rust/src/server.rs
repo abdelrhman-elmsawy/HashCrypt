@@ -462,8 +462,19 @@ async fn resume_job(
     let algorithm = hashcrypt_rs::normalize_algorithm(&checkpoint.algorithm)
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?.to_string();
     if let Some(item) = &checkpoint.matched {
-        if item.candidate_index >= checkpoint.next_index || item.algorithm != algorithm || item.target != checkpoint.target {
-            return Err((StatusCode::BAD_REQUEST, "checkpoint match metadata is inconsistent".to_string()));
+        if item.candidate_index >= checkpoint.next_index
+            || checkpoint.next_index != item.candidate_index + 1
+            || item.algorithm != algorithm
+            || item.target != checkpoint.target
+            || job_request.candidates.get(item.candidate_index) != Some(&item.candidate)
+        {
+            return Err((StatusCode::BAD_REQUEST, "checkpoint match metadata is inconsistent with the supplied candidates".to_string()));
+        }
+        let verified = verify_job_candidate(
+            &algorithm, &checkpoint.target, checkpoint.salt.as_deref(), &item.candidate,
+        ).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
+        if verified.is_none() {
+            return Err((StatusCode::BAD_REQUEST, "checkpoint match does not verify against the target".to_string()));
         }
     }
     let response = insert_job(
