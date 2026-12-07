@@ -876,7 +876,6 @@ async fn job_status(
 
     let status = match row.status.as_str() {
         "queued" | "running" | "paused" | "interrupted" => JobStatus::Interrupted,
-        "paused" => JobStatus::Paused,
         "completed" => JobStatus::Completed,
         "cancelled" => JobStatus::Cancelled,
         "failed" => JobStatus::Failed,
@@ -2697,6 +2696,16 @@ mod tests {
         let paused_persisted = listed_json["jobs"].as_array().unwrap().iter()
             .find(|job| job["id"] == paused_job_id).expect("paused persisted job appears in API history");
         assert_eq!(paused_persisted["status"], "interrupted");
+
+        let paused_detail = router().oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/jobs/{paused_job_id}"))
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(paused_detail.status(), StatusCode::OK);
+        let paused_detail_body = to_bytes(paused_detail.into_body(), usize::MAX).await.unwrap();
+        let paused_detail_json: serde_json::Value = serde_json::from_slice(&paused_detail_body).unwrap();
+        assert_eq!(paused_detail_json["status"], "interrupted");
 
         let stale_control = router().oneshot(
             Request::builder()
