@@ -86,6 +86,18 @@ struct IdentifyRequest {
     value: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct ApiV1IdentifyRequest {
+    hash: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ApiV1IdentifyResponse {
+    input: String,
+    candidates: Vec<String>,
+    ambiguous: bool,
+}
+
 fn format_label(name: &str) -> &'static str {
     match name {
         "md4" => "MD4",
@@ -892,6 +904,22 @@ async fn identify(
     Json(identify_hash(&request.value))
 }
 
+async fn api_v1_identify(
+    Json(request): Json<ApiV1IdentifyRequest>,
+) -> Result<Json<ApiV1IdentifyResponse>, (StatusCode, String)> {
+    let value = request.hash.trim();
+    if value.is_empty() || value.len() > 512 || !value.is_ascii() || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err((StatusCode::BAD_REQUEST,
+            "hash must be a printable hexadecimal digest containing 1 to 512 characters".to_string()));
+    }
+    let identified = identify_hash(value);
+    Ok(Json(ApiV1IdentifyResponse {
+        input: identified.input,
+        ambiguous: identified.ambiguous,
+        candidates: identified.candidates,
+    }))
+}
+
 pub fn router() -> Router {
     router_with_auth(std::env::var("HASHCRYPT_API_TOKEN").ok())
 }
@@ -907,6 +935,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/crack/phpass", post(phpass_search))
         .route("/api/crack/lm", post(lm_search))
         .route("/api/identify", post(identify))
+        .route("/api/v1/identify", post(api_v1_identify))
         .route("/api/jobs", get(list_persisted_jobs).post(create_job))
         .route("/api/jobs/:id", get(job_status))
         .route("/api/jobs/:id/:action", post(control_job))
@@ -1433,6 +1462,38 @@ mod tests {
                     },
                     "candidates": ["wrong"]
                 }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn v1_identify_returns_backend_neutral_digest_shape() {
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/identify")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"hash":"5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"}"#))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["input"], "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8");
+        assert_eq!(value["candidates"][0], "sha256");
+        assert_eq!(value["ambiguous"], true);
+        assert!(value.get("best").is_none());
+    }
+
+    #[tokio::test]
+    async fn v1_identify_rejects_non_hex_input() {
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/identify")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"hash":"not-a-digest"}"#))
                 .unwrap()
         ).await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
