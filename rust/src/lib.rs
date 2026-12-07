@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256};
 use sha3::{Sha3_224, Sha3_256, Sha3_384, Sha3_512};
-use sha_crypt::{password_hash::{PasswordHashRef, PasswordVerifier}, ShaCrypt};
+use sha_crypt::{password_hash::{PasswordHash, PasswordVerifier}, ShaCrypt};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
@@ -385,7 +385,7 @@ pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
     if checksum.len() != 86 || !valid_crypt64(checksum) {
         return Err(anyhow!("sha512crypt checksum must contain 86 crypt-base64 characters"));
     }
-    PasswordHashRef::new(target)
+    PasswordHash::new(target)
         .map_err(|error| anyhow!("invalid sha512crypt MCF target: {error}"))?;
     Ok(rounds)
 }
