@@ -126,7 +126,7 @@
 
       async getJob(id) {
         const jobs = await this.getJobs();
-        if (!jobs.capabilities.read) throw new Error("This backend does not support v1 job reads");
+        if (!jobs.capabilities.read_detail) throw new Error("This backend does not support v1 individual job reads");
         if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
         const payload = await request("/api/v1/jobs/" + encodeURIComponent(id));
         if (payload.id !== id || typeof payload.status !== "string" ||
@@ -182,7 +182,7 @@
         if (typeof payload.backend !== "string") {
           throw new Error("HashCrypt jobs response is missing backend metadata");
         }
-        const capabilityNames = ["read", "create", "pause", "resume", "cancel", "checkpoint"];
+        const capabilityNames = ["read", "read_detail", "create", "pause", "resume", "cancel", "checkpoint"];
         if (!payload.capabilities ||
             !capabilityNames.every((name) => typeof payload.capabilities[name] === "boolean")) {
           throw new Error("HashCrypt jobs response is missing explicit lifecycle capabilities");
