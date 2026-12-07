@@ -76,3 +76,47 @@ test("respects Python read-only job capabilities and missing job identifiers", a
   await expect(page.getByText("3 / 8 candidates")).toBeVisible();
   await expect(page.getByText("Not supported").first()).toBeVisible();
 });
+
+
+test("identifies a supplied digest through the v1 adapter", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/identify", async (route) => {
+    const request = route.request();
+    expect(request.method()).toBe("POST");
+    expect(request.postDataJSON()).toEqual({ hash: "5d41402abc4b2a76b9719d911017c592" });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      input: "5d41402abc4b2a76b9719d911017c592", candidates: ["md5"], ambiguous: false
+    }) });
+  });
+  await page.goto("/");
+  await page.getByLabel("Hash value").fill("5d41402abc4b2a76b9719d911017c592");
+  await page.getByRole("button", { name: "Identify format" }).click();
+  await expect(page.getByText("Possible formats")).toBeVisible();
+  await expect(page.getByText("md5", { exact: true })).toBeVisible();
+});
+
+test("calculates a digest with the selected backend algorithm", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/hash", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ algorithm: "sha256", value: "hello" });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, algorithm: "sha256", digest: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    }) });
+  });
+  await page.goto("/");
+  await page.getByLabel("Input value").fill("hello");
+  await page.getByRole("button", { name: "Calculate digest" }).click();
+  await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")).toBeVisible();
+});
+
+test("surfaces API validation errors in hash analysis", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/identify", (route) => route.fulfill({
+    status: 400, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, error: "Hash must contain hexadecimal characters only" })
+  }));
+  await page.goto("/");
+  await page.getByLabel("Hash value").fill("not-a-hash");
+  await page.getByRole("button", { name: "Identify format" }).click();
+  await expect(page.getByRole("alert")).toContainText("Hash must contain hexadecimal characters only");
+});
