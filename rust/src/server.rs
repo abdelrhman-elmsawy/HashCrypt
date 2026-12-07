@@ -1768,7 +1768,8 @@ mod tests {
         }).collect();
 
         let successful = workers.into_iter()
-            .filter(|worker| worker.join().unwrap())
+            .map(|worker| worker.join().unwrap())
+            .filter(|succeeded| *succeeded)
             .count();
         assert_eq!(successful, 1);
         assert_eq!(fs::read_dir(directory.path()).unwrap().count(), WORDLIST_MAX_FILES);
