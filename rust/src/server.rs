@@ -1,6 +1,6 @@
 use axum::{
     extract::{DefaultBodyLimit, Json, Path, Request, State},
-    http::{header::AUTHORIZATION, StatusCode},
+    http::{header::{AUTHORIZATION, HOST, ORIGIN}, Method, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -294,11 +294,45 @@ fn constant_time_token_eq(provided: &str, expected: &str) -> bool {
     difference == 0 && !expected.is_empty()
 }
 
+fn local_host_is_allowed(host: &str) -> bool {
+    let host = host.trim().to_ascii_lowercase();
+    let hostname = if let Some(rest) = host.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        host.split(':').next().unwrap_or("")
+    };
+    matches!(hostname, "127.0.0.1" | "localhost" | "::1")
+}
+
+fn request_origin_is_local_and_same_origin(
+    method: &Method,
+    host: Option<&str>,
+    origin: Option<&str>,
+) -> bool {
+    if let Some(host) = host {
+        if !local_host_is_allowed(host) {
+            return false;
+        }
+        if matches!(*method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
+            if let Some(origin) = origin {
+                return origin.eq_ignore_ascii_case(&format!("http://{host}"));
+            }
+        }
+    }
+    true
+}
+
 async fn require_api_token(
     State(config): State<ApiAuthConfig>,
     request: Request,
     next: Next,
 ) -> Response {
+    let host = request.headers().get(HOST).and_then(|value| value.to_str().ok())
+        .or_else(|| request.uri().authority().map(|value| value.as_str()));
+    let origin = request.headers().get(ORIGIN).and_then(|value| value.to_str().ok());
+    if !request_origin_is_local_and_same_origin(request.method(), host, origin) {
+        return (StatusCode::FORBIDDEN, "request Host or Origin is not allowed").into_response();
+    }
     if let Some(expected) = config.token.as_deref() {
         let provided = request.headers()
             .get(AUTHORIZATION)
@@ -889,6 +923,26 @@ mod tests {
     use super::*;
     use axum::{body::{to_bytes, Body}, http::Request};
     use tower::ServiceExt;
+
+    #[test]
+    fn local_api_rejects_untrusted_hosts_and_cross_origin_mutations() {
+        assert!(local_host_is_allowed("127.0.0.1:5001"));
+        assert!(local_host_is_allowed("localhost:5001"));
+        assert!(local_host_is_allowed("[::1]:5001"));
+        assert!(!local_host_is_allowed("hashcrypt.example:5001"));
+        assert!(request_origin_is_local_and_same_origin(
+            &Method::POST, Some("127.0.0.1:5001"), Some("http://127.0.0.1:5001")
+        ));
+        assert!(!request_origin_is_local_and_same_origin(
+            &Method::POST, Some("127.0.0.1:5001"), Some("http://attacker.example")
+        ));
+        assert!(!request_origin_is_local_and_same_origin(
+            &Method::GET, Some("attacker.example"), None
+        ));
+        assert!(request_origin_is_local_and_same_origin(
+            &Method::POST, Some("127.0.0.1:5001"), None
+        ));
+    }
 
     #[test]
     fn bearer_token_comparison_rejects_empty_and_mismatched_values() {
