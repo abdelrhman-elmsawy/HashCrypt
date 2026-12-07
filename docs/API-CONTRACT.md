@@ -16,6 +16,14 @@ This document records the API shapes currently implemented on `main` and defines
 
 ## 2. Current route inventory
 
+### Versioned compatibility endpoint now implemented
+
+| Method | Path | Purpose | Shared request/response |
+|---|---|---|---|
+| POST | `/api/v1/identify` | Identify a raw hexadecimal digest using a backend-neutral shape | Request: `{hash: string}`; response: `{input: string, candidates: string[], ambiguous: boolean}`. Both implementations reject empty, non-hexadecimal, or over-512-character input. Candidate lists contain only formats supported by the selected backend's raw-digest identifier. |
+
+This is the first shipped v1 compatibility endpoint. Other normalized routes in this document remain a frontend-adapter proposal until implemented and tested on both backends.
+
 ### Shared routes
 
 | Method | Path | Python Flask | Rust Axum | Notes |
