@@ -1380,6 +1380,18 @@ def t_webapp():
     client = webapp.app.test_client()
     webapp._job.clear()
     webapp._job.update({"state": "idle"})
+    check("Flask bounds request bodies before parsing",
+          webapp.app.config.get("MAX_CONTENT_LENGTH") == 32 * 1024 * 1024)
+    oversized_json = client.post(
+        "/api/v1/wordlists",
+        data=b'{"name":"large.txt","content":"' + b"x" * (32 * 1024 * 1024) + b'"}',
+        content_type="application/json",
+    )
+    oversized_payload = oversized_json.get_json(silent=True) or {}
+    check("oversized v1 JSON requests fail with a bounded versioned error",
+          oversized_json.status_code == 413
+          and oversized_payload.get("api_version") == 1
+          and "32 MiB" in oversized_payload.get("error", ""))
     v1_jobs_idle = client.get("/api/v1/jobs")
     check("v1 jobs returns an empty normalized list when Python dashboard is idle",
           v1_jobs_idle.status_code == 200
