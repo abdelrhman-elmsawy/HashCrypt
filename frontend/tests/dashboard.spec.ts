@@ -19,6 +19,10 @@ const jobs = {
 async function mockApi(page) {
   await page.route("**/api/v1/formats", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(formats) }));
   await page.route("**/api/v1/jobs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(jobs) }));
+  await page.route("**/api/v1/history**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: null, history: [] })
+  }));
 }
 
 test("renders live backend metrics and recent jobs", async ({ page }) => {
@@ -121,7 +125,7 @@ test("surfaces API validation errors in hash analysis", async ({ page }) => {
   await expect(page.getByText("Connected · rust")).toBeVisible();
   await page.getByLabel("Hash value").fill("not-a-hash");
   await page.getByRole("button", { name: "Identify format" }).click();
-  await expect(page.getByRole("alert")).toContainText("Hash must contain hexadecimal characters only");
+  await expect(page.getByText("Hash must contain hexadecimal characters only", { exact: true })).toBeVisible();
 });
 
 
@@ -274,7 +278,7 @@ test("imports a local wordlist, previews entries and uses it to populate a job",
     mimeType: "text/plain",
     buffer: Buffer.from("# approved test list\nalpha\nbeta\n\n")
   });
-  await expect(page.getByText("team-audit.txt")).toBeVisible();
+  await expect(page.getByText("team-audit.txt", { exact: true })).toBeVisible();
   await expect(page.locator(".wordlist-preview").getByText("alpha", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Use imported wordlist" }).click();
   await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta");
@@ -287,5 +291,5 @@ test("rejects a wordlist containing binary NUL data", async ({ page }) => {
   await page.locator(".wordlist-dropzone input").setInputFiles({
     name: "invalid.txt", mimeType: "text/plain", buffer: Buffer.from([0x61, 0x00, 0x62])
   });
-  await expect(page.getByRole("alert")).toContainText("NUL-containing files are not supported");
+  await expect(page.getByText("Binary or NUL-containing files are not supported.", { exact: true })).toBeVisible();
 });
