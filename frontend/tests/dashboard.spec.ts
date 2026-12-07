@@ -54,3 +54,25 @@ test("keeps the dashboard usable on a mobile viewport", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByText("Backend capabilities")).toBeVisible();
 });
+
+
+test("respects Python read-only job capabilities and missing job identifiers", async ({ page }) => {
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", formats: [
+      { name: "sha256", label: "SHA-256", family: "sha2", mode: "digest", supports_hashing: true, candidate_search: true, supports_hashlist: true }
+    ] })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      jobs: [{ id: null, status: "running", algorithm: "sha256", progress: { completed: 3, total: 8, percent: 37.5 }, attempts: 3, matched: false, error: null }]
+    })
+  }));
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+  await expect(page.getByText("3 / 8 candidates")).toBeVisible();
+  await expect(page.getByText("Not supported").first()).toBeVisible();
+});
