@@ -23,7 +23,7 @@ The dashboard now loads `hashcrypt/static/backend-adapter.js` before its main sc
 - `hash(algorithm, value, salt?)` uses the shared digest endpoint.
 - `getJobs()` reads the normalized read-only job envelope.
 
-The dashboard currently uses the adapter for its server-authoritative format catalog. The remaining legacy dashboard workflows are intentionally unchanged until matching v1 lifecycle and file-upload contracts are available. A caller may configure a different API origin and an in-memory bearer token; credentials must not be persisted in browser storage or embedded in static assets. The adapter does not infer feature support from the backend label.
+The dashboard currently uses the adapter for its server-authoritative format catalog. The adapter now also exposes capability-gated Rust job lifecycle methods and normalizes Python/Rust job-list and Rust job-detail responses into one client-side snapshot shape. These job methods are contract-tested but are not yet wired to dashboard controls; legacy dashboard workflows remain unchanged until lifecycle and file-upload integration is validated end-to-end. A caller may configure a different API origin and an in-memory bearer token; credentials must not be persisted in browser storage or embedded in static assets. The adapter does not infer feature support from the backend label.
 
 ## 2. Current route inventory
 
@@ -145,7 +145,7 @@ Optional values should be represented as `null` or omitted consistently by the a
 }
 ```
 
-The adapter maps Python's single dashboard job to the same client-side shape only where the underlying fields are available. An unavailable job ID remains `null`; do not fabricate one.
+The adapter maps Python's single dashboard job and Rust persisted job snapshots to the same client-side shape only where underlying fields are available. An unavailable job ID, progress value, attempt count, match flag, or error remains `null`; do not fabricate one. Rust detail responses map `next_index` / `total_candidates` into normalized progress.
 
 ### Normalized error
 
@@ -182,4 +182,4 @@ Update this document alongside any API change that alters a listed route, field,
 
 ## 7. Next compatibility milestone: jobs
 
-The normalized job listing now includes a required `capabilities` object with boolean `read` (list), `read_detail`, `create`, `pause`, `resume`, `cancel`, and `checkpoint` fields. Python advertises `read` for listing and `read_detail: false`; its legacy dashboard controls are deliberately not mislabeled as versioned per-job operations. Rust advertises its existing durable create/status/control/checkpoint/resume implementation. The adapter rejects job-list responses that omit any capability flag, so the frontend can gate actions without guessing from the backend name. This is explicit capability reporting, not lifecycle parity.
+The normalized job listing now includes a required `capabilities` object with boolean `read` (list), `read_detail`, `create`, `pause`, `resume`, `cancel`, and `checkpoint` fields. The adapter converts each available list/detail item into `{id, backend, status, algorithm, progress, attempts, matched, matched_candidate, error}`; unsupported or unavailable fields are `null`. Python advertises `read` for listing and `read_detail: false`; its legacy dashboard controls are deliberately not mislabeled as versioned per-job operations. Rust advertises its existing durable create/status/control/checkpoint/resume implementation. The adapter rejects job-list responses that omit any capability flag, so the frontend can gate actions without guessing from the backend name. This is explicit capability reporting, not lifecycle parity.
