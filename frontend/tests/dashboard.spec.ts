@@ -206,9 +206,13 @@ test("resumes an interrupted job only after the exact candidate list is re-suppl
     body: JSON.stringify({ ...jobs, jobs: [{ id: "job-interrupted", status: "interrupted", algorithm: "sha256",
       progress: { completed: 4, total: 8, percent: 50 }, attempts: 4, matched: false, error: null }] })
   }));
-  await page.route("**/api/v1/jobs/job-interrupted", (route) => route.fulfill({
-    status: 404, contentType: "application/json", body: JSON.stringify({ api_version: 1, error: "job not found" })
-  }));
+  let interruptedJobDetailReads = 0;
+  await page.route("**/api/v1/jobs/job-interrupted", (route) => {
+    interruptedJobDetailReads += 1;
+    return route.fulfill({
+      status: 404, contentType: "application/json", body: JSON.stringify({ api_version: 1, error: "job not found" })
+    });
+  });
   await page.route("**/api/v1/jobs/job-interrupted/checkpoint", (route) => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify({
       version: 1, algorithm: "sha256", target: "abc", salt: null, next_index: 4,
@@ -225,6 +229,8 @@ test("resumes an interrupted job only after the exact candidate list is re-suppl
   });
   await page.goto("/");
   await page.getByRole("button", { name: /sha256.*job-interrupted/ }).click();
+  expect(interruptedJobDetailReads).toBe(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByRole("button", { name: "Load checkpoint" }).click();
   await expect(page.getByRole("heading", { name: "Resume from checkpoint" })).toBeVisible();
   await page.getByLabel(/Original candidate list/).fill("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
