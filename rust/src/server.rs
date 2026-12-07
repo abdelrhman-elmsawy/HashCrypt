@@ -1,6 +1,8 @@
 use axum::{
-    extract::{DefaultBodyLimit, Json, Path},
-    http::StatusCode,
+    extract::{DefaultBodyLimit, Json, Path, Request, State},
+    http::{header::AUTHORIZATION, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
     routing::{get, post},
     Router,
 };
@@ -272,6 +274,41 @@ async fn list_persisted_jobs() -> Result<Json<JobHistoryResponse>, (StatusCode, 
         }
     }
     Ok(Json(JobHistoryResponse { jobs: rows }))
+}
+
+#[derive(Clone, Default)]
+struct ApiAuthConfig {
+    token: Option<String>,
+}
+
+fn constant_time_token_eq(provided: &str, expected: &str) -> bool {
+    let provided = provided.as_bytes();
+    let expected = expected.as_bytes();
+    let mut difference = provided.len() ^ expected.len();
+    for index in 0..provided.len().max(expected.len()) {
+        difference |= usize::from(
+            provided.get(index).copied().unwrap_or(0)
+                ^ expected.get(index).copied().unwrap_or(0)
+        );
+    }
+    difference == 0 && !expected.is_empty()
+}
+
+async fn require_api_token(
+    State(config): State<ApiAuthConfig>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if let Some(expected) = config.token.as_deref() {
+        let provided = request.headers()
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "));
+        if !provided.map(|value| constant_time_token_eq(value, expected)).unwrap_or(false) {
+            return (StatusCode::UNAUTHORIZED, "missing or invalid API bearer token").into_response();
+        }
+    }
+    next.run(request).await
 }
 
 type JobStore = Arc<Mutex<HashMap<String, JobRecord>>>;
@@ -822,6 +859,10 @@ async fn identify(
 }
 
 pub fn router() -> Router {
+    router_with_auth(std::env::var("HASHCRYPT_API_TOKEN").ok())
+}
+
+fn router_with_auth(token: Option<String>) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .route("/api/formats", get(formats))
@@ -838,6 +879,9 @@ pub fn router() -> Router {
         .route("/api/jobs/:id/checkpoint", get(job_checkpoint))
         .route("/api/jobs/resume", post(resume_job))
         .layer(DefaultBodyLimit::max(72 * 1024 * 1024))
+        .route_layer(middleware::from_fn_with_state(
+            ApiAuthConfig { token }, require_api_token,
+        ))
 }
 
 #[cfg(test)]
@@ -845,6 +889,37 @@ mod tests {
     use super::*;
     use axum::{body::{to_bytes, Body}, http::Request};
     use tower::ServiceExt;
+
+    #[test]
+    fn bearer_token_comparison_rejects_empty_and_mismatched_values() {
+        assert!(constant_time_token_eq("0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef"));
+        assert!(!constant_time_token_eq("", "0123456789abcdef0123456789abcdef"));
+        assert!(!constant_time_token_eq("0123456789abcdef0123456789abcdeg", "0123456789abcdef0123456789abcdef"));
+        assert!(!constant_time_token_eq("short", "0123456789abcdef0123456789abcdef"));
+    }
+
+    #[tokio::test]
+    async fn configured_api_token_is_required_for_all_routes() {
+        let protected = router_with_auth(Some("0123456789abcdef0123456789abcdef".to_string()));
+        let missing = protected.clone().oneshot(
+            Request::builder().uri("/api/formats").body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(missing.status(), StatusCode::UNAUTHORIZED);
+
+        let invalid = protected.clone().oneshot(
+            Request::builder().uri("/api/formats")
+                .header(AUTHORIZATION, "Bearer wrong")
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(invalid.status(), StatusCode::UNAUTHORIZED);
+
+        let valid = protected.oneshot(
+            Request::builder().uri("/api/formats")
+                .header(AUTHORIZATION, "Bearer 0123456789abcdef0123456789abcdef")
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(valid.status(), StatusCode::OK);
+    }
 
     #[tokio::test]
     async fn health_and_catalog_endpoints_are_available() {
