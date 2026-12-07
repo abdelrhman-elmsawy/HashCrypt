@@ -351,6 +351,7 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
       body: JSON.stringify({ api_version: 1, error: "Unmocked API route: " + method + " " + path }) });
   });
   await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Wordlists" })).toBeVisible();
   await expect(page.locator(".wordlist-dropzone input")).toBeVisible();
   await page.locator(".wordlist-dropzone input").setInputFiles({
