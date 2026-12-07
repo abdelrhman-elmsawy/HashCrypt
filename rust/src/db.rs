@@ -262,6 +262,14 @@ pub fn open(path: Option<&Path>) -> Result<Connection> {
     }
     let connection = Connection::open(&path)
         .with_context(|| format!("could not open audit database {}", path.display()))?;
+    // Audit databases contain hashes, job targets, and checkpoint metadata.
+    // Match Python's POSIX protection before SQLite creates WAL/SHM sidecars.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+            .with_context(|| format!("could not restrict audit database permissions for {}", path.display()))?;
+    }
     connection.pragma_update(None, "journal_mode", "WAL")?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
     connection.execute_batch(SCHEMA)?;
@@ -499,6 +507,19 @@ pub fn stats(connection: &Connection) -> Result<AuditStats> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[cfg(unix)]
+    #[test]
+    fn audit_database_file_permissions_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("private-audit.db");
+        let connection = open(Some(&path)).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        drop(connection);
+    }
 
     #[test]
     fn async_job_schema_migrates_older_snapshot_tables() {
