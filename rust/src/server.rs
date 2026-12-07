@@ -428,7 +428,7 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
             return Err((StatusCode::BAD_REQUEST, "salt must contain between 1 and 1,024 bytes".to_string()));
         }
         if !salted {
-            return Err(api_v1_error(StatusCode::BAD_REQUEST, "salt is only valid for salted digest formats"));
+            return Err((StatusCode::BAD_REQUEST, "salt is only valid for salted formats".to_string()));
         }
     } else if salted {
         return Err((StatusCode::BAD_REQUEST, "salt is required for this format".to_string()));
