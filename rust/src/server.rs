@@ -12,6 +12,8 @@ use crate::{digest_hex, expected_hex_len, identify_hash, normalize_algorithm, FO
 struct HashRequest {
     algorithm: String,
     value: String,
+    #[serde(default)]
+    salt: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -62,6 +64,14 @@ fn format_label(name: &str) -> &'static str {
         "ripemd160" => "RIPEMD-160",
         "blake2b" => "BLAKE2b-512",
         "blake2s" => "BLAKE2s-256",
+        "md5_pass_salt" => "MD5(pass + salt)",
+        "md5_salt_pass" => "MD5(salt + pass)",
+        "sha1_pass_salt" => "SHA-1(pass + salt)",
+        "sha1_salt_pass" => "SHA-1(salt + pass)",
+        "sha256_pass_salt" => "SHA-256(pass + salt)",
+        "sha256_salt_pass" => "SHA-256(salt + pass)",
+        "sha512_pass_salt" => "SHA-512(pass + salt)",
+        "sha512_salt_pass" => "SHA-512(salt + pass)",
         _ => "Unknown",
     }
 }
@@ -75,6 +85,9 @@ fn format_family(name: &str) -> &'static str {
         "sha3_224" | "sha3_256" | "sha3_384" | "sha3_512" => "sha3",
         "ripemd160" => "ripemd",
         "blake2b" | "blake2s" => "blake2",
+        "md5_pass_salt" | "md5_salt_pass" => "md",
+        "sha1_pass_salt" | "sha1_salt_pass" => "sha1",
+        "sha256_pass_salt" | "sha512_pass_salt" | "sha256_salt_pass" | "sha512_salt_pass" => "sha2",
         _ => "other",
     }
 }
@@ -86,15 +99,18 @@ async fn health() -> Json<serde_json::Value> {
 async fn formats() -> Json<FormatResponse> {
     Json(FormatResponse {
         backend: "rust",
-        formats: FORMATS.iter().copied().map(|name| FormatEntry {
-            name,
-            label: format_label(name),
-            family: format_family(name),
-            mode: "digest",
-            digest_length: expected_hex_len(name).expect("registered formats have known lengths"),
-            candidate_search: true,
-            supports_hashlist: true,
-            candidate_limit: None,
+        formats: FORMATS.iter().copied().map(|name| {
+            let salted = name.ends_with("_pass_salt") || name.ends_with("_salt_pass");
+            FormatEntry {
+                name,
+                label: format_label(name),
+                family: format_family(name),
+                mode: if salted { "salted" } else { "digest" },
+                digest_length: expected_hex_len(name).expect("registered formats have known lengths"),
+                candidate_search: !salted,
+                supports_hashlist: !salted,
+                candidate_limit: None,
+            }
         }).collect(),
     })
 }
@@ -104,8 +120,17 @@ async fn hash(
 ) -> Result<Json<HashResponse>, (StatusCode, String)> {
     let algorithm = normalize_algorithm(&request.algorithm)
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
-    let digest = digest_hex(algorithm, request.value.as_bytes())
-        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    let salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
+    let digest = if salted {
+        let salt = request.salt.as_deref().filter(|value| !value.is_empty())
+            .ok_or_else(|| (StatusCode::BAD_REQUEST, "salt is required for this format".to_string()))?;
+        crate::salted_digest_hex(algorithm, &request.value, salt)
+    } else {
+        if request.salt.is_some() {
+            return Err((StatusCode::BAD_REQUEST, "salt is only valid for salted formats".to_string()));
+        }
+        digest_hex(algorithm, request.value.as_bytes())
+    }.map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
     Ok(Json(HashResponse {
         algorithm: algorithm.to_string(),
         digest,
@@ -180,6 +205,33 @@ mod tests {
             value["digest"],
             "4634270f707b6a54daae7530460842e20e37ed265ceee9a43e8924aa"
         );
+    }
+
+    #[tokio::test]
+    async fn salted_hash_requires_salt_and_respects_concatenation_order() {
+        let missing_salt = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/hash")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"algorithm":"md5_pass_salt","value":"hashcrypt"}"#))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(missing_salt.status(), StatusCode::BAD_REQUEST);
+
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/hash")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"algorithm":"md5_pass_salt","value":"hashcrypt","salt":"pepper"}"#))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["algorithm"], "md5_pass_salt");
+        assert_eq!(value["digest"], crate::digest_hex("md5", b"hashcryptpepper").unwrap());
     }
 
     #[tokio::test]
