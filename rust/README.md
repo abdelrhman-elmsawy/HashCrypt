@@ -26,6 +26,7 @@ hashcrypt-rs hashlist --file targets.txt --wordlist words.txt
 hashcrypt-rs history
 hashcrypt-rs stats
 hashcrypt-rs export --format json --output audit.json
+hashcrypt-rs export --format csv --algo md5 --status recovered --query deadbeef --from-date 2026-12-01 --to-date 2026-12-07 --output md5-recovered.csv
 hashcrypt-rs history --decrypt-plaintext
 hashcrypt-rs export --format json --output recovered.json --decrypt-plaintext
 hashcrypt-rs serve --bind 127.0.0.1:5001
@@ -34,6 +35,7 @@ hashcrypt-rs serve --bind 127.0.0.1:5001
 The Rust backend stores audit entries in the same SQLite table layout as the Python application. It honors `HASHCRYPT_DATA_DIR` and uses `audit_log.db` within that directory. The explicit `--db` option is available for CLI audit commands.
 
 Brute-force candidate budgets default to 1,000,000 and have a hard maximum of 10,000,000. Charset input is limited to 32 unique characters and candidate lengths to 1–8.
+The `export` command supports `--algo`, `--status`, `--query`, `--from-date`, and `--to-date` filters; date bounds are inclusive UTC calendar dates in `YYYY-MM-DD` format.
 
 Recovered plaintext is never stored in cleartext by the Rust CLI. Add `--encrypt-plaintext` to `crack` or `hashlist` to store the shared Python-compatible `HCPT v1` AES-256-GCM envelope. Use `--decrypt-plaintext` with `history` or `export` to decrypt it. The passphrase is prompted without terminal echo; the optional `HASHCRYPT_ENCRYPTION_PASSPHRASE` environment variable is supported for automation. The envelope uses PBKDF2-HMAC-SHA256 with 600,000 iterations and authenticates the algorithm and target hash as associated data.
 
@@ -51,6 +53,6 @@ The API intentionally refuses non-loopback bind addresses until a remote authent
 
 The current native digest core includes MD4, MD5, NTLM, SHA-1, SHA-2, SHA-3, RIPEMD-160 and BLAKE2b/BLAKE2s, plus mixed-format dictionary hashlist parsing/search.
 
-This is an incremental backend, not full Python/Rust parity yet. It does **not** currently implement adaptive bcrypt/sha512crypt/phpass, LM, external-salt formats, brute-force search, pause/resume/checkpoint recovery, remote authenticated hosting, or the Python dashboard UI. Encrypted audit storage is compatible with Python, but full feature parity is not complete. Continue using the Python backend for those features.
+This is an incremental backend, not full Python/Rust parity yet. It does **not** currently implement adaptive bcrypt/sha512crypt/phpass, LM, external-salt formats, pause/resume/checkpoint recovery, remote authenticated hosting, or the Python dashboard UI. It supports bounded dictionary and brute-force searches only for the digest formats listed above. Encrypted audit storage and filtered CSV/JSON history export are compatible with Python, but full feature parity is not complete. Continue using the Python backend for the unsupported features.
 
 The Rust crate is deliberately isolated so adding it does not replace or alter the existing Python engine.
