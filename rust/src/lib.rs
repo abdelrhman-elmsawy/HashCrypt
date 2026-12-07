@@ -1154,6 +1154,20 @@ mod tests {
                 "salted digest parity failed for {algorithm}"
             );
         }
+
+        let adaptive = fixture["adaptive"].as_array().expect("adaptive vectors array");
+        assert_eq!(adaptive.len(), 2, "LM and PHPass known-answer vectors must be covered");
+        for vector in adaptive {
+            let algorithm = vector["algorithm"].as_str().expect("algorithm");
+            let password = vector["password"].as_str().expect("password");
+            let target = vector["target"].as_str().expect("target");
+            let verified = match algorithm {
+                "lm" => verify_lm_candidate(password, target).unwrap(),
+                "phpass" => verify_phpass_candidate(password, target).unwrap(),
+                other => panic!("unexpected shared adaptive vector: {other}"),
+            };
+            assert!(verified, "adaptive known-answer vector failed for {algorithm}");
+        }
     }
 
 }
