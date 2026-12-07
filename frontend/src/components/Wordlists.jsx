@@ -115,7 +115,7 @@ export default function Wordlists({ adapter, onImport, onClear, currentWordlist 
     <section className="panel wordlist-library-panel">
       <div className="panel-head"><h2>Saved server library</h2><button className="secondary-button" type="button" onClick={refreshLibrary} disabled={libraryLoading}>{libraryLoading ? "Refreshing…" : "Refresh library"}</button></div>
       <div className="panel-body">
-        {libraryError && <p className="form-error" role="alert">{libraryError}</p>}
+        {libraryError && <p className="form-error" role="status">{libraryError}</p>}
         {libraryLoading ? <p className="empty-state">Loading saved wordlists…</p> : wordlists.length === 0 ? <p className="empty-state">No saved wordlists in this backend yet.</p> : <div className="wordlist-library-list">
           {wordlists.map((item) => <div className="wordlist-library-item" key={item.id}>
             <div className="wordlist-library-meta"><strong>{item.name}</strong><span>{item.entries.toLocaleString()} entries · {(item.bytes / 1024).toFixed(1)} KiB</span></div>
