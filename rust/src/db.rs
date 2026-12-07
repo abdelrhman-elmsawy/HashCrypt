@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS async_jobs (
     total_candidates INTEGER NOT NULL,
     next_index INTEGER NOT NULL,
     attempts INTEGER NOT NULL,
+    matched INTEGER NOT NULL DEFAULT 0,
     checkpoint_json TEXT NOT NULL,
     error TEXT,
     created_at TEXT NOT NULL,
@@ -61,6 +62,7 @@ pub struct JobHistoryRow {
     pub total_candidates: i64,
     pub next_index: i64,
     pub attempts: i64,
+    pub matched: bool,
     pub checkpoint_json: String,
     pub error: Option<String>,
     pub created_at: String,
@@ -76,6 +78,7 @@ pub fn save_job_snapshot(
     total_candidates: usize,
     next_index: usize,
     attempts: usize,
+    matched: bool,
     checkpoint_json: &str,
     error: Option<&str>,
 ) -> Result<()> {
@@ -83,14 +86,14 @@ pub fn save_job_snapshot(
     connection.execute(
         r#"INSERT INTO async_jobs
            (id, status, algorithm, target, total_candidates, next_index, attempts,
-            checkpoint_json, error, created_at, updated_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
+            matched, checkpoint_json, error, created_at, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
            ON CONFLICT(id) DO UPDATE SET status=excluded.status,
              next_index=excluded.next_index, attempts=excluded.attempts,
-             checkpoint_json=excluded.checkpoint_json, error=excluded.error,
-             updated_at=excluded.updated_at"#,
+             matched=excluded.matched, checkpoint_json=excluded.checkpoint_json,
+             error=excluded.error, updated_at=excluded.updated_at"#,
         params![id, status, algorithm, target, total_candidates as i64,
-            next_index as i64, attempts as i64, checkpoint_json, error, now],
+            next_index as i64, attempts as i64, if matched { 1 } else { 0 }, checkpoint_json, error, now],
     )?;
     Ok(())
 }
@@ -98,14 +101,15 @@ pub fn save_job_snapshot(
 pub fn get_job_history(connection: &Connection, id: &str) -> Result<Option<JobHistoryRow>> {
     connection.query_row(
         r#"SELECT id, status, algorithm, target, total_candidates, next_index,
-                  attempts, checkpoint_json, error, created_at, updated_at
+                  attempts, matched, checkpoint_json, error, created_at, updated_at
            FROM async_jobs WHERE id=?1"#,
         params![id],
         |row| Ok(JobHistoryRow {
             id: row.get(0)?, status: row.get(1)?, algorithm: row.get(2)?,
             target: row.get(3)?, total_candidates: row.get(4)?, next_index: row.get(5)?,
-            attempts: row.get(6)?, checkpoint_json: row.get(7)?, error: row.get(8)?,
-            created_at: row.get(9)?, updated_at: row.get(10)?,
+            attempts: row.get(6)?, matched: row.get::<_, i64>(7)? != 0,
+            checkpoint_json: row.get(8)?, error: row.get(9)?,
+            created_at: row.get(10)?, updated_at: row.get(11)?,
         }),
     ).optional().map_err(Into::into)
 }
@@ -419,9 +423,9 @@ mod tests {
         let connection = open(Some(&directory.path().join("jobs.db"))).unwrap();
         let checkpoint = r#"{"version":1,"candidate_fingerprint":"abc"}"#;
         save_job_snapshot(&connection, "hc-test", "running", "sha256", "target",
-            3, 1, 1, checkpoint, None).unwrap();
+            3, 1, 1, false, checkpoint, None).unwrap();
         save_job_snapshot(&connection, "hc-test", "paused", "sha256", "target",
-            3, 2, 2, checkpoint, Some("paused by test")).unwrap();
+            3, 2, 2, false, checkpoint, Some("paused by test")).unwrap();
         let rows = list_job_history(&connection, 10).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].status, "paused");
