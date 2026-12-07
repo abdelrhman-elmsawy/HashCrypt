@@ -926,6 +926,7 @@ else:
             backend="python",
             capabilities={
                 "read": True,
+                "read_detail": False,
                 "create": False,
                 "pause": False,
                 "resume": False,
