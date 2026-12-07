@@ -139,7 +139,9 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
     {checkpoint && capabilities?.resume && !checkpoint.found && <section className="panel resume-panel" aria-labelledby="resume-job-heading">
       <div className="panel-head"><h2 id="resume-job-heading">Resume from checkpoint</h2><span className="tag">Exact list required</span></div>
       <div className="panel-body"><form className="tool-form" onSubmit={resume}>
-        <label htmlFor="resume-candidates">Original candidate list, same order and exact values</label><textarea id="resume-candidates" rows="5" value={resumeCandidates} onChange={(event) => setResumeCandidates(event.target.value)} required maxLength={1048576} placeholder="Paste the original candidate list, one per line" />
+        <label htmlFor="resume-candidates">Original candidate list, same order and exact values</label>
+        {wordlist && <div className="imported-wordlist"><span>{wordlist.name} · {wordlist.entries.length.toLocaleString()} entries loaded</span><button className="secondary-button" type="button" onClick={() => { setResumeCandidates(wordlist.entries.join("\n")); setMessage("Loaded " + wordlist.name + " into the resume form. The backend will verify its exact order and contents."); }}>Use imported wordlist for resume</button></div>}
+        <textarea id="resume-candidates" rows="5" value={resumeCandidates} onChange={(event) => setResumeCandidates(event.target.value)} required maxLength={1048576} placeholder="Paste the original candidate list, one per line" />
         <button className="refresh-button" type="submit" disabled={!!busy || !resumeCandidates.trim()}>{busy === "resume" ? "Resuming…" : "Resume as new job"}</button>
       </form></div>
     </section>}
