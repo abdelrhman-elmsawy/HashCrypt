@@ -1156,7 +1156,7 @@ mod tests {
         }
 
         let adaptive = fixture["adaptive"].as_array().expect("adaptive vectors array");
-        assert_eq!(adaptive.len(), 2, "LM and PHPass known-answer vectors must be covered");
+        assert_eq!(adaptive.len(), 4, "LM, PHPass, bcrypt, and SHA-512crypt vectors must be covered");
         for vector in adaptive {
             let algorithm = vector["algorithm"].as_str().expect("algorithm");
             let password = vector["password"].as_str().expect("password");
@@ -1164,6 +1164,8 @@ mod tests {
             let verified = match algorithm {
                 "lm" => verify_lm_candidate(password, target).unwrap(),
                 "phpass" => verify_phpass_candidate(password, target).unwrap(),
+                "bcrypt" => verify_bcrypt_candidate(password, target).unwrap(),
+                "sha512crypt" => verify_sha512crypt_candidate(password, target).unwrap(),
                 other => panic!("unexpected shared adaptive vector: {other}"),
             };
             assert!(verified, "adaptive known-answer vector failed for {algorithm}");
