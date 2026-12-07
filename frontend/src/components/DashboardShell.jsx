@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AuditJobs from "./AuditJobs.jsx";
 import AuditHistory from "./AuditHistory.jsx";
+import Wordlists from "./Wordlists.jsx";
 import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2 } from "lucide-react";
 const navigation = [{ label: "Overview", icon: Gauge, active: true, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }];
 export default function DashboardShell() {
   const [data, setData] = useState({ loading: true, error: "", backend: "", formats: [], jobs: [], capabilities: null });
   const [refreshing, setRefreshing] = useState(false);
+  const [wordlist, setWordlist] = useState(null);
   const [identifyInput, setIdentifyInput] = useState("");
   const [identifyResult, setIdentifyResult] = useState(null);
   const [identifyError, setIdentifyError] = useState("");
@@ -74,7 +76,7 @@ export default function DashboardShell() {
           {data.loading ? <p className="empty-state">Reading backend capabilities…</p> : data.error || !data.capabilities ? <p className="empty-state">Capabilities will appear when the API is connected.</p> : <div className="capability-list">{Object.entries(data.capabilities).map(([name, enabled]) => <div className="capability-row" key={name}><span>{name.replaceAll("_", " ")}</span>{enabled ? <CheckCircle2 size={16} className="capability-on" /> : <span className="capability-off">Not supported</span>}</div>)}</div>}
           <div className="quick-card"><h3>Read-only integration</h3><p>This milestone reads the server-authoritative format catalog and job snapshots. No job actions are triggered from this screen.</p></div>
         </div></section></div>
-        <AuditJobs id="audit-jobs" adapter={adapter} jobs={data.jobs} capabilities={data.capabilities} loading={data.loading} error={data.error} onRefresh={load} />
+        <AuditJobs adapter={adapter} jobs={data.jobs} capabilities={data.capabilities} loading={data.loading} error={data.error} onRefresh={load} wordlist={wordlist} />
         <section className="analysis-section" id="hash-analysis" aria-labelledby="analysis-heading">
           <div className="section-heading"><div><div className="eyebrow">TOOLS</div><h2 id="analysis-heading">Hash analysis</h2><p>Identify a digest format or calculate a digest using the connected backend.</p></div></div>
           <div className="analysis-grid">
@@ -99,7 +101,7 @@ export default function DashboardShell() {
           </div>
           <p className="tool-disclaimer">These tools analyze supplied values only. They do not attempt password recovery or start audit jobs.</p>
         </section>
-        <section className="panel placeholder-panel" id="wordlists"><div className="panel-head"><h2>Wordlists</h2><span className="tag">Not integrated</span></div><div className="panel-body"><p className="empty-state">Wordlist management remains in the existing Flask dashboard until its API contract is migrated.</p></div></section>
+        <Wordlists currentWordlist={wordlist} onImport={setWordlist} onClear={() => setWordlist(null)} />
         <AuditHistory adapter={adapter} backend={data.backend} connectionLoading={data.loading} />
       </section></main></div>;
 }
