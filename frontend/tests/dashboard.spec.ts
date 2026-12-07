@@ -344,13 +344,14 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
   await page.locator(".wordlist-dropzone input").setInputFiles({
     name: "team-audit.txt", mimeType: "text/plain", buffer: Buffer.from("alpha\\nbeta\\n")
   });
+  await expect(page.locator(".wordlist-loaded")).toBeVisible();
   await expect(page.getByRole("button", { name: "Save to server library" })).toBeVisible();
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.getByText("Saved team-audit.txt to the server library.")).toBeVisible();
   await expect(page.locator(".wordlist-library-list").getByText("team-audit.txt", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Use in audit" })).toBeVisible();
   await page.getByRole("button", { name: "Use in audit" }).click();
-  await expect(page.locator("#job-candidates")).toHaveValue("alpha\\nbeta");
+  await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta\n");
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("No saved wordlists in this backend yet.")).toBeVisible();
 });
