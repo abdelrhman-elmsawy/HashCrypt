@@ -211,6 +211,17 @@ jobs:
           assert payload[0]["target_hash"] == os.environ.get("HASHCRYPT_BRUTE_TARGET")
           print("Rust filtered CSV/JSON history export smoke test passed")
           PY
+          cargo run --quiet --manifest-path rust/Cargo.toml -- clear-history --db "$db" > "$tmp/clear.txt"
+          grep -q 'Deleted ' "$tmp/clear.txt"
+          python - <<'PY'
+          import os
+          from hashcrypt.storage import AuditDB
+          db = AuditDB(os.environ["HASHCRYPT_INTEROP_DB"])
+          assert db.history(limit=None) == []
+          assert db.stats()["wordlists_tracked"] == 0
+          db.close()
+          print("Rust transactional clear-history smoke test passed")
+          PY
 
   distributions:
     name: Build release distributions
