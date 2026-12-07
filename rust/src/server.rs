@@ -56,6 +56,12 @@ struct BcryptSearchRequest {
 }
 
 #[derive(Debug, Deserialize)]
+struct Sha512cryptSearchRequest {
+    target: String,
+    candidates: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct IdentifyRequest {
     value: String,
 }
@@ -80,6 +86,7 @@ fn format_label(name: &str) -> &'static str {
         "blake2b" => "BLAKE2b-512",
         "blake2s" => "BLAKE2s-256",
         "bcrypt" => "bcrypt",
+        "sha512crypt" => "SHA-512crypt",
         "md5_pass_salt" => "MD5(pass + salt)",
         "md5_salt_pass" => "MD5(salt + pass)",
         "sha1_pass_salt" => "SHA-1(pass + salt)",
@@ -101,6 +108,7 @@ fn format_family(name: &str) -> &'static str {
         "sha3_224" | "sha3_256" | "sha3_384" | "sha3_512" => "sha3",
         "ripemd160" => "ripemd",
         "blake2b" | "blake2s" => "blake2",
+        "sha512crypt" => "sha512crypt",
         "md5_pass_salt" | "md5_salt_pass" => "md",
         "sha1_pass_salt" | "sha1_salt_pass" => "sha1",
         "sha256_pass_salt" | "sha512_pass_salt" | "sha256_salt_pass" | "sha512_salt_pass" => "sha2",
@@ -133,6 +141,17 @@ async fn formats() -> Json<FormatResponse> {
         family: "bcrypt",
         mode: "adaptive",
         digest_length: 60,
+        supports_hashing: false,
+        candidate_search: true,
+        supports_hashlist: false,
+        candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
+    });
+    entries.push(FormatEntry {
+        name: "sha512crypt",
+        label: "SHA-512crypt",
+        family: "sha512crypt",
+        mode: "adaptive",
+        digest_length: 86,
         supports_hashing: false,
         candidate_search: true,
         supports_hashlist: false,
@@ -200,6 +219,25 @@ async fn bcrypt_search(
     Ok(Json(result))
 }
 
+async fn sha512crypt_search(
+    Json(request): Json<Sha512cryptSearchRequest>,
+) -> Result<Json<hashcrypt_rs::SearchResult>, (StatusCode, String)> {
+    if request.candidates.is_empty()
+        || request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!(
+                "candidates must contain between 1 and {} entries",
+                hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+            ),
+        ));
+    }
+    let result = hashcrypt_rs::search_sha512crypt_wordlist(&request.target, &request.candidates)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    Ok(Json(result))
+}
+
 async fn identify(
     Json(request): Json<IdentifyRequest>,
 ) -> Json<hashcrypt_rs::Identification> {
@@ -213,6 +251,7 @@ pub fn router() -> Router {
         .route("/api/hash", post(hash))
         .route("/api/crack/salted", post(salted_search))
         .route("/api/crack/bcrypt", post(bcrypt_search))
+        .route("/api/crack/sha512crypt", post(sha512crypt_search))
         .route("/api/identify", post(identify))
 }
 
@@ -263,6 +302,13 @@ mod tests {
         assert_eq!(bcrypt["candidate_search"], true);
         assert_eq!(bcrypt["supports_hashlist"], false);
         assert_eq!(bcrypt["candidate_limit"], 128);
+        let sha512crypt = formats.iter().find(|item| item["name"] == "sha512crypt").unwrap();
+        assert_eq!(sha512crypt["mode"], "adaptive");
+        assert_eq!(sha512crypt["digest_length"], 86);
+        assert_eq!(sha512crypt["supports_hashing"], false);
+        assert_eq!(sha512crypt["candidate_search"], true);
+        assert_eq!(sha512crypt["supports_hashlist"], false);
+        assert_eq!(sha512crypt["candidate_limit"], 128);
     }
 
     #[tokio::test]
@@ -372,6 +418,45 @@ mod tests {
                 .header("content-type", "application/json")
                 .body(Body::from(serde_json::json!({
                     "target": target,
+                    "candidates": oversized
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn sha512crypt_search_endpoint_returns_match_and_enforces_candidate_limit() {
+        use sha_crypt::PasswordHasher;
+        let target = sha_crypt::ShaCrypt::SHA512
+            .hash_password_with_salt(b"hashcrypt-vector", b"api-salt")
+            .unwrap();
+        let target_text = target.as_str().to_string();
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/crack/sha512crypt")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "target": target_text,
+                    "candidates": ["wrong", "hashcrypt-vector", "later"]
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["attempts"], 2);
+        assert_eq!(value["matches"][0]["candidate"], "hashcrypt-vector");
+
+        let oversized = vec!["x"; hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES + 1];
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/crack/sha512crypt")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "target": target_text,
                     "candidates": oversized
                 }).to_string()))
                 .unwrap()
