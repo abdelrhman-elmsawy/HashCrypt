@@ -243,6 +243,35 @@ test("resumes an interrupted job only after the exact candidate list is re-suppl
 });
 
 
+test("reuses an imported wordlist to prepare an interrupted-job resume", async ({ page }) => {
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...jobs, jobs: [{ id: "job-interrupted", status: "interrupted", algorithm: "sha256",
+      progress: { completed: 2, total: 3, percent: 66.7 }, attempts: 2, matched: false, error: null }] })
+  }));
+  await page.route("**/api/v1/jobs/job-interrupted/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({
+      version: 1, algorithm: "sha256", target: "abc", salt: null, next_index: 2,
+      total_candidates: 3, attempts: 2, candidate_fingerprint: "ordered-list-fingerprint", found: false, matched: null
+    })
+  }));
+  await mockApi(page);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name: "original-list.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("first\nsecond\nthird\n")
+  });
+  await expect(page.locator(".wordlist-loaded").getByText("original-list.txt", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /sha256.*job-interrupted/ }).click();
+  await page.getByRole("button", { name: "Load checkpoint" }).click();
+  await expect(page.getByRole("heading", { name: "Resume from checkpoint" })).toBeVisible();
+  await page.getByRole("button", { name: "Use imported wordlist for resume" }).click();
+  await expect(page.getByLabel(/Original candidate list/)).toHaveValue("first\nsecond\nthird");
+  await expect(page.getByRole("status")).toContainText("backend will verify its exact order and contents");
+});
+
 test("renders and filters Rust audit history without exposing plaintext", async ({ page }) => {
   await mockApi(page);
   const historyRequests = [];
