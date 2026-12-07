@@ -162,6 +162,26 @@ jobs:
           assert rust_row["engine"] == "sequential"
           print("Python/Rust SQLite and HCPT AES-GCM interoperability passed")
           PY
+          brute_target="$(python -c "import hashlib; print(hashlib.md5(b'cab').hexdigest())")"
+          cargo run --quiet --manifest-path rust/Cargo.toml -- crack "$brute_target" --algo md5 --brute abc --lengths 3 3 --max-candidates 27 --db "$db" > "$tmp/brute.txt"
+          grep -q -- '-> cab' "$tmp/brute.txt"
+          python - <<'PY'
+          import hashlib
+          import os
+          from hashcrypt.storage import AuditDB
+          db = AuditDB(
+              os.environ["HASHCRYPT_INTEROP_DB"],
+              encryption_passphrase=os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"],
+          )
+          rows = db.history(limit=None)
+          db.close()
+          brute_target = hashlib.md5(b"cab").hexdigest()
+          brute_row = next(row for row in rows
+                           if row["hash_algo"] == "md5" and row["target_hash"] == brute_target)
+          assert brute_row["found"] == 1
+          assert brute_row["method"] == "bruteforce"
+          print("Rust bounded brute-force CLI smoke test passed")
+          PY
 
   distributions:
     name: Build release distributions
