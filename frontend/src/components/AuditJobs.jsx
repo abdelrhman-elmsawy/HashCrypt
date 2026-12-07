@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 function statusLabel(status) {
   return String(status || "unknown").replaceAll("_", " ");
@@ -16,6 +16,14 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [formError, setFormError] = useState("");
+
+  useEffect(() => {
+    if (wordlist && Array.isArray(wordlist.entries)) {
+      setJobCandidates(wordlist.entries.join("\n"));
+      setMessage("Loaded " + wordlist.name + " into the audit form.");
+      setFormError("");
+    }
+  }, [wordlist]);
 
   const candidatesFrom = (value) => { const normalized = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n$/, ""); return normalized.length ? normalized.split("\n") : []; };
   const run = async (label, action) => {
