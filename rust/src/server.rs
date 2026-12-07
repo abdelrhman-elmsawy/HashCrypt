@@ -219,6 +219,7 @@ enum JobStatus {
     Queued,
     Running,
     Paused,
+    Interrupted,
     Completed,
     Cancelled,
     Failed,
@@ -400,6 +401,7 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
         JobStatus::Queued => "queued",
         JobStatus::Running => "running",
         JobStatus::Paused => "paused",
+        JobStatus::Interrupted => "interrupted",
         JobStatus::Completed => "completed",
         JobStatus::Cancelled => "cancelled",
         JobStatus::Failed => "failed",
@@ -696,7 +698,7 @@ async fn run_job(id: String) {
             let Some(job) = store.get_mut(&id) else { return; };
             match job.status {
                 JobStatus::Paused => None,
-                JobStatus::Cancelled | JobStatus::Completed | JobStatus::Failed => return,
+                JobStatus::Interrupted | JobStatus::Cancelled | JobStatus::Completed | JobStatus::Failed => return,
                 JobStatus::Queued | JobStatus::Running => {
                     if job.next_index >= job.candidates.len() {
                         job.status = JobStatus::Completed;
@@ -852,14 +854,44 @@ async fn create_job(
 async fn job_status(
     Path(id): Path<String>,
 ) -> Result<Json<JobStatusResponse>, (StatusCode, String)> {
-    let store = job_store().lock().await;
-    let job = store.get(&id).ok_or_else(|| (StatusCode::NOT_FOUND, "job not found".to_string()))?;
+    {
+        let store = job_store().lock().await;
+        if let Some(job) = store.get(&id) {
+            return Ok(Json(JobStatusResponse {
+                id, status: job.status.clone(), algorithm: job.algorithm.clone(),
+                next_index: job.next_index, total_candidates: job.candidates.len(),
+                attempts: job.attempts, matched: job.matched.is_some(),
+                matched_candidate: job.matched.as_ref().map(|item| item.candidate.clone()),
+                error: job.error.clone(),
+            }));
+        }
+    }
+
+    let row = tokio::task::spawn_blocking(move || {
+        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
+        crate::db::get_job_history(&connection, &id).map_err(|error| error.to_string())
+    }).await.map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+      .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?
+      .ok_or_else(|| (StatusCode::NOT_FOUND, "job not found".to_string()))?;
+
+    let status = match row.status.as_str() {
+        "queued" | "running" | "interrupted" => JobStatus::Interrupted,
+        "paused" => JobStatus::Paused,
+        "completed" => JobStatus::Completed,
+        "cancelled" => JobStatus::Cancelled,
+        "failed" => JobStatus::Failed,
+        _ => return Err((StatusCode::INTERNAL_SERVER_ERROR, "stored job has an unknown status".to_string())),
+    };
     Ok(Json(JobStatusResponse {
-        id, status: job.status.clone(), algorithm: job.algorithm.clone(),
-        next_index: job.next_index, total_candidates: job.candidates.len(),
-        attempts: job.attempts, matched: job.matched.is_some(),
-        matched_candidate: job.matched.as_ref().map(|item| item.candidate.clone()),
-        error: job.error.clone(),
+        id: row.id,
+        status,
+        algorithm: row.algorithm,
+        next_index: row.next_index.max(0) as usize,
+        total_candidates: row.total_candidates.max(0) as usize,
+        attempts: row.attempts.max(0) as usize,
+        matched: row.matched,
+        matched_candidate: None,
+        error: row.error,
     }))
 }
 
