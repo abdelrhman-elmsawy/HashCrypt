@@ -889,7 +889,6 @@ else:
         return jsonify(api_version=1, algorithm=algorithm, digest=digest)
 
 
-    @app.route("/api/v1/identify", methods=["POST"])
     @app.route("/api/v1/jobs")
     def api_v1_jobs():
         """Expose the Python dashboard's single live job in the shared read-only shape."""
@@ -925,6 +924,7 @@ else:
         return jsonify(api_version=1, backend="python", jobs=jobs)
 
 
+    @app.route("/api/v1/identify", methods=["POST"])
     def api_v1_identify():
         """Return the versioned, backend-neutral raw-digest identification shape."""
         payload = request.get_json(silent=True)
