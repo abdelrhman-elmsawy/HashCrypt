@@ -314,6 +314,92 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn history_filters_match_algorithm_status_query_and_inclusive_dates() {
+        let directory = tempdir().unwrap();
+        let db_path = directory.path().join("filtered-audit.db");
+        let connection = open(Some(&db_path)).unwrap();
+        connection.execute(
+            r#"INSERT INTO crack_sessions
+               (ts_utc, hash_algo, target_hash, method, found, plaintext,
+                plaintext_encrypted, attempts, total_candidates, elapsed_sec,
+                rate_hps, workers, engine)
+               VALUES (?1, 'md5', 'deadbeef00112233445566778899aabb',
+                       'dictionary', 1, NULL, NULL, 4, 4, 0.1, 40.0,
+                       1, 'sequential')"#,
+            params!["2026-12-06 10:00:00 UTC"],
+        ).unwrap();
+        connection.execute(
+            r#"INSERT INTO crack_sessions
+               (ts_utc, hash_algo, target_hash, method, found, plaintext,
+                plaintext_encrypted, attempts, total_candidates, elapsed_sec,
+                rate_hps, workers, engine)
+               VALUES (?1, 'sha1', 'beef00112233445566778899aabbccddeeff0011',
+                       'dictionary', 0, NULL, NULL, 8, 8, 0.2, 40.0,
+                       1, 'sequential')"#,
+            params!["2026-12-05 10:00:00 UTC"],
+        ).unwrap();
+        connection.execute(
+            r#"INSERT INTO crack_sessions
+               (ts_utc, hash_algo, target_hash, method, found, plaintext,
+                plaintext_encrypted, attempts, total_candidates, elapsed_sec,
+                rate_hps, workers, engine)
+               VALUES (?1, 'md5', 'abcdef00112233445566778899aabbcc',
+                       'dictionary', 0, NULL, NULL, 5, 5, 0.1, 50.0,
+                       1, 'sequential')"#,
+            params!["2026-12-04 10:00:00 UTC"],
+        ).unwrap();
+
+        let md5 = history_filtered(&connection, None, HistoryFilters {
+            algorithm: Some("md5"), ..HistoryFilters::default()
+        }).unwrap();
+        assert_eq!(md5.len(), 2);
+
+        let failed = history_filtered(&connection, None, HistoryFilters {
+            status: Some("failed"), ..HistoryFilters::default()
+        }).unwrap();
+        assert_eq!(failed.len(), 2);
+
+        let substring = history_filtered(&connection, None, HistoryFilters {
+            query: Some("BEEF"), ..HistoryFilters::default()
+        }).unwrap();
+        assert_eq!(substring.len(), 2);
+
+        let bounded = history_filtered(&connection, None, HistoryFilters {
+            date_from: Some("2026-12-05"),
+            date_to: Some("2026-12-06"),
+            ..HistoryFilters::default()
+        }).unwrap();
+        assert_eq!(bounded.len(), 2);
+
+        let recovered_md5 = history_filtered(&connection, Some(1), HistoryFilters {
+            algorithm: Some("md5"),
+            status: Some("recovered"),
+            date_from: Some("2026-12-06"),
+            date_to: Some("2026-12-06"),
+            ..HistoryFilters::default()
+        }).unwrap();
+        assert_eq!(recovered_md5.len(), 1);
+        assert!(recovered_md5[0].found);
+    }
+
+    #[test]
+    fn history_filters_reject_invalid_values() {
+        let directory = tempdir().unwrap();
+        let connection = open(Some(&directory.path().join("invalid-filter.db"))).unwrap();
+        assert!(history_filtered(&connection, None, HistoryFilters {
+            status: Some("unknown"), ..HistoryFilters::default()
+        }).is_err());
+        assert!(history_filtered(&connection, None, HistoryFilters {
+            date_from: Some("12/06/2026"), ..HistoryFilters::default()
+        }).is_err());
+        assert!(history_filtered(&connection, None, HistoryFilters {
+            date_from: Some("2026-12-07"),
+            date_to: Some("2026-12-06"),
+            ..HistoryFilters::default()
+        }).is_err());
+    }
+
+    #[test]
     fn python_schema_can_be_opened_and_read() {
         let directory = tempdir().unwrap();
         let db_path = directory.path().join("audit_log.db");
