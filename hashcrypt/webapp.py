@@ -923,9 +923,9 @@ else:
     def _start_crack(form, resume_payload=None):
         h = (form.get("hash") or "").strip()
         if not h:
-            return jsonify(api_version=1, error="no hash supplied"), 400
+            return jsonify(error="no hash supplied"), 400
         if len(h) > 512 or not h.isprintable():
-            return jsonify(api_version=1, error="hash must be printable and no longer than 512 characters"), 400
+            return jsonify(error="hash must be printable and no longer than 512 characters"), 400
         try:
             threads = int(form.get("threads", 4) or 4)
             min_len = int(form.get("minlen", 1) or 1)
@@ -936,19 +936,19 @@ else:
             )
             candidate_budget = int(form.get("max_candidates", budget_default))
         except (TypeError, ValueError):
-            return jsonify(api_version=1, error="threads, candidate lengths, and candidate budget must be integers"), 400
+            return jsonify(error="threads, candidate lengths, and candidate budget must be integers"), 400
         if not 1 <= candidate_budget <= 10_000_000:
-            return jsonify(api_version=1, error="candidate budget must be between 1 and 10,000,000"), 400
+            return jsonify(error="candidate budget must be between 1 and 10,000,000"), 400
         if not 1 <= threads <= 16:
-            return jsonify(api_version=1, error="threads must be between 1 and 16"), 400
+            return jsonify(error="threads must be between 1 and 16"), 400
         if not 1 <= min_len <= max_len <= 8:
-            return jsonify(api_version=1, error="candidate lengths must satisfy 1 <= min <= max <= 8"), 400
+            return jsonify(error="candidate lengths must satisfy 1 <= min <= max <= 8"), 400
         algo_input = (form.get("algo") or "").strip() or None
         if algo_input:
             try:
                 algo_input = cracker.resolve_algorithm(algo_input)
             except (ValueError, KeyError):
-                return jsonify(api_version=1, error="unsupported algorithm"), 400
+                return jsonify(error="unsupported algorithm"), 400
         analysis = identifier.analyze_hash(h)
         if algo_input is None and analysis.crackable is None:
             return jsonify(
@@ -961,7 +961,7 @@ else:
         salt_in = (form.get("salt") or "").strip()
         salt_pos_in = (form.get("salt_pos") or "append").strip().lower()
         if salt_pos_in not in ("append", "prepend"):
-            return jsonify(api_version=1, error="salt position must be append or prepend"), 400
+            return jsonify(error="salt position must be append or prepend"), 400
 
         if isinstance(form.get("rules"), list):
             rules_in = form.get("rules")
@@ -974,39 +974,39 @@ else:
         rules_in = list(dict.fromkeys(rule for rule in rules_in if rule))
         unknown_rules = [rule for rule in rules_in if rule not in mutations.RULES]
         if unknown_rules:
-            return jsonify(api_version=1, error="unsupported mutation rule(s): " + ", ".join(unknown_rules)), 400
+            return jsonify(error="unsupported mutation rule(s): " + ", ".join(unknown_rules)), 400
         if algo_input in cracker.SALTED_ALGORITHMS:
             expected_position = cracker.salt_position_for_algorithm(algo_input)
             if not salt_in:
-                return jsonify(api_version=1, error="the selected salted format requires a salt value"), 400
+                return jsonify(error="the selected salted format requires a salt value"), 400
             salt_pos_in = expected_position
         if algo_input in cracker.SLOW_ALGOS and salt_in:
-            return jsonify(api_version=1, error="LM and adaptive formats do not accept an external salt"), 400
+            return jsonify(error="LM and adaptive formats do not accept an external salt"), 400
         for selected_algo in algorithms:
             try:
                 valid_target = cracker.validate_hash_target(h, selected_algo)
             except (RuntimeError, ValueError):
-                return jsonify(api_version=1, error="selected format is unavailable or invalid on this installation"), 400
+                return jsonify(error="selected format is unavailable or invalid on this installation"), 400
             if not valid_target:
-                return jsonify(api_version=1, error="target hash does not match the selected algorithm format"), 400
+                return jsonify(error="target hash does not match the selected algorithm format"), 400
 
         if len(charset_in) > 32:
-            return jsonify(api_version=1, error="charset must contain at most 32 characters"), 400
+            return jsonify(error="charset must contain at most 32 characters"), 400
         if len(set(charset_in)) != len(charset_in):
-            return jsonify(api_version=1, error="charset must not contain duplicate characters"), 400
+            return jsonify(error="charset must not contain duplicate characters"), 400
         planned_bruteforce = (
             cracker._keyspace_size(len(charset_in), min_len, max_len) * len(algorithms)
             if charset_in else 0
         )
         if planned_bruteforce > candidate_budget:
-            return jsonify(api_version=1, error=(
+            return jsonify(error=(
                 f"planned brute-force work ({planned_bruteforce:,}) exceeds the "
                 f"{candidate_budget:,}-candidate budget"
             )), 400
 
         with _job_lock:
             if _job.get("state") in ("starting", "running", "stopping", "paused"):
-                return jsonify(api_version=1, error="a crack job is already active — stop it first"), 409
+                return jsonify(error="a crack job is already active — stop it first"), 409
             _job.clear()
             _job.update({
                 "state": "starting", "target": h, "hash": h,
@@ -1026,7 +1026,7 @@ else:
                 _job["state"] = "error"
                 _job["error"] = ("wordlist path not found and no brute-force "
                                  "charset provided")
-                return jsonify(api_version=1, error=_job["error"]), 404
+                return jsonify(error=_job["error"]), 404
 
         stop_event = _job["stop_event"]
         config = {"hash": h, "algo": algo_input or "", "threads": threads,
@@ -1210,7 +1210,7 @@ else:
                 _job["error"] = (
                     "Could not start the crack worker. Check the server logs for details."
                 )
-            return jsonify(api_version=1, error="could not start the crack worker"), 503
+            return jsonify(error="could not start the crack worker"), 503
         return jsonify(state="running")
 
 
