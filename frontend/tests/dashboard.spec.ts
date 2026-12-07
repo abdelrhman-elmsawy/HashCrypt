@@ -23,6 +23,10 @@ async function mockApi(page) {
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: [] })
   }));
+  await page.route("**/api/v1/wordlists/**", (route) => route.fulfill({
+    status: 404, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, error: "Saved wordlist not found" })
+  }));
   await page.route("**/api/v1/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: null, history: [] })
