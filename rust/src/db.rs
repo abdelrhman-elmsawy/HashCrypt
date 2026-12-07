@@ -155,15 +155,22 @@ pub fn log_audit(
     Ok(())
 }
 
-pub fn history(connection: &Connection, limit: Option<usize>) -> Result<Vec<AuditRow>> {
-    let mut statement = connection.prepare(
-        r#"SELECT id, ts_utc, hash_algo, target_hash, method, found,
-                  plaintext, (plaintext_encrypted IS NOT NULL),
-                  attempts, total_candidates, elapsed_sec, rate_hps,
-                  workers, engine, wordlist, salt_used, user_note
-           FROM crack_sessions ORDER BY id DESC LIMIT COALESCE(?1, -1)"#,
-    )?;
-    let rows = statement.query_map(params![limit.map(|n| n as i64)], |row| {
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HistoryFilters<'a> {
+    pub algorithm: Option<&'a str>,
+    pub status: Option<&'a str>,
+    pub query: Option<&'a str>,
+    pub date_from: Option<&'a str>,
+    pub date_to: Option<&'a str>,
+}
+
+fn read_history_rows(
+    connection: &Connection,
+    sql: &str,
+    parameters: impl rusqlite::Params,
+) -> Result<Vec<AuditRow>> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map(parameters, |row| {
         Ok(AuditRow {
             id: row.get(0)?,
             ts_utc: row.get(1)?,
@@ -187,13 +194,87 @@ pub fn history(connection: &Connection, limit: Option<usize>) -> Result<Vec<Audi
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
 }
 
+pub fn history_filtered(
+    connection: &Connection,
+    limit: Option<usize>,
+    filters: HistoryFilters<'_>,
+) -> Result<Vec<AuditRow>> {
+    use chrono::{Duration, NaiveDate};
+
+    if let Some(value) = filters.status {
+        if !matches!(value, "all" | "recovered" | "failed") {
+            return Err(anyhow::anyhow!("status must be all, recovered, or failed"));
+        }
+    }
+    if let Some(value) = filters.date_from {
+        NaiveDate::parse_from_str(value, "%Y-%m-%d")
+            .map_err(|_| anyhow::anyhow!("from-date must use YYYY-MM-DD"))?;
+    }
+    let exclusive_to = if let Some(value) = filters.date_to {
+        let parsed = NaiveDate::parse_from_str(value, "%Y-%m-%d")
+            .map_err(|_| anyhow::anyhow!("to-date must use YYYY-MM-DD"))?;
+        Some((parsed + Duration::days(1)).format("%Y-%m-%d").to_string())
+    } else {
+        None
+    };
+    if let (Some(from), Some(to)) = (filters.date_from, filters.date_to) {
+        if from > to {
+            return Err(anyhow::anyhow!("from-date must not be later than to-date"));
+        }
+    }
+    if let Some(value) = limit {
+        if value == 0 || value > i64::MAX as usize {
+            return Err(anyhow::anyhow!("history limit must be a positive integer"));
+        }
+    }
+
+    let sql = r#"SELECT id, ts_utc, hash_algo, target_hash, method, found,
+                        plaintext, (plaintext_encrypted IS NOT NULL),
+                        attempts, total_candidates, elapsed_sec, rate_hps,
+                        workers, engine, wordlist, salt_used, user_note
+                 FROM crack_sessions
+                 WHERE (?1 IS NULL OR hash_algo = ?1)
+                   AND (?2 IS NULL OR ?2 = 'all'
+                        OR (?2 = 'recovered' AND found = 1)
+                        OR (?2 = 'failed' AND found = 0))
+                   AND (?3 IS NULL OR instr(lower(target_hash), lower(?3)) > 0)
+                   AND (?4 IS NULL OR ts_utc >= (?4 || ' 00:00:00 UTC'))
+                   AND (?5 IS NULL OR ts_utc < (?5 || ' 00:00:00 UTC'))
+                 ORDER BY id DESC LIMIT COALESCE(?6, -1)"#;
+    read_history_rows(
+        connection,
+        sql,
+        params![
+            filters.algorithm,
+            filters.status,
+            filters.query,
+            filters.date_from,
+            exclusive_to,
+            limit.map(|value| value as i64),
+        ],
+    )
+}
+
+pub fn history(connection: &Connection, limit: Option<usize>) -> Result<Vec<AuditRow>> {
+    history_filtered(connection, limit, HistoryFilters::default())
+}
+
 pub fn history_decrypted(
     connection: &Connection,
     limit: Option<usize>,
     passphrase: &str,
 ) -> Result<Vec<AuditRow>> {
+    history_decrypted_filtered(connection, limit, HistoryFilters::default(), passphrase)
+}
+
+pub fn history_decrypted_filtered(
+    connection: &Connection,
+    limit: Option<usize>,
+    filters: HistoryFilters<'_>,
+    passphrase: &str,
+) -> Result<Vec<AuditRow>> {
     hashcrypt_rs::crypto::validate_passphrase(passphrase)?;
-    let mut rows = history(connection, limit)?;
+    let mut rows = history_filtered(connection, limit, filters)?;
     for row in &mut rows {
         let envelope: Option<Vec<u8>> = connection.query_row(
             "SELECT plaintext_encrypted FROM crack_sessions WHERE id=?1",
