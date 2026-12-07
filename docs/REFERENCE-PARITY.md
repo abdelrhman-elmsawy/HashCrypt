@@ -45,7 +45,7 @@ The current Rust crate is a useful second implementation, but it is not yet a fu
 
 1. **Parity vectors and remaining Rust formats:** LM and the current adaptive formats now have bounded Rust implementations. Add shared Python/Rust known-answer vectors for every advertised format, then close remaining format-specific behavior gaps.
 2. **Job lifecycle hardening:** the Rust API now supports asynchronous jobs, pause/resume/cancel, SQLite job history, and portable checkpoints. Finish crash-boundary tests, checkpoint versioning, bounded retention, and audit-history integration; restart recovery intentionally requires the caller to re-submit the exact candidate list.
-3. **Rust API security:** keep non-loopback binding disabled. Add an explicit authenticated remote mode, token/session handling, and origin/CSRF protections appropriate to the chosen authentication mechanism before enabling remote access.
+3. **Rust API security:** optional bearer-token authentication is now available for local API use, and non-loopback binding remains disabled. Before any remote mode, add a separately reviewed TLS/reverse-proxy model, origin/CSRF protections, token lifecycle/rotation, and explicit deployment guidance.
 4. **Backend selection:** define one stable backend interface and configuration, and run the same contract tests against Python and Rust before exposing a user-facing switch.
 5. **Frontend architecture:** extract the dashboard into Astro/React/Tailwind with reusable components and browser-level tests, preserving the local/offline workflow, API behavior, accessibility, responsive layout, theme preference, and upload limits.
 6. **Release validation:** test Windows/Linux packages, setup/serve/uninstall flows, and release artifacts end-to-end.
