@@ -383,11 +383,13 @@ async fn run_job(id: String) {
             let Some(job) = store.get_mut(&id) else { return; };
             match job.status {
                 JobStatus::Paused => None,
-                JobStatus::Cancelled => return,
-                JobStatus::Completed | JobStatus::Failed => return,
+                JobStatus::Cancelled | JobStatus::Completed | JobStatus::Failed => return,
                 JobStatus::Queued | JobStatus::Running => {
                     if job.next_index >= job.candidates.len() {
                         job.status = JobStatus::Completed;
+                        let snapshot = job.clone();
+                        drop(store);
+                        let _ = persist_job_snapshot(id.clone(), snapshot).await;
                         return;
                     }
                     job.status = JobStatus::Running;
@@ -405,39 +407,51 @@ async fn run_job(id: String) {
         let verification = tokio::task::spawn_blocking(move || {
             verify_job_candidate(&algorithm, &target, salt.as_deref(), &candidate)
         }).await.map_err(|error| error.to_string()).and_then(|result| result);
-        let mut store = job_store().lock().await;
-        let Some(job) = store.get_mut(&id) else { return; };
-        if job.status == JobStatus::Cancelled {
-            return;
-        }
-        match verification {
-            Ok(found) => {
-                job.attempts += 1;
-                job.next_index = index + 1;
-                if let Some(mut item) = found {
-                    item.candidate_index = index;
-                    job.matched = Some(item);
-                    job.status = JobStatus::Completed;
-                    return;
-                }
-            }
-            Err(error) => {
-                job.error = Some(error);
-                job.status = JobStatus::Failed;
-                return;
-            }
-        }
-        if job.next_index >= job.candidates.len() {
-            job.status = JobStatus::Completed;
-            return;
-        }
-        drop(store);
-        if started.elapsed().as_secs() > 3600 {
+
+        let (snapshot, should_persist, finished) = {
             let mut store = job_store().lock().await;
-            if let Some(job) = store.get_mut(&id) {
+            let Some(job) = store.get_mut(&id) else { return; };
+            if job.status == JobStatus::Cancelled {
+                let snapshot = job.clone();
+                (snapshot, true, true)
+            } else {
+                match verification {
+                    Ok(found) => {
+                        job.attempts += 1;
+                        job.next_index = index + 1;
+                        if let Some(mut item) = found {
+                            item.candidate_index = index;
+                            job.matched = Some(item);
+                            job.status = JobStatus::Completed;
+                        } else if job.next_index >= job.candidates.len() {
+                            job.status = JobStatus::Completed;
+                        }
+                    }
+                    Err(error) => {
+                        job.error = Some(error);
+                        job.status = JobStatus::Failed;
+                    }
+                }
+                let finished = matches!(job.status, JobStatus::Completed | JobStatus::Failed);
+                let snapshot = job.clone();
+                (snapshot, finished || snapshot.attempts % 16 == 0, finished)
+            }
+        };
+        if should_persist {
+            let _ = persist_job_snapshot(id.clone(), snapshot).await;
+        }
+        if finished {
+            return;
+        }
+        if started.elapsed().as_secs() > 3600 {
+            let snapshot = {
+                let mut store = job_store().lock().await;
+                let Some(job) = store.get_mut(&id) else { return; };
                 job.error = Some("job exceeded the one-hour execution ceiling".to_string());
                 job.status = JobStatus::Failed;
-            }
+                job.clone()
+            };
+            let _ = persist_job_snapshot(id.clone(), snapshot).await;
             return;
         }
     }
