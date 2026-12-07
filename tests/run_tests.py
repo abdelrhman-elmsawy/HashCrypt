@@ -3769,6 +3769,13 @@ def t_dashboard_input_uploads():
                   and "path" not in listed_items[0],
                   f"status={listed.status_code}, body={listed.get_data(as_text=True)!r}")
 
+            detail = client.get(f"/api/v1/wordlists/{saved.get('id')}", headers=origin)
+            detail_payload = detail.get_json() or {}
+            check("v1 wordlist library retrieves saved content by opaque id",
+                  detail.status_code == 200 and detail_payload.get("content") == "# approved\nalpha\nbeta\n"
+                  and detail_payload.get("entries") == 2 and "path" not in detail_payload,
+                  f"status={detail.status_code}, body={detail.get_data(as_text=True)!r}")
+
             stored_path = os.path.join(
                 webapp._dashboard_upload_root(),
                 f"wordlist-{saved.get('id')}-{saved.get('name')}",
