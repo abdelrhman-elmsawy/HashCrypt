@@ -10,7 +10,7 @@ This is a behavior-level comparison, not a directive to copy the reference archi
 |---|---|---|---|
 | Hash identification and explicit selection | Implemented, including ambiguity handling | Basic digest-shape identification and explicit digest selection | Python: yes; Rust: partial |
 | Fast digest algorithms (MD4, MD5, NTLM, SHA family, SHA-3, BLAKE2, RIPEMD-160) | Implemented | Implemented for the formats listed by `rust/src/lib.rs` | Yes for listed Rust formats |
-| LM | Implemented, including half-hash comparison | Not implemented | Python only |
+| LM | Implemented, including half-hash comparison | Bounded single-target dictionary search (full or first-half hash; 128-candidate cap) | Partial parity |
 | Salted fast hashes (password+salt / salt+password) | Eight explicit formats plus manual salt handling | Eight explicit formats with bounded single-target dictionary search and API support; excluded from hashlist | Partial parity |
 | Adaptive hashes (bcrypt, sha512crypt, phpass) | Optional Passlib-backed verification with work-factor and candidate limits | Bounded bcrypt, SHA-512crypt, portable PHPass, and LM single-target dictionary search in library, CLI, and API (128 candidates; bcrypt cost 4–12; SHA-512crypt rounds ≤1,000,000; PHPass rounds ≤13; LM full/first-half; all listed in API catalog) | Partial parity |
 | Dictionary and brute-force search | Implemented | Implemented for digest formats | Python: yes; Rust: partial |
@@ -19,8 +19,8 @@ This is a behavior-level comparison, not a directive to copy the reference archi
 | Mutation rules | Implemented with deduplication and a 250,000-candidate ceiling | Not implemented in current Rust crate | Python only |
 | Candidate budgets | Implemented; default 1,000,000, hard maximum 10,000,000 | Implemented for Rust candidate search | Yes, with interface differences |
 | Progress, throughput, ETA, benchmark | CLI/dashboard progress and benchmark implemented | CLI search metrics exist; dedicated parity benchmark surface is incomplete | Partial |
-| Cancel / pause / resume | Dashboard supports cooperative cancel and pause/resume | No Rust audit-job lifecycle endpoints | Python only |
-| Crash-safe checkpoint and restart recovery | Dashboard checkpoint/restore implemented for supported Python jobs | No Rust checkpoint/recovery implementation | Python only |
+| Cancel / pause / resume | Dashboard supports cooperative cancel and pause/resume | Async job API supports status/progress plus pause/resume/cancel; active execution remains process-local | Partial parity |
+| Crash-safe checkpoint and restart recovery | Dashboard checkpoint/restore implemented for supported Python jobs | SQLite stores metadata and portable checkpoints; after restart, clients retrieve the checkpoint and re-submit the identical ordered candidate list. Snapshots flush every 16 candidates and on state transitions; recovered candidate plaintext is not persisted | Partial parity |
 | SQLite audit history, filtering, stats, CSV/JSON export, clear-all | Implemented | Shared SQLite history, stats, export, and clear-history commands implemented | Broad parity; verify edge-case schema parity |
 | Encrypted retained plaintext | Optional AES-GCM in Python | HCPT v1 AES-GCM envelope compatibility implemented for Rust CLI storage | Broad parity; API unlock/session parity incomplete |
 | Optional password-protected remote dashboard | Supported by Python server configuration | Rust API binds loopback by default and has no remote authentication | Python only |
@@ -39,15 +39,15 @@ The current Python product already includes:
 - SQLite audit history, filtering, aggregate statistics, CSV/JSON export, clear-all, and optional AES-GCM encrypted plaintext retention.
 - Flask dashboard, manual light/dark theme, local uploads with size limits, optional password-protected remote mode, and Windows portable launcher.
 
-The current Rust crate is a useful second implementation, but it is not yet a full parity backend. It includes a digest engine, eight explicit salted formats, bounded single-target bcrypt, SHA-512crypt, PHPass, and LM dictionary search, hashlist/dictionary/brute-force commands, SQLite history/export/clear commands, HCPT v1 encryption, and a small Axum API for health, format catalog, hashing, salted, bcrypt, SHA-512crypt, PHPass, and LM candidate search, and identification. All four adaptive formats appear in the API catalog but remain excluded from hashlist and brute-force modes. Rust still lacks mutation rules, pause/resume/checkpoint recovery, remote authenticated hosting, and the Python dashboard UI.
+The current Rust crate is a useful second implementation, but it is not yet a full parity backend. It includes a digest engine, eight explicit salted formats, bounded single-target bcrypt, SHA-512crypt, PHPass, and LM dictionary search, hashlist/dictionary/brute-force commands, SQLite history/export/clear commands, HCPT v1 encryption, and an Axum API for health, format catalog, hashing, candidate search, identification, and asynchronous job lifecycle. Job metadata/checkpoints persist in SQLite without candidate plaintext; after restart, callers must retrieve the saved checkpoint and re-submit the exact ordered candidate list. All adaptive and salted formats remain excluded from Rust hashlist and brute-force modes. Rust still lacks mutation rules, authenticated remote hosting, a shared backend-selection contract, and the component-based dashboard.
 
 ## Remaining implementation work (priority order)
 
-1. **Rust format parity:** add LM using bounded work factors and candidate budgets; add shared Python/Rust known-answer vectors for every format.
-2. **Rust job lifecycle:** add audit submission/status, cancel, pause/resume, persisted checkpoints, and restart recovery; verify candidate accounting and source-file integrity.
-3. **Rust API security:** add session/CSRF protection for state-changing endpoints and an explicit authenticated remote mode before allowing non-loopback binding. Keep loopback-only as the safe default.
+1. **Parity vectors and remaining Rust formats:** LM and the current adaptive formats now have bounded Rust implementations. Add shared Python/Rust known-answer vectors for every advertised format, then close remaining format-specific behavior gaps.
+2. **Job lifecycle hardening:** the Rust API now supports asynchronous jobs, pause/resume/cancel, SQLite job history, and portable checkpoints. Finish crash-boundary tests, checkpoint versioning, bounded retention, and audit-history integration; restart recovery intentionally requires the caller to re-submit the exact candidate list.
+3. **Rust API security:** keep non-loopback binding disabled. Add an explicit authenticated remote mode, token/session handling, and origin/CSRF protections appropriate to the chosen authentication mechanism before enabling remote access.
 4. **Backend selection:** define one stable backend interface and configuration, and run the same contract tests against Python and Rust before exposing a user-facing switch.
-5. **Frontend architecture:** only then extract the dashboard into Astro/React/Tailwind, preserving the existing local/offline workflow, API behavior, accessibility, responsive layout, theme preference, and upload limits.
+5. **Frontend architecture:** extract the dashboard into Astro/React/Tailwind with reusable components and browser-level tests, preserving the local/offline workflow, API behavior, accessibility, responsive layout, theme preference, and upload limits.
 6. **Release validation:** test Windows/Linux packages, setup/serve/uninstall flows, and release artifacts end-to-end.
 
 ## CI status at review time
