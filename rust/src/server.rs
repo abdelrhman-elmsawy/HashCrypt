@@ -1092,6 +1092,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn job_resume_continues_from_a_candidate_bound_checkpoint() {
+        let target = hashcrypt_rs::digest_hex("sha256", b"password").unwrap();
+        let candidates = vec!["wrong".to_string(), "password".to_string()];
+        let checkpoint = JobCheckpoint {
+            version: 1,
+            algorithm: "sha256".to_string(),
+            target,
+            salt: None,
+            next_index: 1,
+            total_candidates: 2,
+            attempts: 1,
+            candidate_fingerprint: candidate_fingerprint(&candidates).unwrap(),
+            matched: None,
+        };
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/jobs/resume")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "checkpoint": checkpoint,
+                    "candidates": candidates
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+
+        let mut final_state = serde_json::Value::Null;
+        for _ in 0..50 {
+            let response = router().oneshot(
+                Request::builder().uri(format!("/api/jobs/{id}")).body(Body::empty()).unwrap()
+            ).await.unwrap();
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            final_state = serde_json::from_slice(&body).unwrap();
+            if final_state["status"] == "completed" || final_state["status"] == "failed" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(final_state["status"], "completed");
+        assert_eq!(final_state["attempts"], 2);
+        assert_eq!(final_state["matched"], true);
+    }
+
+    #[tokio::test]
     async fn job_resume_rejects_checkpoint_candidate_mismatch() {
         let response = router().oneshot(
             Request::builder()
@@ -1104,9 +1152,9 @@ mod tests {
                         "algorithm": "sha256",
                         "target": "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8",
                         "salt": null,
-                        "next_index": 1,
-                        "total_candidates": 2,
-                        "attempts": 1,
+                        "next_index": 0,
+                        "total_candidates": 1,
+                        "attempts": 0,
                         "candidate_fingerprint": "not-the-supplied-list",
                         "matched": null
                     },
