@@ -252,11 +252,19 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
 }
 
 async fn list_persisted_jobs() -> Result<Json<JobHistoryResponse>, (StatusCode, String)> {
-    let rows = tokio::task::spawn_blocking(|| {
+    let mut rows = tokio::task::spawn_blocking(|| {
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
         crate::db::list_job_history(&connection, 100).map_err(|error| error.to_string())
     }).await.map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
       .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    // A queued/running process-local job cannot survive a server restart. Its
+    // last durable checkpoint remains resumable when the caller re-supplies
+    // the exact candidate list.
+    for row in &mut rows {
+        if row.status == "queued" || row.status == "running" {
+            row.status = "interrupted".to_string();
+        }
+    }
     Ok(Json(JobHistoryResponse { jobs: rows }))
 }
 
@@ -548,16 +556,22 @@ async fn control_job(
 async fn job_checkpoint(
     Path(id): Path<String>,
 ) -> Result<Json<JobCheckpoint>, (StatusCode, String)> {
-    let store = job_store().lock().await;
-    let job = store.get(&id).ok_or_else(|| (StatusCode::NOT_FOUND, "job not found".to_string()))?;
-    Ok(Json(JobCheckpoint {
-        version: 1, algorithm: job.algorithm.clone(), target: job.target.clone(),
-        salt: job.salt.clone(), next_index: job.next_index,
-        total_candidates: job.candidates.len(), attempts: job.attempts,
-        candidate_fingerprint: candidate_fingerprint(&job.candidates)
-            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?,
-        matched: job.matched.clone(),
-    }))
+    {
+        let store = job_store().lock().await;
+        if let Some(job) = store.get(&id) {
+            return Ok(Json(checkpoint_for_job(job)
+                .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?));
+        }
+    }
+    let row = tokio::task::spawn_blocking(move || {
+        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
+        crate::db::get_job_history(&connection, &id).map_err(|error| error.to_string())
+    }).await.map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+      .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?
+      .ok_or_else(|| (StatusCode::NOT_FOUND, "job not found".to_string()))?;
+    let checkpoint = serde_json::from_str::<JobCheckpoint>(&row.checkpoint_json)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("stored checkpoint is invalid: {error}")))?;
+    Ok(Json(checkpoint))
 }
 
 async fn resume_job(
