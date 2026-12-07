@@ -5,7 +5,7 @@ use anyhow::{anyhow, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use hashcrypt_rs::{
     digest_hex, identify_hash, parse_hashlist,
-    search_bruteforce, search_hashlist, search_salted_wordlist, search_bcrypt_wordlist, search_sha512crypt_wordlist, HashTarget, DEFAULT_CANDIDATE_BUDGET,
+    search_bruteforce, search_hashlist, search_salted_wordlist, search_bcrypt_wordlist, search_sha512crypt_wordlist, search_phpass_wordlist, HashTarget, DEFAULT_CANDIDATE_BUDGET,
     MAX_CANDIDATE_BUDGET, FORMATS,
 };
 use rusqlite::Connection;
@@ -189,7 +189,8 @@ fn print_formats() {
     }
     println!("  bcrypt (adaptive)");
     println!("  sha512crypt (adaptive)");
-    println!("\nNote: bcrypt and sha512crypt are available only for bounded single-target dictionary search (128 candidates); bcrypt cost is capped at 12 and sha512crypt rounds at 1,000,000. phpass and LM are not implemented.");
+    println!("  phpass (adaptive)");
+    println!("\nNote: bcrypt, sha512crypt, and phpass are available only for bounded single-target dictionary search (128 candidates); bcrypt cost is capped at 12, sha512crypt rounds at 1,000,000, and phpass rounds at 13. LM is not implemented.");
 }
 
 fn print_history(rows: &[db::AuditRow], include_plaintext: bool) {
@@ -484,6 +485,43 @@ fn execute_sha512crypt_search(
     Ok(())
 }
 
+fn execute_phpass_search(
+    target: &str,
+    wordlist_path: &Path,
+    database_path: Option<&Path>,
+    encrypt_plaintext: bool,
+) -> Result<()> {
+    let words = read_wordlist(wordlist_path)?;
+    let result = search_phpass_wordlist(target, &words)?;
+    let passphrase = if encrypt_plaintext && !result.matches.is_empty() {
+        Some(encryption_passphrase()?)
+    } else {
+        None
+    };
+    let wordlist_text = wordlist_path.to_string_lossy().to_string();
+    let connection = open_audit(database_path)?;
+    db::log_wordlist(
+        &connection, &wordlist_text, words.len(), fs::metadata(wordlist_path)?.len(),
+    )?;
+    let recovered = result.matches.first();
+    db::log_audit(
+        &connection, "phpass", target, "phpass-dictionary", recovered.is_some(),
+        result.attempts, result.total_candidates, result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps, Some(&wordlist_text), recovered.map(|item| item.candidate.as_str()),
+        passphrase.as_deref(), None,
+    )?;
+    if let Some(item) = recovered {
+        println!("[recovered] phpass:{} -> {} (candidate #{})", target, item.candidate, item.candidate_index + 1);
+    } else {
+        println!("[not recovered] phpass:{}", target);
+    }
+    println!(
+        "{} candidates checked in {:.3}s ({:.1} candidates/s)",
+        result.attempts, result.elapsed_ms as f64 / 1000.0, result.rate_hps
+    );
+    Ok(())
+}
+
 fn execute_salted_search(
     algorithm: &str,
     target: &str,
@@ -581,6 +619,17 @@ async fn run() -> Result<()> {
                 }
                 let wordlist = wordlist.ok_or_else(|| anyhow!("sha512crypt requires --wordlist"))?;
                 execute_sha512crypt_search(
+                    &target, &wordlist, db_path.as_deref(), encrypt_plaintext,
+                )?;
+            } else if algo.eq_ignore_ascii_case("phpass") {
+                if brute.is_some() {
+                    return Err(anyhow!("phpass currently supports bounded dictionary search only"));
+                }
+                if salt.is_some() {
+                    return Err(anyhow!("--salt is not valid for phpass"));
+                }
+                let wordlist = wordlist.ok_or_else(|| anyhow!("phpass requires --wordlist"))?;
+                execute_phpass_search(
                     &target, &wordlist, db_path.as_deref(), encrypt_plaintext,
                 )?;
             } else if let Some(charset) = brute {
