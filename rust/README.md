@@ -36,6 +36,7 @@ hashcrypt-rs export --format csv --algo md5 --status recovered --query deadbeef 
 hashcrypt-rs history --decrypt-plaintext
 hashcrypt-rs export --format json --output recovered.json --decrypt-plaintext
 hashcrypt-rs serve --bind 127.0.0.1:5001
+# Optional API authentication (PowerShell): $env:HASHCRYPT_API_TOKEN = '<random secret, 32+ bytes>'
 ```
 
 The Rust backend stores audit entries in the same SQLite table layout as the Python application. It honors `HASHCRYPT_DATA_DIR` and uses `audit_log.db` within that directory. The explicit `--db` option is available for CLI audit commands.
@@ -48,7 +49,7 @@ Recovered plaintext is never stored in cleartext by the Rust CLI. Add `--encrypt
 
 The Rust API currently exposes:
 
-The API has no authentication layer yet. Keep it bound to loopback (the default `127.0.0.1`) and do not expose it directly to untrusted networks; job status/checkpoint responses can contain a recovered candidate.
+The Rust API remains loopback-only (default `127.0.0.1`) and now supports optional bearer-token authentication. Set `HASHCRYPT_API_TOKEN` to a secret of at least 32 bytes before starting `serve`; when configured, every API route requires `Authorization: Bearer <token>`. If the variable is absent, the API keeps its local-development behavior without a token. The bearer token is an additional local safeguard, not permission to expose the server remotely: non-loopback binds remain rejected until a separately reviewed remote-authentication and transport-security design exists. Job status responses can contain a recovered candidate, so protect the local machine and token.
 
 - `GET /healthz`
 - `GET /api/formats`
@@ -65,7 +66,7 @@ The API has no authentication layer yet. Keep it bound to loopback (the default 
 
 The `/api/formats` catalog reports `supports_hashing`, `candidate_search`, `supports_hashlist`, and any per-format candidate limit; bcrypt, SHA-512crypt, PHPass, and LM are search-only and are not accepted by `/api/hash`.
 
-The API intentionally refuses non-loopback bind addresses until a remote authentication layer is implemented.
+The API intentionally refuses non-loopback bind addresses. Optional bearer authentication is enforced on every route whenever `HASHCRYPT_API_TOKEN` is configured; tokens shorter than 32 bytes are rejected at startup.
 
 ## Current Rust scope and limitations
 
