@@ -8,7 +8,6 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
-  const [candidateText, setCandidateText] = useState("");
   const [algorithm, setAlgorithm] = useState("sha256");
   const [target, setTarget] = useState("");
   const [salt, setSalt] = useState("");
@@ -18,8 +17,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const [message, setMessage] = useState("");
   const [formError, setFormError] = useState("");
 
-  const selectedJob = useMemo(() => jobs.find((job) => job.id === selectedId) || null, [jobs, selectedId]);
-  const candidatesFrom = (value) => value.replace(/\r/g, "").split("\n").filter((line) => line.length > 0);
+  const candidatesFrom = (value) => { const normalized = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n$/, ""); return normalized.length ? normalized.split("\n") : []; };
   const run = async (label, action) => {
     setBusy(label); setFormError(""); setMessage("");
     try { await action(); }
@@ -27,7 +25,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
     finally { setBusy(""); }
   };
   const selectJob = async (id) => {
-    setSelectedId(id); setDetail(null); setCheckpoint(null); setCandidateText(""); setResumeCandidates("");
+    setSelectedId(id); setDetail(null); setCheckpoint(null); setResumeCandidates("");
     if (!id) return;
     await run("detail", async () => {
       const result = await adapter.getJob(id);
@@ -123,7 +121,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
       </form></div>
     </section>}
 
-    {checkpoint && capabilities?.resume && <section className="panel resume-panel" aria-labelledby="resume-job-heading">
+    {checkpoint && capabilities?.resume && !checkpoint.found && <section className="panel resume-panel" aria-labelledby="resume-job-heading">
       <div className="panel-head"><h2 id="resume-job-heading">Resume from checkpoint</h2><span className="tag">Exact list required</span></div>
       <div className="panel-body"><form className="tool-form" onSubmit={resume}>
         <label htmlFor="resume-candidates">Original candidate list, same order and exact values</label><textarea id="resume-candidates" rows="5" value={resumeCandidates} onChange={(event) => setResumeCandidates(event.target.value)} required maxLength={1048576} placeholder="Paste the original candidate list, one per line" />
@@ -131,6 +129,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
       </form></div>
     </section>}
 
+    {checkpoint?.found && <p className="tool-disclaimer">This checkpoint already records a completed match and cannot be resumed.</p>}
     {formError && <p className="form-error" role="alert">{formError}</p>}
     {message && <p className="success-message" role="status">{message}</p>}
   </section>;
