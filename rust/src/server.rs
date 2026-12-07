@@ -505,8 +505,11 @@ async fn insert_job(
     };
     store.insert(id.clone(), record.clone());
     drop(store);
-    persist_job_snapshot(id.clone(), record).await
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("could not persist job: {error}")))?;
+    if let Err(error) = persist_job_snapshot(id.clone(), record).await {
+        job_store().lock().await.remove(&id);
+        return Err((StatusCode::INTERNAL_SERVER_ERROR,
+            format!("could not persist job: {error}")));
+    }
     if status == JobStatus::Queued {
         tokio::spawn(run_job(id.clone()));
     }
