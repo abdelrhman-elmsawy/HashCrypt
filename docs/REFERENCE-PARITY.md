@@ -39,7 +39,7 @@ The current Python product already includes:
 - SQLite audit history, filtering, aggregate statistics, CSV/JSON export, clear-all, and optional AES-GCM encrypted plaintext retention.
 - Flask dashboard, manual light/dark theme, local uploads with size limits, optional password-protected remote mode, and Windows portable launcher.
 
-The current Rust crate is a useful second implementation, but it is not yet a full parity backend. It includes a digest engine, eight explicit salted formats, bounded single-target bcrypt, SHA-512crypt, PHPass, and LM dictionary search, hashlist/dictionary/brute-force commands, SQLite history/export/clear commands, HCPT v1 encryption, and a small Axum API for health, format catalog, hashing, salted, bcrypt, SHA-512crypt, PHPass, and LM candidate search, and identification. All four adaptive formats appear in the API catalog but remain excluded from hashlist and brute-force modes. Rust still lacks and resumable web jobs.
+The current Rust crate is a useful second implementation, but it is not yet a full parity backend. It includes a digest engine, eight explicit salted formats, bounded single-target bcrypt, SHA-512crypt, PHPass, and LM dictionary search, hashlist/dictionary/brute-force commands, SQLite history/export/clear commands, HCPT v1 encryption, and a small Axum API for health, format catalog, hashing, salted, bcrypt, SHA-512crypt, PHPass, and LM candidate search, and identification. All four adaptive formats appear in the API catalog but remain excluded from hashlist and brute-force modes. Rust still lacks mutation rules, pause/resume/checkpoint recovery, remote authenticated hosting, and the Python dashboard UI.
 
 ## Remaining implementation work (priority order)
 
