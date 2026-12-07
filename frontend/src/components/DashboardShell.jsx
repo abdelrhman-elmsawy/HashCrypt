@@ -101,7 +101,7 @@ export default function DashboardShell() {
           </div>
           <p className="tool-disclaimer">These tools analyze supplied values only. They do not attempt password recovery or start audit jobs.</p>
         </section>
-        <Wordlists currentWordlist={wordlist} onImport={setWordlist} onClear={() => setWordlist(null)} />
+        <Wordlists adapter={adapter} currentWordlist={wordlist} onImport={setWordlist} onClear={() => setWordlist(null)} />
         <AuditHistory adapter={adapter} backend={data.backend} connectionLoading={data.loading} />
       </section></main></div>;
 }
