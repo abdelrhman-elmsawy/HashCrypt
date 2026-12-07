@@ -217,12 +217,21 @@ fn job_store() -> &'static JobStore {
     JOBS.get_or_init(|| Arc::new(Mutex::new(HashMap::new())))
 }
 
+fn canonical_job_algorithm(value: &str) -> Result<String, (StatusCode, String)> {
+    let normalized = value.trim().to_ascii_lowercase();
+    if matches!(normalized.as_str(), "bcrypt" | "sha512crypt" | "phpass" | "lm") {
+        return Ok(normalized);
+    }
+    hashcrypt_rs::normalize_algorithm(value)
+        .map(str::to_string)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))
+}
+
 fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, String)> {
     if request.candidates.is_empty() || request.candidates.len() > 250_000 {
         return Err((StatusCode::BAD_REQUEST, "candidates must contain between 1 and 250,000 entries".to_string()));
     }
-    let algorithm = hashcrypt_rs::normalize_algorithm(&request.algorithm)
-        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    let algorithm = canonical_job_algorithm(&request.algorithm)?;
     let salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
     if let Some(salt) = request.salt.as_deref() {
         if salt.is_empty() || salt.len() > 1024 {
@@ -392,8 +401,7 @@ async fn create_job(
     Json(request): Json<JobSearchRequest>,
 ) -> Result<Json<JobCreatedResponse>, (StatusCode, String)> {
     validate_job_request(&request)?;
-    let algorithm = hashcrypt_rs::normalize_algorithm(&request.algorithm)
-        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?.to_string();
+    let algorithm = canonical_job_algorithm(&request.algorithm)?;
     let response = insert_job(
         algorithm, request.target, request.salt, request.candidates, 0, 0, None,
     ).await;
@@ -459,8 +467,7 @@ async fn resume_job(
         salt: checkpoint.salt.clone(), candidates: request.candidates,
     };
     validate_job_request(&job_request)?;
-    let algorithm = hashcrypt_rs::normalize_algorithm(&checkpoint.algorithm)
-        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?.to_string();
+    let algorithm = canonical_job_algorithm(&checkpoint.algorithm)?;
     if let Some(item) = &checkpoint.matched {
         if item.candidate_index >= checkpoint.next_index
             || checkpoint.next_index != item.candidate_index + 1
