@@ -423,7 +423,7 @@ async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, S
     }).await.map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
       .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
     let jobs = rows.drain(..).map(|mut row| {
-        if row.status == "queued" || row.status == "running" {
+        if row.status == "queued" || row.status == "running" || row.status == "paused" {
             row.status = "interrupted".to_string();
         }
         let total = row.total_candidates.max(0);
@@ -875,7 +875,7 @@ async fn job_status(
       .ok_or_else(|| (StatusCode::NOT_FOUND, "job not found".to_string()))?;
 
     let status = match row.status.as_str() {
-        "queued" | "running" | "interrupted" => JobStatus::Interrupted,
+        "queued" | "running" | "paused" | "interrupted" => JobStatus::Interrupted,
         "paused" => JobStatus::Paused,
         "completed" => JobStatus::Completed,
         "cancelled" => JobStatus::Cancelled,
@@ -899,7 +899,21 @@ async fn control_job(
     Path((id, action)): Path<(String, String)>,
 ) -> Result<Json<JobStatusResponse>, (StatusCode, String)> {
     let mut store = job_store().lock().await;
-    let job = store.get_mut(&id).ok_or_else(|| (StatusCode::NOT_FOUND, "job not found".to_string()))?;
+    if !store.contains_key(&id) {
+        drop(store);
+        let persisted = tokio::task::spawn_blocking(move || {
+            let connection = crate::db::open(None).map_err(|error| error.to_string())?;
+            crate::db::get_job_history(&connection, &id).map_err(|error| error.to_string())
+        }).await.map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+          .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+        return if persisted.is_some() {
+            Err((StatusCode::CONFLICT,
+                "job is not active in this server process; load its checkpoint and resume with the exact original ordered candidate list".to_string()))
+        } else {
+            Err((StatusCode::NOT_FOUND, "job not found".to_string()))
+        };
+    }
+    let job = store.get_mut(&id).expect("job existence checked above");
     match action.as_str() {
         "pause" if job.status == JobStatus::Running || job.status == JobStatus::Queued => job.status = JobStatus::Paused,
         "resume" if job.status == JobStatus::Paused => job.status = JobStatus::Running,
@@ -2648,11 +2662,18 @@ mod tests {
         };
         let checkpoint_json = serde_json::to_string(&checkpoint).unwrap();
         let job_id = "hc-api-restart-recovery-test";
+        let paused_job_id = "hc-api-paused-restart-recovery-test";
 
         {
             let connection = crate::db::open(None).unwrap();
             crate::db::save_job_snapshot(
                 &connection, job_id, "running", &checkpoint.algorithm,
+                &checkpoint.target, checkpoint.total_candidates,
+                checkpoint.next_index, checkpoint.attempts, false,
+                &checkpoint_json, None,
+            ).unwrap();
+            crate::db::save_job_snapshot(
+                &connection, paused_job_id, "paused", &checkpoint.algorithm,
                 &checkpoint.target, checkpoint.total_candidates,
                 checkpoint.next_index, checkpoint.attempts, false,
                 &checkpoint_json, None,
@@ -2673,6 +2694,20 @@ mod tests {
             .find(|job| job["id"] == job_id).expect("persisted job appears in API history");
         assert_eq!(persisted["status"], "interrupted");
         assert_eq!(persisted["progress"]["completed"], 1);
+        let paused_persisted = listed_json["jobs"].as_array().unwrap().iter()
+            .find(|job| job["id"] == paused_job_id).expect("paused persisted job appears in API history");
+        assert_eq!(paused_persisted["status"], "interrupted");
+
+        let stale_control = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/jobs/{paused_job_id}/resume"))
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(stale_control.status(), StatusCode::CONFLICT);
+        let stale_control_body = to_bytes(stale_control.into_body(), usize::MAX).await.unwrap();
+        let stale_control_json: serde_json::Value = serde_json::from_slice(&stale_control_body).unwrap();
+        assert!(stale_control_json["error"].as_str().unwrap().contains("load its checkpoint"));
 
         let detail = router().oneshot(
             Request::builder()
