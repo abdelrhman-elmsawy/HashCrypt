@@ -265,6 +265,27 @@ jobs:
           print("Rust bcrypt CLI search and SQLite audit smoke test passed")
           PY_BCRYPT
 
+          sha512crypt_target="$(python -c "from passlib.hash import sha512_crypt; print(sha512_crypt.using(rounds=5000).hash('hashcrypt-vector'))")"
+          printf '%s\n' wrong hashcrypt-vector later > "$tmp/sha512crypt-words.txt"
+          cargo run --quiet --manifest-path rust/Cargo.toml -- crack "$sha512crypt_target" --algo sha512crypt --wordlist "$tmp/sha512crypt-words.txt" --db "$db" > "$tmp/sha512crypt.txt"
+          grep -q -- '-> hashcrypt-vector' "$tmp/sha512crypt.txt"
+          export HASHCRYPT_SHA512CRYPT_TARGET="$sha512crypt_target"
+          python - <<'PY_SHA512CRYPT'
+          import os
+          from hashcrypt.storage import AuditDB
+          db = AuditDB(os.environ["HASHCRYPT_INTEROP_DB"])
+          rows = db.history(limit=None)
+          db.close()
+          target = os.environ["HASHCRYPT_SHA512CRYPT_TARGET"]
+          row = next(item for item in rows
+                     if item["hash_algo"] == "sha512crypt"
+                     and item["target_hash"] == target)
+          assert row["found"] == 1
+          assert row["method"] == "sha512crypt-dictionary"
+          assert row["attempts"] == 2
+          print("Rust SHA-512crypt CLI search and SQLite audit smoke test passed")
+          PY_SHA512CRYPT
+
   distributions:
     name: Build release distributions
     needs: tests
