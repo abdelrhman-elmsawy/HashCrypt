@@ -205,6 +205,46 @@ test("Astro frontend ships the exact shared backend adapter source", () => {
 });
 
 
+test("manages persistent wordlists through the versioned backend adapter", async () => {
+  const calls = [];
+  const id = "0123456789abcdef0123456789abcdef";
+  const adapter = createBackendAdapter({
+    fetchImpl: async (url, init = {}) => {
+      calls.push({ url, method: init.method || "GET", body: init.body });
+      const method = init.method || "GET";
+      if (url === "/api/v1/wordlists" && method === "GET") return {
+        ok: true, status: 200, json: async () => ({ api_version: 1, backend: "rust",
+          wordlists: [{ id, name: "team.txt", bytes: 11, entries: 2, path: "/private/path" }] })
+      };
+      if (url === "/api/v1/wordlists" && method === "POST") return {
+        ok: true, status: 201, json: async () => ({ api_version: 1, id, name: "team.txt", bytes: 11, entries: 2 })
+      };
+      if (url === "/api/v1/wordlists/" + id && method === "GET") return {
+        ok: true, status: 200, json: async () => ({ api_version: 1, id, name: "team.txt",
+          bytes: 11, entries: 2, content: "alpha\nbeta\n", path: "/private/path" })
+      };
+      if (url === "/api/v1/wordlists/" + id && method === "DELETE") return {
+        ok: true, status: 204, json: async () => { throw new Error("204 has no JSON body"); }
+      };
+      return { ok: false, status: 404, json: async () => ({ error: "not found" }) };
+    }
+  });
+  const listed = await adapter.getWordlists();
+  assert.equal(listed.backend, "rust");
+  assert.equal(listed.wordlists[0].id, id);
+  assert.equal("path" in listed.wordlists[0], false);
+  const uploaded = await adapter.uploadWordlist("team.txt", "alpha\nbeta\n");
+  assert.equal(uploaded.entries, 2);
+  const detail = await adapter.getWordlist(id);
+  assert.equal(detail.content, "alpha\nbeta\n");
+  assert.equal("path" in detail, false);
+  assert.equal(await adapter.deleteWordlist(id), true);
+  assert.equal(calls.at(-1).method, "DELETE");
+  assert.equal(JSON.parse(calls[1].body).content, "alpha\nbeta\n");
+  await assert.rejects(adapter.getWordlist("../escape"), /32-character hexadecimal/);
+  await assert.rejects(adapter.deleteWordlist("../escape"), /32-character hexadecimal/);
+});
+
 test("reads versioned Rust and legacy Python audit history through one adapter contract", async () => {
   const calls = [];
   const adapter = createBackendAdapter({
