@@ -130,6 +130,7 @@ pub fn log_audit(
     wordlist: Option<&str>,
     plaintext: Option<&str>,
     encryption_passphrase: Option<&str>,
+    salt_used: Option<&str>,
 ) -> Result<()> {
     let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
     // Rust never stores cleartext. When explicitly requested, it writes the
@@ -145,11 +146,11 @@ pub fn log_audit(
            (ts_utc, hash_algo, target_hash, method, found, plaintext,
             plaintext_encrypted, attempts, total_candidates, elapsed_sec,
             rate_hps, workers, engine, wordlist, salt_used, user_note)
-           VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, 1, 'sequential', ?11, NULL, NULL)"#,
+           VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, 1, 'sequential', ?11, ?12, NULL)"#,
         params![
             now, algorithm, target, method, if found { 1 } else { 0 },
             encrypted_plaintext, attempts as i64, total_candidates as i64,
-            elapsed_sec, rate_hps, wordlist,
+            elapsed_sec, rate_hps, wordlist, salt_used,
         ],
     )?;
     Ok(())
@@ -331,7 +332,7 @@ mod tests {
         log_audit(
             &connection, "md5", "0cc175b9c0f1b6a831c399e269772661",
             "dictionary", false, 1, 1, 0.01, 100.0, Some("one.txt"),
-            None, None,
+            None, None, None,
         ).unwrap();
         let deleted = clear_history(&connection).unwrap();
         assert_eq!(deleted, (1, 1));
@@ -434,7 +435,7 @@ mod tests {
         log_audit(
             &connection, "md5", "0cc175b9c0f1b6a831c399e269772661",
             "dictionary", true, 1, 2, 0.01, 100.0, Some("fixture.txt"),
-            Some("recovered"), Some("hashcrypt-db-test-pass"),
+            Some("recovered"), Some("hashcrypt-db-test-pass"), None,
         ).unwrap();
         let decrypted = history_decrypted(
             &connection, Some(10), "hashcrypt-db-test-pass",
