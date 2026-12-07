@@ -767,6 +767,13 @@ async fn run() -> Result<()> {
             )?;
         }
         Command::Serve { bind } => {
+            if let Ok(token) = env::var("HASHCRYPT_API_TOKEN") {
+                if token.len() < 32 {
+                    return Err(anyhow!(
+                        "HASHCRYPT_API_TOKEN must contain at least 32 bytes when configured"
+                    ));
+                }
+            }
             if !bind.ip().is_loopback() {
                 return Err(anyhow!(
                     "the Rust API currently binds to loopback only; remote authentication is not implemented"
