@@ -346,6 +346,116 @@ pub fn search_bcrypt_wordlist(target: &str, words: &[String]) -> Result<SearchRe
 pub const MAX_SHA512CRYPT_ROUNDS: u32 = 1_000_000;
 pub const MAX_PHPASS_ROUNDS: u32 = 13;
 
+use des::{
+    cipher::{generic_array::GenericArray, BlockEncrypt, KeyInit},
+    Des,
+};
+
+fn lm_des_key(key: &[u8; 7]) -> [u8; 8] {
+    [
+        key[0] & 0xfe,
+        ((key[0] << 7) | (key[1] >> 1)) & 0xfe,
+        ((key[1] << 6) | (key[2] >> 2)) & 0xfe,
+        ((key[2] << 5) | (key[3] >> 3)) & 0xfe,
+        ((key[3] << 4) | (key[4] >> 4)) & 0xfe,
+        ((key[4] << 3) | (key[5] >> 5)) & 0xfe,
+        ((key[5] << 2) | (key[6] >> 6)) & 0xfe,
+        (key[6] << 1) & 0xfe,
+    ]
+}
+
+/// Compute the legacy LM hash using Passlib-compatible uppercase then CP437 encoding.
+pub fn compute_lm_hash(password: &str) -> Result<String> {
+    let uppercase = password.to_uppercase();
+    let encoded = oem_cp::encode_string_checked(
+        &uppercase,
+        &*oem_cp::code_table::ENCODING_TABLE_CP437,
+    )
+    .ok_or_else(|| anyhow!("LM password contains characters not representable in CP437"))?;
+
+    let mut padded = [0u8; 14];
+    let length = encoded.len().min(14);
+    padded[..length].copy_from_slice(&encoded[..length]);
+
+    let magic = *b"KGS!@#$%";
+    let mut digest = [0u8; 16];
+    for (index, chunk) in padded.chunks_exact(7).enumerate() {
+        let key_bytes: [u8; 7] = chunk.try_into().expect("seven-byte LM key chunk");
+        let key = lm_des_key(&key_bytes);
+        let cipher = Des::new_from_slice(&key)
+            .map_err(|error| anyhow!("invalid LM DES key: {error}"))?;
+        let mut block = GenericArray::clone_from_slice(&magic);
+        cipher.encrypt_block(&mut block);
+        digest[index * 8..(index + 1) * 8].copy_from_slice(&block);
+    }
+    Ok(hex::encode(digest))
+}
+
+/// Validate a full LM hash or its first 16-hex-character half.
+pub fn validate_lm_target(target: &str) -> Result<()> {
+    if !matches!(target.len(), 16 | 32)
+        || !target.is_ascii()
+        || !target.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(anyhow!("LM target must contain 16 or 32 hexadecimal characters"));
+    }
+    Ok(())
+}
+
+/// Verify a candidate against a full or first-half LM target.
+pub fn verify_lm_candidate(candidate: &str, target: &str) -> Result<bool> {
+    validate_lm_target(target)?;
+    let full_digest = compute_lm_hash(candidate)?;
+    Ok(full_digest[..target.len()].eq_ignore_ascii_case(target))
+}
+
+/// Search one LM target using the shared bounded adaptive candidate budget.
+pub fn search_lm_wordlist(target: &str, words: &[String]) -> Result<SearchResult> {
+    validate_lm_target(target)?;
+    if words.len() > MAX_ADAPTIVE_CANDIDATES {
+        return Err(anyhow!("LM search is limited to 128 candidates per run"));
+    }
+    let started = Instant::now();
+    let mut matched = None;
+    let mut attempts = 0usize;
+    for (index, candidate) in words.iter().enumerate() {
+        attempts += 1;
+        if verify_lm_candidate(candidate, target)? {
+            matched = Some(HashMatch {
+                algorithm: "lm".to_string(),
+                target: target.to_string(),
+                candidate: candidate.clone(),
+                candidate_index: index,
+            });
+            break;
+        }
+    }
+    let elapsed = started.elapsed();
+    let rate_hps = if elapsed.as_secs_f64() > 0.0 {
+        attempts as f64 / elapsed.as_secs_f64()
+    } else {
+        0.0
+    };
+    let unmatched = if matched.is_some() {
+        Vec::new()
+    } else {
+        vec![HashTarget {
+            algorithm: "lm".to_string(),
+            target: target.to_string(),
+        }]
+    };
+    Ok(SearchResult {
+        matches: matched.into_iter().collect(),
+        unmatched,
+        attempts,
+        total_candidates: words.len(),
+        elapsed_ms: elapsed.as_millis(),
+        rate_hps,
+    })
+}
+
+
+
 const PHPASS_ALPHABET: &[u8; 64] =
     b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -781,6 +891,56 @@ mod tests {
         let target = digest_hex("sha512_224", b"hashcrypt-vector").unwrap().to_ascii_uppercase();
         assert!(verify_candidate("SHA-512/224", "hashcrypt-vector", &target).unwrap());
         assert!(!verify_candidate("SHA-512/224", "different", &target).unwrap());
+    }
+
+    #[test]
+    fn lm_known_vectors_and_partial_hash_verification_work() {
+        assert_eq!(
+            compute_lm_hash("password").unwrap(),
+            "e52cac67419a9a224a3b108f3fa6cb6d"
+        );
+        assert_eq!(
+            compute_lm_hash("PASSWORD").unwrap(),
+            "e52cac67419a9a224a3b108f3fa6cb6d"
+        );
+        assert_eq!(
+            compute_lm_hash("").unwrap(),
+            "aad3b435b51404eeaad3b435b51404ee"
+        );
+        assert!(verify_lm_candidate(
+            "password",
+            "e52cac67419a9a22"
+        ).unwrap());
+        assert!(verify_lm_candidate(
+            "password",
+            "E52CAC67419A9A224A3B108F3FA6CB6D"
+        ).unwrap());
+        assert!(!verify_lm_candidate(
+            "wrong",
+            "e52cac67419a9a224a3b108f3fa6cb6d"
+        ).unwrap());
+    }
+
+    #[test]
+    fn lm_dictionary_search_is_bounded_and_validates_targets() {
+        let target = "e52cac67419a9a224a3b108f3fa6cb6d";
+        let words = vec!["wrong".to_string(), "password".to_string(), "later".to_string()];
+        let result = search_lm_wordlist(target, &words).unwrap();
+        assert_eq!(result.attempts, 2);
+        assert_eq!(result.total_candidates, 3);
+        assert_eq!(result.matches[0].candidate, "password");
+        assert_eq!(result.matches[0].candidate_index, 1);
+
+        for invalid in ["", "abc", "0123456789abcdef0123456789abcdeg", "0123456789abcdef0123456789abcdef00"] {
+            assert!(validate_lm_target(invalid).is_err());
+        }
+        let oversized = vec!["password".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
+        assert!(search_lm_wordlist(target, &oversized).is_err());
+    }
+
+    #[test]
+    fn lm_rejects_passwords_not_representable_in_cp437() {
+        assert!(compute_lm_hash("password🙂").is_err());
     }
 
     #[test]
