@@ -31,6 +31,7 @@
 - [Tests and Continuous Integration](#tests-and-continuous-integration)
 - [Current Limitations](#current-limitations)
 - [Reference Feature Parity](docs/REFERENCE-PARITY.md)
+- [Backend API Contract](docs/API-CONTRACT.md)
 - [Security and Privacy](#security-and-privacy)
 - [License](#license)
 
