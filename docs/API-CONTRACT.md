@@ -190,3 +190,17 @@ The normalized job listing now includes a required `capabilities` object with bo
 Rust exposes `GET /api/v1/history` with optional query parameters `algo`, `status` (`all`, `recovered`, `failed`), `q`, `from`, `to`, and `limit` (1–100). The response contains `api_version`, `backend`, `limit`, aggregate `stats`, and a newest-first `history` array. The v1 response deliberately omits plaintext values, encrypted payloads, local wordlist paths, salts, and user notes.
 
 The frontend adapter normalizes the Rust v1 response and the existing Python `GET /history` response to the same safe history-row shape. Python history remains on its existing route during migration; its existing filter names are retained. The new frontend displays filters and read-only audit metadata and does not expose destructive history deletion or plaintext recovery.
+
+
+## 9. Persistent wordlist library
+
+Both backends expose the same v1 wordlist contract:
+
+- GET /api/v1/wordlists returns {api_version, backend, wordlists}. Each list item contains an opaque 32-character hexadecimal id, sanitized display name, byte size, and usable-entry count. It never returns a host file-system path.
+- POST /api/v1/wordlists accepts JSON {name, content} and returns HTTP 201 with {api_version, id, name, bytes, entries}.
+- GET /api/v1/wordlists/{id} returns the selected list metadata and UTF-8 content. Content is returned only on explicit detail retrieval, not in the listing.
+- DELETE /api/v1/wordlists/{id} deletes only the matching opaque identifier and returns HTTP 204.
+
+Uploads are limited to 10 MiB, 250,000 usable entries, and 4 KiB per entry. Blank lines and comment lines beginning with # are ignored for entry counting. NUL bytes and empty lists are rejected. Storage is bounded to 1,000 files and 100 MiB, uses generated identifiers and sanitized display names, and stores files in the private application data dashboard_uploads directory with owner-only file and directory permissions on POSIX systems. File paths are never accepted as identifiers or returned to the browser. Both implementations share the same storage directory convention when configured with the same application data directory.
+
+The frontend keeps a local import in memory until the operator explicitly chooses Save to server library. Saved entries can be listed, loaded into the audit form, and deleted. The server library remains scoped to the configured backend/application data directory; authentication and multi-user ownership remain deployment-level requirements.
