@@ -105,6 +105,21 @@ enum Command {
         /// Decrypt HCPT rows and include their plaintext values.
         #[arg(long)]
         decrypt_plaintext: bool,
+        /// Restrict export to a canonical algorithm name.
+        #[arg(long)]
+        algo: Option<String>,
+        /// Filter by all, recovered, or failed.
+        #[arg(long, default_value = "all")]
+        status: String,
+        /// Case-insensitive substring in the target hash.
+        #[arg(long)]
+        query: Option<String>,
+        /// Inclusive lower UTC date, YYYY-MM-DD.
+        #[arg(long)]
+        from_date: Option<String>,
+        /// Inclusive upper UTC date, YYYY-MM-DD.
+        #[arg(long)]
+        to_date: Option<String>,
         #[arg(long)]
         db: Option<PathBuf>,
     },
@@ -443,16 +458,26 @@ async fn run() -> Result<()> {
         }
         Command::Export {
             format, output, limit, db: db_path, include_plaintext, decrypt_plaintext,
+            algo, status, query, from_date, to_date,
         } => {
             let connection = open_audit(db_path.as_deref())?;
-            if decrypt_plaintext {
+            let filters = db::HistoryFilters {
+                algorithm: algo.as_deref(),
+                status: Some(status.as_str()),
+                query: query.as_deref(),
+                date_from: from_date.as_deref(),
+                date_to: to_date.as_deref(),
+            };
+            let rows = if decrypt_plaintext {
                 let passphrase = encryption_passphrase()?;
-                let rows = db::history_decrypted(&connection, limit, &passphrase)?;
-                export_history(&rows, format, output.as_deref(), true)?;
+                db::history_decrypted_filtered(&connection, limit, filters, &passphrase)?
             } else {
-                let rows = db::history(&connection, limit)?;
-                export_history(&rows, format, output.as_deref(), include_plaintext)?;
-            }
+                db::history_filtered(&connection, limit, filters)?
+            };
+            export_history(
+                &rows, format, output.as_deref(),
+                include_plaintext || decrypt_plaintext,
+            )?;
         }
         Command::Serve { bind } => {
             if !bind.ip().is_loopback() {
