@@ -169,6 +169,9 @@ pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Ve
         } else {
             return Err(anyhow!("line {} has no algorithm prefix", line_number + 1));
         };
+        if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass") {
+            return Err(anyhow!("salted formats require an explicit salt and are not yet supported by hashlist search"));
+        }
         let target = target.to_ascii_lowercase();
         if target.len() != expected_hex_len(algorithm)? || !target.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(anyhow!("line {} contains an invalid {algorithm} digest", line_number + 1));
