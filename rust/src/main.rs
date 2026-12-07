@@ -187,7 +187,8 @@ fn print_formats() {
     for format in FORMATS {
         println!("  {format}");
     }
-    println!("\nNote: bcrypt is available only for bounded single-target dictionary search (128 candidates, cost <= 12); sha512crypt, phpass, and LM are not implemented.");
+    println!("  bcrypt (adaptive)");
+    println!("\nNote: bcrypt is available only for bounded single-target dictionary search (128 candidates, cost 4-12); sha512crypt, phpass, and LM are not implemented.");
 }
 
 fn print_history(rows: &[db::AuditRow], include_plaintext: bool) {
