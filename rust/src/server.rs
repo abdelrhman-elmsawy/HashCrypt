@@ -1542,7 +1542,11 @@ fn wordlist_root() -> Result<PathBuf, String> {
     Ok(canonical_root)
 }
 
+static WORDLIST_STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn store_wordlist(root: &FsPath, name: &str, content: &str) -> Result<V1WordlistRecord, (StatusCode, String)> {
+    // Keep the quota check and file creation atomic across concurrent API requests.
+    let _guard = WORDLIST_STORE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let entries = wordlist_entries(content).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
     let safe_name = safe_wordlist_name(name);
     let bytes = content.as_bytes().len() as u64;
@@ -1740,6 +1744,34 @@ mod tests {
         assert_eq!(listed[0].bytes, record.bytes);
         delete_wordlist(directory.path(), &record.id).unwrap();
         assert!(list_wordlists(directory.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn concurrent_wordlist_uploads_cannot_exceed_file_quota() {
+        use std::sync::{Arc, Barrier};
+
+        let directory = tempfile::tempdir().unwrap();
+        for index in 0..(WORDLIST_MAX_FILES - 1) {
+            fs::write(directory.path().join(format!("existing-{index}.txt")), b"x").unwrap();
+        }
+
+        let barrier = Arc::new(Barrier::new(8));
+        let root = Arc::new(directory.path().to_path_buf());
+        let workers: Vec<_> = (0..8).map(|index| {
+            let barrier = Arc::clone(&barrier);
+            let root = Arc::clone(&root);
+            std::thread::spawn(move || {
+                barrier.wait();
+                store_wordlist(&root, &format!("concurrent-{index}.txt"), "candidate")
+                    .is_ok()
+            })
+        }).collect();
+
+        let successful = workers.into_iter()
+            .filter(|worker| worker.join().unwrap())
+            .count();
+        assert_eq!(successful, 1);
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), WORDLIST_MAX_FILES);
     }
 
     #[test]
