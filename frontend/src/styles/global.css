@@ -122,3 +122,29 @@ a { color: inherit; text-decoration: none; }
 .placeholder-panel { margin-top: 18px; scroll-margin-top: 24px; }
 #hash-analysis, #audit-jobs { scroll-margin-top: 24px; }
 @media (max-width: 760px) { .analysis-grid { grid-template-columns: 1fr; } }
+
+
+.jobs-workspace { margin-top: 32px; scroll-margin-top: 24px; }
+.jobs-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.jobs-list { display: grid; gap: 8px; }
+.job-list-item { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; padding: 13px; border: 1px solid #263846; border-radius: 11px; background: #0e1922; color: inherit; text-align: left; cursor: pointer; }
+.job-list-item:hover, .job-list-item.selected { border-color: #39765c; background: #11251f; }
+.job-list-item:disabled { opacity: .6; cursor: not-allowed; }
+.job-list-main { display: grid; gap: 5px; min-width: 0; }
+.job-list-main strong { font-size: 12px; }
+.job-list-main small { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.job-detail { display: grid; gap: 0; }
+.detail-pair { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid #22313e; font-size: 11px; }
+.detail-pair > span:first-child { color: var(--muted); }
+.detail-pair code { max-width: 68%; overflow-wrap: anywhere; text-align: right; color: #a9bac8; }
+.job-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.secondary-button, .danger-button { border: 1px solid #344858; background: #172531; color: #c7d4df; border-radius: 9px; padding: 9px 12px; cursor: pointer; font-size: 11px; font-weight: 650; }
+.danger-button { border-color: #754a3b; background: #2a1b18; color: #f0b29d; }
+.secondary-button:disabled, .danger-button:disabled { opacity: .5; cursor: wait; }
+.checkpoint-card { margin-top: 16px; padding: 13px; border: 1px solid #315143; border-radius: 11px; background: #10251f; font-size: 11px; }
+.checkpoint-card p { margin: 8px 0 0; color: #a9c5b8; line-height: 1.6; }
+.checkpoint-card code { overflow-wrap: anywhere; }
+.create-job-panel, .resume-panel { margin-top: 18px; }
+.job-form { max-width: 760px; }
+.success-message { margin: 14px 0 0; color: #8ae8bd; font-size: 12px; }
+@media (max-width: 900px) { .jobs-grid { grid-template-columns: 1fr; } }
