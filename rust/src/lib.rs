@@ -443,7 +443,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn salted_wordlist_search_finds_candidate_and_reports_attempts() {
         let words = vec!["wrong".to_string(), "hashcrypt".to_string(), "later".to_string()];
         let target = salted_digest_hex("sha256_pass_salt", "hashcrypt", "pepper").unwrap();
@@ -464,6 +463,7 @@ mod tests {
         assert!(search_salted_wordlist("md5_pass_salt", "0cc175b9c0f1b6a831c399e269772661", "", &words).is_err());
     }
 
+    #[test]
     fn salted_formats_are_normalized_and_report_base_digest_lengths() {
         assert_eq!(normalize_algorithm("MD5-PASS-SALT").unwrap(), "md5_pass_salt");
         assert_eq!(normalize_algorithm("sha1_salt_pass").unwrap(), "sha1_salt_pass");
