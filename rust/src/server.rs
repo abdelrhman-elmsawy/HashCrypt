@@ -49,6 +49,12 @@ struct SaltedSearchRequest {
 }
 
 #[derive(Debug, Deserialize)]
+struct BcryptSearchRequest {
+    target: String,
+    candidates: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct IdentifyRequest {
     value: String,
 }
@@ -72,6 +78,7 @@ fn format_label(name: &str) -> &'static str {
         "ripemd160" => "RIPEMD-160",
         "blake2b" => "BLAKE2b-512",
         "blake2s" => "BLAKE2s-256",
+        "bcrypt" => "bcrypt",
         "md5_pass_salt" => "MD5(pass + salt)",
         "md5_salt_pass" => "MD5(salt + pass)",
         "sha1_pass_salt" => "SHA-1(pass + salt)",
@@ -105,22 +112,30 @@ async fn health() -> Json<serde_json::Value> {
 }
 
 async fn formats() -> Json<FormatResponse> {
-    Json(FormatResponse {
-        backend: "rust",
-        formats: FORMATS.iter().copied().map(|name| {
-            let salted = name.ends_with("_pass_salt") || name.ends_with("_salt_pass");
-            FormatEntry {
-                name,
-                label: format_label(name),
-                family: format_family(name),
-                mode: if salted { "salted" } else { "digest" },
-                digest_length: expected_hex_len(name).expect("registered formats have known lengths"),
-                candidate_search: true,
-                supports_hashlist: !salted,
-                candidate_limit: if salted { Some(250_000) } else { None },
-            }
-        }).collect(),
-    })
+    let mut entries: Vec<FormatEntry> = FORMATS.iter().copied().map(|name| {
+        let salted = name.ends_with("_pass_salt") || name.ends_with("_salt_pass");
+        FormatEntry {
+            name,
+            label: format_label(name),
+            family: format_family(name),
+            mode: if salted { "salted" } else { "digest" },
+            digest_length: expected_hex_len(name).expect("registered formats have known lengths"),
+            candidate_search: true,
+            supports_hashlist: !salted,
+            candidate_limit: if salted { Some(250_000) } else { None },
+        }
+    }).collect();
+    entries.push(FormatEntry {
+        name: "bcrypt",
+        label: "bcrypt",
+        family: "bcrypt",
+        mode: "adaptive",
+        digest_length: 60,
+        candidate_search: true,
+        supports_hashlist: false,
+        candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
+    });
+    Json(FormatResponse { backend: "rust", formats: entries })
 }
 
 async fn hash(
@@ -163,6 +178,25 @@ async fn salted_search(
     Ok(Json(result))
 }
 
+async fn bcrypt_search(
+    Json(request): Json<BcryptSearchRequest>,
+) -> Result<Json<hashcrypt_rs::SearchResult>, (StatusCode, String)> {
+    if request.candidates.is_empty()
+        || request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!(
+                "candidates must contain between 1 and {} entries",
+                hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+            ),
+        ));
+    }
+    let result = hashcrypt_rs::search_bcrypt_wordlist(&request.target, &request.candidates)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    Ok(Json(result))
+}
+
 async fn identify(
     Json(request): Json<IdentifyRequest>,
 ) -> Json<hashcrypt_rs::Identification> {
@@ -175,6 +209,7 @@ pub fn router() -> Router {
         .route("/api/formats", get(formats))
         .route("/api/hash", post(hash))
         .route("/api/crack/salted", post(salted_search))
+        .route("/api/crack/bcrypt", post(bcrypt_search))
         .route("/api/identify", post(identify))
 }
 
@@ -217,6 +252,12 @@ mod tests {
         assert_eq!(salted["candidate_search"], true);
         assert_eq!(salted["supports_hashlist"], false);
         assert_eq!(salted["candidate_limit"], 250_000);
+        let bcrypt = formats.iter().find(|item| item["name"] == "bcrypt").unwrap();
+        assert_eq!(bcrypt["mode"], "adaptive");
+        assert_eq!(bcrypt["digest_length"], 60);
+        assert_eq!(bcrypt["candidate_search"], true);
+        assert_eq!(bcrypt["supports_hashlist"], false);
+        assert_eq!(bcrypt["candidate_limit"], 128);
     }
 
     #[tokio::test]
@@ -294,6 +335,40 @@ mod tests {
                 .uri("/api/crack/salted")
                 .header("content-type", "application/json")
                 .body(Body::from(r#"{"algorithm":"md5_pass_salt","target":"00000000000000000000000000000000","salt":"s","candidates":[]}"#))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn bcrypt_search_endpoint_returns_match_and_enforces_candidate_limit() {
+        let target = bcrypt::hash("hashcrypt-vector", 4).unwrap();
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/crack/bcrypt")
+                .header("content-type", "application/json")
+                .body(Body::from(format!(
+                    r#"{{"target":"{target}","candidates":["wrong","hashcrypt-vector","later"]}}"#
+                )))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["attempts"], 2);
+        assert_eq!(value["matches"][0]["candidate"], "hashcrypt-vector");
+
+        let oversized = vec!["x"; hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES + 1];
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/crack/bcrypt")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "target": target,
+                    "candidates": oversized
+                }).to_string()))
                 .unwrap()
         ).await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
