@@ -120,3 +120,59 @@ test("surfaces API validation errors in hash analysis", async ({ page }) => {
   await page.getByRole("button", { name: "Identify format" }).click();
   await expect(page.getByRole("alert")).toContainText("Hash must contain hexadecimal characters only");
 });
+
+
+test("creates an audit job through the Rust lifecycle API", async ({ page }) => {
+  await page.route("**/api/v1/formats", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(formats) }));
+  await page.route("**/api/v1/jobs", async (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({
+        algorithm: "sha256", target: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+        candidates: ["hello", "world"]
+      });
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: "job-new-001", status: "running", total_candidates: 2 }) });
+    } else {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(jobs) });
+    }
+  });
+  await page.goto("/");
+  await page.getByLabel("Target digest").fill("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+  await page.getByLabel("Candidate values One per line").fill("hello\nworld");
+  await page.getByRole("button", { name: "Create job" }).click();
+  await expect(page.getByRole("status")).toContainText("Audit job created: job-new-001");
+});
+
+test("loads a job detail and pauses it only when the backend allows it", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/jobs/job-demo-001", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ id: "job-demo-001", status: "running", algorithm: "sha256", next_index: 25, total_candidates: 100, attempts: 25, matched: false, matched_candidate: null, error: null })
+  }));
+  await page.route("**/api/v1/jobs/job-demo-001/pause", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ id: "job-demo-001", status: "paused", algorithm: "sha256", next_index: 25, total_candidates: 100, attempts: 25, matched: false, matched_candidate: null, error: null })
+  }));
+  await page.goto("/");
+  await page.getByRole("button", { name: /sha256.*job-demo-001/ }).click();
+  await expect(page.getByText("25 / 100", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByRole("status")).toContainText("Job pause request completed: paused.");
+});
+
+test("shows Python job capabilities without exposing create controls", async ({ page }) => {
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", formats: formats.formats })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      jobs: [{ id: null, status: "running", algorithm: "sha256", progress: { completed: 1, total: 4, percent: 25 }, attempts: 1, matched: false, error: null }]
+    })
+  }));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Audit Jobs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Create an audit job" })).toHaveCount(0);
+  await expect(page.getByText("No stable job ID from this backend")).toBeVisible();
+});
