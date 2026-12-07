@@ -148,3 +148,24 @@ a { color: inherit; text-decoration: none; }
 .job-form { max-width: 760px; }
 .success-message { margin: 14px 0 0; color: #8ae8bd; font-size: 12px; }
 @media (max-width: 900px) { .jobs-grid { grid-template-columns: 1fr; } }
+
+
+.history-workspace { margin-top: 32px; scroll-margin-top: 24px; }
+.history-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.history-stats .metric { padding: 16px 18px; }
+.history-stats .metric-value { font-size: 23px; }
+.history-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; margin-bottom: 20px; }
+.history-filters > div { display: grid; gap: 7px; }
+.history-filters label { color: #c1cfda; font-size: 11px; font-weight: 650; }
+.history-filters input, .history-filters select { min-width: 0; width: 100%; border: 1px solid #304252; border-radius: 9px; background: #0b141d; color: #e8eef5; padding: 10px 11px; font: inherit; font-size: 11px; }
+.history-filters button { justify-self: start; align-self: end; }
+.history-table-wrap { width: 100%; overflow-x: auto; }
+.history-table { width: 100%; border-collapse: collapse; min-width: 760px; text-align: left; }
+.history-table th { padding: 11px 10px; color: var(--muted); font-size: 10px; font-weight: 700; border-bottom: 1px solid #304252; white-space: nowrap; }
+.history-table td { padding: 12px 10px; color: #c6d3de; font-size: 11px; border-bottom: 1px solid #22313e; vertical-align: middle; }
+.history-table td code { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; color: #a9bac8; }
+@media (max-width: 760px) {
+  .history-stats { grid-template-columns: 1fr; gap: 9px; }
+  .history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .history-query { grid-column: 1 / -1; }
+}
