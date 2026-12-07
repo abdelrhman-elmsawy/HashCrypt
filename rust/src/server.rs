@@ -258,7 +258,7 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["algorithm"], "md5_pass_salt");
-        assert_eq!(value["digest"], crate::digest_hex("md5", b"hashcryptpepper").unwrap());
+        assert_eq!(value["digest"], hashcrypt_rs::digest_hex("md5", b"hashcryptpepper").unwrap());
     }
 
     #[tokio::test]
