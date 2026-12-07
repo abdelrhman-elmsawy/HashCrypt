@@ -1375,7 +1375,7 @@ fn wordlist_root() -> Result<PathBuf, String> {
     let parent = database.parent().ok_or_else(|| "wordlist storage is unavailable".to_string())?;
     fs::create_dir_all(parent).map_err(|_| "wordlist storage is unavailable".to_string())?;
     let canonical_parent = parent.canonicalize().map_err(|_| "wordlist storage is unavailable".to_string())?;
-    let root = canonical_parent.join("wordlists");
+    let root = canonical_parent.join("dashboard_uploads");
     if let Ok(metadata) = fs::symlink_metadata(&root) {
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
             return Err("wordlist storage is unavailable".into());
