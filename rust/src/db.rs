@@ -199,7 +199,7 @@ pub fn history_filtered(
     limit: Option<usize>,
     filters: HistoryFilters<'_>,
 ) -> Result<Vec<AuditRow>> {
-    use chrono::{Duration, NaiveDate};
+    use chrono::NaiveDate;
 
     if let Some(value) = filters.status {
         if !matches!(value, "all" | "recovered" | "failed") {
@@ -213,7 +213,9 @@ pub fn history_filtered(
     let exclusive_to = if let Some(value) = filters.date_to {
         let parsed = NaiveDate::parse_from_str(value, "%Y-%m-%d")
             .map_err(|_| anyhow::anyhow!("to-date must use YYYY-MM-DD"))?;
-        Some((parsed + Duration::days(1)).format("%Y-%m-%d").to_string())
+        let next = parsed.succ_opt()
+            .ok_or_else(|| anyhow::anyhow!("to-date is outside the supported range"))?;
+        Some(next.format("%Y-%m-%d").to_string())
     } else {
         None
     };
