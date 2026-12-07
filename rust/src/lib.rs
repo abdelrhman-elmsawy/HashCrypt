@@ -1121,4 +1121,39 @@ mod tests {
         assert_eq!(result.matches.len(), 2);
         assert!(result.unmatched.is_empty());
     }
+    #[test]
+    fn shared_python_rust_digest_parity_vectors() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../test-vectors/hash-digests.json"))
+                .expect("shared digest fixture must be valid JSON");
+        assert_eq!(fixture["schema_version"], 1);
+
+        let raw = fixture["raw"].as_array().expect("raw vectors array");
+        assert!(raw.len() >= 16, "raw vector coverage unexpectedly small");
+        for vector in raw {
+            let algorithm = vector["algorithm"].as_str().expect("algorithm");
+            let password = vector["password"].as_str().expect("password");
+            let expected = vector["digest"].as_str().expect("digest");
+            assert_eq!(
+                digest_hex(algorithm, password.as_bytes()).unwrap(),
+                expected,
+                "raw digest parity failed for {algorithm}"
+            );
+        }
+
+        let salted = fixture["salted"].as_array().expect("salted vectors array");
+        assert_eq!(salted.len(), 8, "all explicit salt-order variants must be covered");
+        for vector in salted {
+            let algorithm = vector["algorithm"].as_str().expect("algorithm");
+            let password = vector["password"].as_str().expect("password");
+            let salt = vector["salt"].as_str().expect("salt");
+            let expected = vector["digest"].as_str().expect("digest");
+            assert_eq!(
+                salted_digest_hex(algorithm, password, salt).unwrap(),
+                expected,
+                "salted digest parity failed for {algorithm}"
+            );
+        }
+    }
+
 }
