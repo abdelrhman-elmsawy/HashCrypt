@@ -1269,7 +1269,7 @@ mod tests {
             api_version: 1,
             backend: "rust",
             capabilities: V1JobCapabilities {
-                read: true, create: true, pause: true, resume: true,
+                read: true, read_detail: true, create: true, pause: true, resume: true,
                 cancel: true, checkpoint: true,
             },
             jobs: Vec::new(),
@@ -1277,6 +1277,7 @@ mod tests {
         let value = serde_json::to_value(response).unwrap();
         assert_eq!(value["api_version"], 1);
         assert_eq!(value["capabilities"]["read"], true);
+        assert_eq!(value["capabilities"]["read_detail"], true);
         assert_eq!(value["capabilities"]["create"], true);
         assert_eq!(value["capabilities"]["pause"], true);
         assert_eq!(value["capabilities"]["resume"], true);
