@@ -213,3 +213,53 @@ test("resumes an interrupted job only after the exact candidate list is re-suppl
   await page.getByRole("button", { name: "Resume as new job" }).click();
   await expect(page.getByRole("status")).toContainText("Resumed as a new job: job-resumed");
 });
+
+
+test("renders and filters Rust audit history without exposing plaintext", async ({ page }) => {
+  await mockApi(page);
+  const historyRequests = [];
+  await page.route("**/api/v1/history**", async (route) => {
+    historyRequests.push(new URL(route.request().url()));
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, backend: "rust", limit: 25,
+      stats: { sessions: 12, recovered: 5, attempts: 90, average_elapsed: 1.2, best_rate: 20, wordlists_tracked: 2 },
+      history: [{ id: 11, ts_utc: "2026-12-07 10:00:00 UTC", hash_algo: "sha256", target_hash: "abc123",
+        method: "async-job", found: true, attempts: 12, total_candidates: 20, elapsed_sec: 1.5,
+        rate_hps: 8, workers: 1, engine: "rust-async", plaintext: "secret-value" }]
+    }) });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Audit History" })).toBeVisible();
+  await expect(page.getByText("abc123")).toBeVisible();
+  await expect(page.getByText("secret-value")).toHaveCount(0);
+  await page.getByLabel("Algorithm").selectOption("sha256");
+  await page.getByLabel("Result").selectOption("recovered");
+  await page.getByLabel("Target hash contains").fill("abc");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect.poll(() => historyRequests.length).toBeGreaterThan(1);
+  expect(historyRequests.at(-1).searchParams.get("algo")).toBe("sha256");
+  expect(historyRequests.at(-1).searchParams.get("status")).toBe("recovered");
+  expect(historyRequests.at(-1).searchParams.get("q")).toBe("abc");
+});
+
+test("uses the existing Python history endpoint with the same filter contract", async ({ page }) => {
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", formats: formats.formats })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
+  }));
+  await page.route("**/history**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ limit: 25, history: [{ id: 3, ts_utc: "2026-12-06 09:00:00 UTC", hash_algo: "md5",
+      target_hash: "fedcba", method: "dictionary", found: false, attempts: 4, total_candidates: 8,
+      elapsed_sec: 0.5, rate_hps: 8, workers: 1, engine: "python", plaintext: null }] })
+  }));
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+  await expect(page.getByText("fedcba")).toBeVisible();
+  await expect(page.getByText("python backend")).toBeVisible();
+});
