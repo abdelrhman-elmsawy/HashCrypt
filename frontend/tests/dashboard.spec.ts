@@ -232,7 +232,7 @@ test("renders and filters Rust audit history without exposing plaintext", async 
   await expect(page.getByRole("heading", { name: "Audit History" })).toBeVisible();
   await expect(page.getByText("abc123")).toBeVisible();
   await expect(page.getByText("secret-value")).toHaveCount(0);
-  await page.getByLabel("Algorithm").selectOption("sha256");
+  await page.locator(".history-workspace").getByLabel("Algorithm").selectOption("sha256");
   await page.getByLabel("Result").selectOption("recovered");
   await page.getByLabel("Target hash contains").fill("abc");
   await page.getByRole("button", { name: "Apply filters" }).click();
