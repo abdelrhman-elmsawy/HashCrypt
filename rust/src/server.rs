@@ -148,7 +148,7 @@ struct JobSearchRequest {
     candidates: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum JobStatus {
     Queued,
@@ -223,16 +223,42 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
     }
     let algorithm = hashcrypt_rs::normalize_algorithm(&request.algorithm)
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    let salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
     if let Some(salt) = request.salt.as_deref() {
         if salt.is_empty() || salt.len() > 1024 {
             return Err((StatusCode::BAD_REQUEST, "salt must contain between 1 and 1,024 bytes".to_string()));
         }
-        if !algorithm.ends_with("_pass_salt") && !algorithm.ends_with("_salt_pass") {
+        if !salted {
             return Err((StatusCode::BAD_REQUEST, "salt is only valid for salted digest formats".to_string()));
         }
-    } else if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass") {
+    } else if salted {
         return Err((StatusCode::BAD_REQUEST, "salt is required for this format".to_string()));
     }
+    let target_valid = match algorithm {
+        "bcrypt" => hashcrypt_rs::validate_bcrypt_target(&request.target).map(|_| ()),
+        "sha512crypt" => hashcrypt_rs::validate_sha512crypt_target(&request.target).map(|_| ()),
+        "phpass" => hashcrypt_rs::validate_phpass_target(&request.target).map(|_| ()),
+        "lm" => hashcrypt_rs::validate_lm_target(&request.target),
+        _ if salted => {
+            let base = algorithm.strip_suffix("_pass_salt")
+                .or_else(|| algorithm.strip_suffix("_salt_pass")).unwrap_or("");
+            hashcrypt_rs::expected_hex_len(base).and_then(|length| {
+                if request.target.len() == length && request.target.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    Ok(length)
+                } else {
+                    Err(anyhow::anyhow!("target must contain {length} hexadecimal characters"))
+                }
+            }).map(|_| ())
+        }
+        _ => hashcrypt_rs::expected_hex_len(algorithm).and_then(|length| {
+            if request.target.len() == length && request.target.bytes().all(|b| b.is_ascii_hexdigit()) {
+                Ok(length)
+            } else {
+                Err(anyhow::anyhow!("target must contain {length} hexadecimal characters"))
+            }
+        }).map(|_| ()),
+    };
+    target_valid.map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
     if algorithm == "bcrypt" && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES {
         return Err((StatusCode::BAD_REQUEST, "bcrypt jobs are limited to 128 candidates".to_string()));
     }
@@ -368,12 +394,6 @@ async fn create_job(
     validate_job_request(&request)?;
     let algorithm = hashcrypt_rs::normalize_algorithm(&request.algorithm)
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?.to_string();
-    let probe = verify_job_candidate(
-        &algorithm, &request.target, request.salt.as_deref(), "",
-    ).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
-    if probe.is_some() {
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, "unexpected empty-candidate match".to_string()));
-    }
     let response = insert_job(
         algorithm, request.target, request.salt, request.candidates, 0, 0, None,
     ).await;
@@ -399,11 +419,7 @@ async fn control_job(
     let job = store.get_mut(&id).ok_or_else(|| (StatusCode::NOT_FOUND, "job not found".to_string()))?;
     match action.as_str() {
         "pause" if job.status == JobStatus::Running || job.status == JobStatus::Queued => job.status = JobStatus::Paused,
-        "resume" if job.status == JobStatus::Paused => {
-            job.status = JobStatus::Queued;
-            let id_for_task = id.clone();
-            tokio::spawn(run_job(id_for_task));
-        }
+        "resume" if job.status == JobStatus::Paused => job.status = JobStatus::Running,
         "cancel" if matches!(job.status, JobStatus::Queued | JobStatus::Running | JobStatus::Paused) => job.status = JobStatus::Cancelled,
         _ => return Err((StatusCode::CONFLICT, format!("cannot {} a {:?} job", action, job.status))),
     }
