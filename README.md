@@ -201,7 +201,7 @@ cargo build --release
 
 The executable is `rust/target/release/hashcrypt-rs` (`.exe` on Windows). Run `hashcrypt-rs --help` for the command list or see [the Rust backend guide](rust/README.md).
 
-The Rust CLI uses the same SQLite table layout as Python and honors `HASHCRYPT_DATA_DIR`. The two engines can read and write the same audit rows. Rust also uses the Python-compatible `HCPT v1` AES-256-GCM envelope (PBKDF2-HMAC-SHA256, 600,000 iterations) for explicitly encrypted recovered values; the cross-language encryption/decryption path is covered by CI. Cleartext retention remains opt-in. Use the Python application for adaptive formats, LM, external-salt formats, pause/resume/checkpoint recovery, remote authenticated hosting, and the full dashboard. Rust brute-force currently supports bounded digest searches only.
+The Rust CLI uses the same SQLite table layout as Python and honors `HASHCRYPT_DATA_DIR`. The two engines can read and write the same audit rows. Rust also uses the Python-compatible `HCPT v1` AES-256-GCM envelope (PBKDF2-HMAC-SHA256, 600,000 iterations) for explicitly encrypted recovered values; the cross-language encryption/decryption path is covered by CI. Cleartext retention remains opt-in. Use the Python application for adaptive formats, LM, external-salt formats, its full dashboard, and automatic dashboard checkpoint restoration. The Rust API exposes persisted, versioned job checkpoints and explicit resume endpoints, but live jobs are not automatically restarted after a server restart: the client must retrieve the checkpoint and re-submit the exact original candidate list in order. Rust brute-force currently supports bounded digest searches only.
 
 ## Backend setup scripts
 
