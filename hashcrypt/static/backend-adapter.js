@@ -53,6 +53,51 @@
       return payload;
     }
 
+    function normalizeJob(job, backend) {
+      if (!job || typeof job.status !== "string" ||
+          (job.algorithm !== null && job.algorithm !== undefined && typeof job.algorithm !== "string")) {
+        throw new Error("HashCrypt job response has an invalid shape");
+      }
+      const sourceProgress = job.progress && typeof job.progress === "object" ? job.progress : {};
+      const completed = Number.isInteger(sourceProgress.completed) ? sourceProgress.completed :
+        (Number.isInteger(job.next_index) ? job.next_index : null);
+      const total = Number.isInteger(sourceProgress.total) ? sourceProgress.total :
+        (Number.isInteger(job.total_candidates) ? job.total_candidates : null);
+      const percent = typeof sourceProgress.percent === "number" && Number.isFinite(sourceProgress.percent)
+        ? Math.min(100, Math.max(0, sourceProgress.percent))
+        : (completed !== null && total !== null && total > 0
+          ? Math.min(100, Math.max(0, completed / total * 100)) : null);
+      return Object.freeze({
+        id: typeof job.id === "string" && job.id ? job.id : null,
+        backend,
+        status: job.status,
+        algorithm: typeof job.algorithm === "string" ? job.algorithm : null,
+        progress: Object.freeze({ completed, total, percent }),
+        attempts: Number.isInteger(job.attempts) ? job.attempts : null,
+        matched: typeof job.matched === "boolean" ? job.matched : null,
+        matched_candidate: typeof job.matched_candidate === "string" ? job.matched_candidate : null,
+        error: typeof job.error === "string" ? job.error : null
+      });
+    }
+
+    async function readCapabilities() {
+      const payload = validateEnvelope(await request("/api/v1/jobs"), "jobs");
+      if (typeof payload.backend !== "string") {
+        throw new Error("HashCrypt jobs response is missing backend metadata");
+      }
+      const capabilityNames = ["read", "read_detail", "create", "pause", "resume", "cancel", "checkpoint"];
+      if (!payload.capabilities ||
+          !capabilityNames.every((name) => typeof payload.capabilities[name] === "boolean")) {
+        throw new Error("HashCrypt jobs response is missing explicit lifecycle capabilities");
+      }
+      return {
+        ...payload,
+        capabilities: Object.freeze(Object.fromEntries(
+          capabilityNames.map((name) => [name, payload.capabilities[name]])
+        ))
+      };
+    }
+
     return Object.freeze({
       async getFormats() {
         const payload = validateEnvelope(await request("/api/v1/formats"), "formats");
@@ -110,7 +155,7 @@
       },
 
       async createJob(job) {
-        const jobs = await this.getJobs();
+        const jobs = await readCapabilities();
         if (!jobs.capabilities.create) throw new Error("This backend does not support v1 job creation");
         if (!job || typeof job.algorithm !== "string" || typeof job.target !== "string" ||
             !Array.isArray(job.candidates) || !job.candidates.every((item) => typeof item === "string")) {
@@ -134,7 +179,7 @@
             !Number.isInteger(payload.total_candidates)) {
           throw new Error("HashCrypt job-status response has an invalid shape");
         }
-        return Object.freeze(payload);
+        return normalizeJob(payload, jobs.backend);
       },
 
       async controlJob(id, action) {
@@ -146,7 +191,7 @@
         if (payload.id !== id || typeof payload.status !== "string") {
           throw new Error("HashCrypt job-control response has an invalid shape");
         }
-        return Object.freeze(payload);
+        return normalizeJob(payload, jobs.backend);
       },
 
       async getJobCheckpoint(id) {
@@ -174,25 +219,15 @@
             !Number.isInteger(payload.total_candidates)) {
           throw new Error("HashCrypt resume-job response has an invalid shape");
         }
-        return Object.freeze(payload);
+        return normalizeJob({ ...payload, next_index: 0, algorithm: checkpoint.algorithm }, jobs.backend);
       },
 
       async getJobs() {
-        const payload = validateEnvelope(await request("/api/v1/jobs"), "jobs");
-        if (typeof payload.backend !== "string") {
-          throw new Error("HashCrypt jobs response is missing backend metadata");
-        }
-        const capabilityNames = ["read", "read_detail", "create", "pause", "resume", "cancel", "checkpoint"];
-        if (!payload.capabilities ||
-            !capabilityNames.every((name) => typeof payload.capabilities[name] === "boolean")) {
-          throw new Error("HashCrypt jobs response is missing explicit lifecycle capabilities");
-        }
+        const payload = await readCapabilities();
         return Object.freeze({
           backend: payload.backend,
-          capabilities: Object.freeze(Object.fromEntries(
-            capabilityNames.map((name) => [name, payload.capabilities[name]])
-          )),
-          jobs: Object.freeze(payload.jobs.slice())
+          capabilities: payload.capabilities,
+          jobs: Object.freeze(payload.jobs.map((job) => normalizeJob(job, payload.backend)))
         });
       }
     });
