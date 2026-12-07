@@ -14,14 +14,14 @@ const navigation = [
 export default function DashboardShell() {
   return (
     <div className="app-shell">
-      <aside className="sidebar" aria-label="Main navigation">
+      <aside className="sidebar">
         <a className="brand" href="/" aria-label="HashCrypt home">
           <span className="brand-mark">H</span>
           <span className="brand-name">HashCrypt</span>
         </a>
         <div>
           <div className="nav-label">Workspace</div>
-          <nav className="nav-list">
+          <nav className="nav-list" aria-label="Main navigation">
             {navigation.map(({ label, icon: Icon, active }) => (
               <a className={`nav-link${active ? " active" : ""}`} href="#overview" key={label} aria-current={active ? "page" : undefined}>
                 <Icon aria-hidden="true" />
