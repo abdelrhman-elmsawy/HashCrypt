@@ -649,6 +649,19 @@ async fn run() -> Result<()> {
             if max_candidates == 0 || max_candidates > MAX_CANDIDATE_BUDGET {
                 return Err(anyhow!("candidate budget must be between 1 and 10,000,000"));
             }
+            if !rules.is_empty() {
+                let normalized = hashcrypt_rs::normalize_algorithm(&algo).ok();
+                let salted = normalized.map(|name| {
+                    name.ends_with("_pass_salt") || name.ends_with("_salt_pass")
+                }).unwrap_or(false);
+                let adaptive = ["bcrypt", "sha512crypt", "phpass", "lm"]
+                    .iter().any(|name| algo.eq_ignore_ascii_case(name));
+                if brute.is_some() || salted || adaptive {
+                    return Err(anyhow!(
+                        "--rules is supported only for digest dictionary and hashlist searches"
+                    ));
+                }
+            }
             if algo.eq_ignore_ascii_case("bcrypt") {
                 if brute.is_some() {
                     return Err(anyhow!("bcrypt currently supports bounded dictionary search only"));
