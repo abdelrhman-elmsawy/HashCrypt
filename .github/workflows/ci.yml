@@ -307,6 +307,27 @@ jobs:
           print("Rust PHPass CLI search and SQLite audit smoke test passed")
           PY_PHPASS
 
+          lm_target="e52cac67419a9a224a3b108f3fa6cb6d"
+          printf '%s\n' wrong password later > "$tmp/lm-words.txt"
+          cargo run --quiet --manifest-path rust/Cargo.toml -- crack "$lm_target" --algo lm --wordlist "$tmp/lm-words.txt" --db "$db" > "$tmp/lm.txt"
+          grep -q -- '-> password' "$tmp/lm.txt"
+          export HASHCRYPT_LM_TARGET="$lm_target"
+          python - <<'PY_LM'
+          import os
+          from hashcrypt.storage import AuditDB
+          db = AuditDB(os.environ["HASHCRYPT_INTEROP_DB"])
+          rows = db.history(limit=None)
+          db.close()
+          target = os.environ["HASHCRYPT_LM_TARGET"]
+          row = next(item for item in rows
+                     if item["hash_algo"] == "lm"
+                     and item["target_hash"] == target)
+          assert row["found"] == 1
+          assert row["method"] == "lm-dictionary"
+          assert row["attempts"] == 2
+          print("Rust LM CLI search and SQLite audit smoke test passed")
+          PY_LM
+
   distributions:
     name: Build release distributions
     needs: tests
