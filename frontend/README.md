@@ -4,8 +4,8 @@ The new dashboard is an isolated Astro + React + Tailwind application. It is int
 
 ## Requirements
 
-- Node.js 22+
-- npm 10+
+- Node.js 22.23.4 or newer
+- npm 10.9 or newer
 
 ## Development
 
