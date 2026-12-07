@@ -10,9 +10,9 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@astrojs/react": "^4.2.0",
+    "@astrojs/react": "7.1.9",
     "@tailwindcss/vite": "^4.0.0",
-    "astro": "^5.3.0",
+    "astro": "7.4.12",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -20,5 +20,9 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.51.0"
+  },
+  "engines": {
+    "node": ">=22.23.4",
+    "npm": ">=10.9.0"
   }
 }
