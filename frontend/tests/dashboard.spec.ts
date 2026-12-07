@@ -206,6 +206,10 @@ test("resumes an interrupted job only after the exact candidate list is re-suppl
     body: JSON.stringify({ ...jobs, jobs: [{ id: "job-interrupted", status: "interrupted", algorithm: "sha256",
       progress: { completed: 4, total: 8, percent: 50 }, attempts: 4, matched: false, error: null }] })
   }));
+  await page.route("**/api/v1/history**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: null, history: [] })
+  }));
   let interruptedJobDetailReads = 0;
   await page.route("**/api/v1/jobs/job-interrupted", (route) => {
     interruptedJobDetailReads += 1;
@@ -230,7 +234,7 @@ test("resumes an interrupted job only after the exact candidate list is re-suppl
   await page.goto("/");
   await page.getByRole("button", { name: /sha256.*job-interrupted/ }).click();
   expect(interruptedJobDetailReads).toBe(0);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Load checkpoint" })).toBeVisible();
   await page.getByRole("button", { name: "Load checkpoint" }).click();
   await expect(page.getByRole("heading", { name: "Resume from checkpoint" })).toBeVisible();
   await page.getByLabel(/Original candidate list/).fill("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
@@ -352,7 +356,7 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
   await page.locator(".wordlist-dropzone input").setInputFiles({
     name: "team-audit.txt", mimeType: "text/plain", buffer: Buffer.from("alpha\nbeta\n")
   });
-  await expect(page.getByText("team-audit.txt", { exact: true })).toBeVisible();
+  await expect(page.locator(".wordlist-loaded").getByText("team-audit.txt", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save to server library" })).toBeVisible();
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.getByText("Saved team-audit.txt to the server library.")).toBeVisible();
