@@ -465,7 +465,9 @@ async fn control_job(
     Ok(Json(JobStatusResponse {
         id, status: job.status.clone(), algorithm: job.algorithm.clone(),
         next_index: job.next_index, total_candidates: job.candidates.len(),
-        attempts: job.attempts, matched: job.matched.is_some(), error: job.error.clone(),
+        attempts: job.attempts, matched: job.matched.is_some(),
+        matched_candidate: job.matched.as_ref().map(|item| item.candidate.clone()),
+        error: job.error.clone(),
     }))
 }
 
