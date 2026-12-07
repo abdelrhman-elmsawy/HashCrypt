@@ -674,7 +674,19 @@ async fn run_job(id: String) {
             }
         };
         if should_persist {
-            let _ = persist_job_snapshot(id.clone(), snapshot).await;
+            if let Err(error) = persist_job_snapshot(id.clone(), snapshot).await {
+                let failed_snapshot = {
+                    let mut store = job_store().lock().await;
+                    let Some(job) = store.get_mut(&id) else { return; };
+                    job.status = JobStatus::Failed;
+                    job.error = Some(format!("checkpoint persistence failed: {error}"));
+                    job.clone()
+                };
+                // Retry once after exposing the persistence failure in the
+                // live job state; never continue work on an uncheckpointed job.
+                let _ = persist_job_snapshot(id.clone(), failed_snapshot).await;
+                return;
+            }
         }
         if finished {
             return;
@@ -687,7 +699,16 @@ async fn run_job(id: String) {
                 job.status = JobStatus::Failed;
                 job.clone()
             };
-            let _ = persist_job_snapshot(id.clone(), snapshot).await;
+            if let Err(error) = persist_job_snapshot(id.clone(), snapshot).await {
+                let failed_snapshot = {
+                    let mut store = job_store().lock().await;
+                    let Some(job) = store.get_mut(&id) else { return; };
+                    job.status = JobStatus::Failed;
+                    job.error = Some(format!("checkpoint persistence failed: {error}"));
+                    job.clone()
+                };
+                let _ = persist_job_snapshot(id.clone(), failed_snapshot).await;
+            }
             return;
         }
     }
