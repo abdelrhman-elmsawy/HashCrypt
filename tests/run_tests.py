@@ -1410,11 +1410,16 @@ def t_webapp():
         {"algorithm": "unknown", "value": "alpha"},
     ):
         invalid_hash_response = client.post("/api/v1/hash", json=invalid_hash_request)
-        check(f"v1 hash rejects invalid request {invalid_hash_request!r}",
-              invalid_hash_response.status_code == 400)
+        invalid_payload = invalid_hash_response.get_json(silent=True) or {}
+        check(f"v1 hash rejects invalid request {invalid_hash_request!r} with shared error envelope",
+              invalid_hash_response.status_code == 400
+              and invalid_payload.get("api_version") == 1
+              and isinstance(invalid_payload.get("error"), str))
     invalid_v1_response = client.post("/api/v1/identify", json={"hash": "not-a-digest"})
-    check("v1 identify rejects non-hexadecimal input",
-          invalid_v1_response.status_code == 400)
+    check("v1 identify rejects non-hexadecimal input with versioned error envelope",
+          invalid_v1_response.status_code == 400
+          and (invalid_v1_response.get_json(silent=True) or {}).get("api_version") == 1
+          and isinstance((invalid_v1_response.get_json(silent=True) or {}).get("error"), str))
     malformed_v1_response = client.post("/api/v1/identify", json={"value": v1_digest})
     check("v1 identify requires the canonical hash request field",
           malformed_v1_response.status_code == 400)
