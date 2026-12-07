@@ -361,7 +361,7 @@ pub fn validate_phpass_target(target: &str) -> Result<u32> {
     let cost_index = PHPASS_ALPHABET.iter()
         .position(|value| *value == bytes[3])
         .ok_or_else(|| anyhow!("phpass rounds character is invalid"))?;
-    let rounds = cost_index as u32 + 3;
+    let rounds = cost_index as u32;
     if !(7..=MAX_PHPASS_ROUNDS).contains(&rounds) {
         return Err(anyhow!("phpass rounds must be between 7 and 13"));
     }
@@ -787,7 +787,7 @@ mod tests {
     fn phpass_known_vector_and_bounded_dictionary_search_work() {
         let delimiter = char::from(36);
         let target = format!("{delimiter}P{delimiter}8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1");
-        assert_eq!(validate_phpass_target(&target).unwrap(), 13);
+        assert_eq!(validate_phpass_target(&target).unwrap(), 10);
         assert!(verify_phpass_candidate("password", &target).unwrap());
         assert!(!verify_phpass_candidate("wrong", &target).unwrap());
 
@@ -807,7 +807,7 @@ mod tests {
     fn phpass_rejects_malformed_targets_and_excessive_rounds() {
         let delimiter = char::from(36);
         let target = format!("{delimiter}P{delimiter}8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1");
-        let too_many_rounds = format!("{delimiter}P{delimiter}9{}", &target[4..]);
+        let too_many_rounds = format!("{delimiter}P{delimiter}C{}", &target[4..]);
         let malformed = [
             "not-a-phpass-hash".to_string(),
             format!("{delimiter}S{delimiter}{}", &target[3..]),
