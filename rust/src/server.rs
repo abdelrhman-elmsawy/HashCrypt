@@ -231,6 +231,11 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
     if request.candidates.is_empty() || request.candidates.len() > 250_000 {
         return Err((StatusCode::BAD_REQUEST, "candidates must contain between 1 and 250,000 entries".to_string()));
     }
+    if request.candidates.iter().any(|candidate| candidate.len() > 4096)
+        || request.candidates.iter().map(|candidate| candidate.len()).sum::<usize>() > 64 * 1024 * 1024
+    {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "candidate data exceeds the 64 MiB job limit or a candidate exceeds 4 KiB".to_string()));
+    }
     let algorithm = canonical_job_algorithm(&request.algorithm)?;
     let salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
     if let Some(salt) = request.salt.as_deref() {
@@ -379,7 +384,7 @@ async fn insert_job(
     next_index: usize,
     attempts: usize,
     matched: Option<hashcrypt_rs::HashMatch>,
-) -> JobCreatedResponse {
+) -> Result<JobCreatedResponse, (StatusCode, String)> {
     let id = format!("hc-{}", NEXT_JOB_ID.fetch_add(1, Ordering::Relaxed));
     let total_candidates = candidates.len();
     let status = if matched.is_some() || next_index >= total_candidates {
@@ -387,14 +392,22 @@ async fn insert_job(
     } else {
         JobStatus::Queued
     };
-    job_store().lock().await.insert(id.clone(), JobRecord {
+    let mut store = job_store().lock().await;
+    if store.len() >= 1000 {
+        store.retain(|_, job| matches!(job.status, JobStatus::Queued | JobStatus::Running | JobStatus::Paused));
+    }
+    if store.len() >= 1000 {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "job capacity reached; cancel or wait for existing jobs to finish".to_string()));
+    }
+    store.insert(id.clone(), JobRecord {
         algorithm, target, salt, candidates, next_index, attempts, matched,
         status: status.clone(), error: None,
     });
+    drop(store);
     if status == JobStatus::Queued {
         tokio::spawn(run_job(id.clone()));
     }
-    JobCreatedResponse { id, status, total_candidates }
+    Ok(JobCreatedResponse { id, status, total_candidates })
 }
 
 async fn create_job(
@@ -404,7 +417,7 @@ async fn create_job(
     let algorithm = canonical_job_algorithm(&request.algorithm)?;
     let response = insert_job(
         algorithm, request.target, request.salt, request.candidates, 0, 0, None,
-    ).await;
+    ).await?;
     Ok(Json(response))
 }
 
@@ -487,7 +500,7 @@ async fn resume_job(
     let response = insert_job(
         algorithm, checkpoint.target, checkpoint.salt, job_request.candidates,
         checkpoint.next_index, checkpoint.attempts, checkpoint.matched,
-    ).await;
+    ).await?;
     Ok(Json(response))
 }
 
