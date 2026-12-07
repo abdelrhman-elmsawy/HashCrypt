@@ -343,6 +343,9 @@ async fn run_job(id: String) {
         let verification = verify_job_candidate(&algorithm, &target, salt.as_deref(), &candidate);
         let mut store = job_store().lock().await;
         let Some(job) = store.get_mut(&id) else { return; };
+        if job.status == JobStatus::Cancelled {
+            return;
+        }
         match verification {
             Ok(found) => {
                 job.attempts += 1;
