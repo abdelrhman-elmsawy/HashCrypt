@@ -58,6 +58,7 @@ The Rust API remains loopback-only (default `127.0.0.1`) and now supports option
 
 - `GET /healthz`
 - `GET /api/formats`
+- `POST /api/v1/mutate` with JSON `{"words":["hash","hash"],"rules":["capitalize","leetspeak"]}`; returns a versioned, deduplicated candidate list. Rules are bounded to 50,000 candidates and 8 MiB of output; input is limited to 10,000 words, 256 bytes per word, and 1 MiB total word data.
 - `POST /api/hash` with JSON `{"algorithm":"sha256","value":"password"}` (salted formats also accept an explicit `salt` field)
 - `POST /api/crack/bcrypt` with JSON `{"target":"<encoded-bcrypt-hash>","candidates":["candidate1","candidate2"]}`; candidate arrays are capped at 128 entries.
 - `POST /api/crack/sha512crypt` with JSON `{"target":"<encoded-SHA-512crypt-hash>","candidates":["candidate1","candidate2"]}`; candidate arrays are capped at 128 entries and rounds are capped at 1,000,000.
