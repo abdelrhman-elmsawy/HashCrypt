@@ -288,7 +288,60 @@ pub fn validate_bcrypt_target(target: &str) -> Result<u32> {
     if !matches!(&target[..4], "$2a$" | "$2b$" | "$2x$" | "$2y$") {
         return Err(anyhow!("unsupported bcrypt version prefix"));
     }
-    if bytes[6] != b'
+    if bytes[6] != 36 {
+        return Err(anyhow!("malformed bcrypt target"));
+    }
+    let cost = target[4..6].parse::<u32>()
+        .map_err(|_| anyhow!("bcrypt cost must be a two-digit integer"))?;
+    if !(4..=MAX_BCRYPT_COST).contains(&cost) {
+        return Err(anyhow!("bcrypt cost must be between 4 and {MAX_BCRYPT_COST}"));
+    }
+    let valid_bcrypt64 = |byte: u8| byte.is_ascii_alphanumeric() || byte == 46 || byte == 47;
+    if !bytes[7..].iter().copied().all(valid_bcrypt64) {
+        return Err(anyhow!("bcrypt target contains invalid bcrypt-base64 characters"));
+    }
+    Ok(cost)
+}
+
+/// Verify one candidate against a validated bcrypt target.
+pub fn verify_bcrypt_candidate(candidate: &str, target: &str) -> Result<bool> {
+    validate_bcrypt_target(target)?;
+    bcrypt::verify(candidate, target)
+        .map_err(|error| anyhow!("invalid bcrypt target: {error}"))
+}
+
+/// Search one bcrypt target using a deliberately small candidate budget.
+pub fn search_bcrypt_wordlist(target: &str, words: &[String]) -> Result<SearchResult> {
+    validate_bcrypt_target(target)?;
+    if words.len() > MAX_ADAPTIVE_CANDIDATES {
+        return Err(anyhow!("bcrypt search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates per run"));
+    }
+    let started = Instant::now();
+    let mut matched = None;
+    let mut attempts = 0usize;
+    for (index, candidate) in words.iter().enumerate() {
+        attempts += 1;
+        if verify_bcrypt_candidate(candidate, target)? {
+            matched = Some(HashMatch {
+                algorithm: "bcrypt".to_string(),
+                target: target.to_string(),
+                candidate: candidate.clone(),
+                candidate_index: index,
+            });
+            break;
+        }
+    }
+    let elapsed = started.elapsed();
+    let rate_hps = if elapsed.as_secs_f64() > 0.0 { attempts as f64 / elapsed.as_secs_f64() } else { 0.0 };
+    let unmatched = if matched.is_some() { Vec::new() } else {
+        vec![HashTarget { algorithm: "bcrypt".to_string(), target: target.to_string() }]
+    };
+    Ok(SearchResult {
+        matches: matched.into_iter().collect(), unmatched, attempts,
+        total_candidates: words.len(), elapsed_ms: elapsed.as_millis(), rate_hps,
+    })
+}
+
 pub const MAX_CANDIDATE_BUDGET: usize = 10_000_000;
 pub const MAX_ADAPTIVE_CANDIDATES: usize = 128;
 pub const MAX_BCRYPT_COST: u32 = 12;
