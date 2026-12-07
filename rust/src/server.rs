@@ -2589,4 +2589,92 @@ mod tests {
         ).await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
+
+
+    #[tokio::test]
+    async fn api_recovers_interrupted_job_checkpoint_after_server_restart() {
+        // Serialize environment changes because the API resolves its durable DB
+        // location through HASHCRYPT_DATA_DIR.
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let candidates = vec!["not-the-match".to_string(), "abc".to_string()];
+        let checkpoint = JobCheckpoint {
+            version: JOB_CHECKPOINT_VERSION,
+            algorithm: "sha256".to_string(),
+            target: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".to_string(),
+            salt: None,
+            next_index: 1,
+            total_candidates: candidates.len(),
+            attempts: 1,
+            candidate_fingerprint: candidate_fingerprint(&candidates).unwrap(),
+            found: false,
+            matched: None,
+        };
+        let checkpoint_json = serde_json::to_string(&checkpoint).unwrap();
+        let job_id = "hc-api-restart-recovery-test";
+
+        {
+            let connection = crate::db::open(None).unwrap();
+            crate::db::save_job_snapshot(
+                &connection, job_id, "running", &checkpoint.algorithm,
+                &checkpoint.target, checkpoint.total_candidates,
+                checkpoint.next_index, checkpoint.attempts, false,
+                &checkpoint_json, None,
+            ).unwrap();
+        }
+
+        // Simulate a fresh process: the persisted row remains, but the
+        // process-local job registry has no corresponding entry.
+        job_store().lock().await.remove(job_id);
+
+        let listed = router().oneshot(
+            Request::builder().uri("/api/v1/jobs").body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(listed.status(), StatusCode::OK);
+        let listed_body = to_bytes(listed.into_body(), usize::MAX).await.unwrap();
+        let listed_json: serde_json::Value = serde_json::from_slice(&listed_body).unwrap();
+        let persisted = listed_json["jobs"].as_array().unwrap().iter()
+            .find(|job| job["id"] == job_id).expect("persisted job appears in API history");
+        assert_eq!(persisted["status"], "interrupted");
+        assert_eq!(persisted["progress"]["completed"], 1);
+
+        let checkpoint_response = router().oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/jobs/{job_id}/checkpoint"))
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(checkpoint_response.status(), StatusCode::OK);
+        let checkpoint_body = to_bytes(checkpoint_response.into_body(), usize::MAX).await.unwrap();
+        let recovered_checkpoint: JobCheckpoint =
+            serde_json::from_slice(&checkpoint_body).unwrap();
+        assert_eq!(recovered_checkpoint.next_index, 1);
+        assert_eq!(recovered_checkpoint.candidate_fingerprint, checkpoint.candidate_fingerprint);
+
+        let resume_payload = serde_json::json!({
+            "checkpoint": recovered_checkpoint,
+            "candidates": candidates,
+        });
+        let resumed = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/jobs/resume")
+                .header("content-type", "application/json")
+                .body(Body::from(resume_payload.to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(resumed.status(), StatusCode::OK);
+        let resumed_body = to_bytes(resumed.into_body(), usize::MAX).await.unwrap();
+        let resumed_json: serde_json::Value = serde_json::from_slice(&resumed_body).unwrap();
+        assert!(resumed_json["id"].as_str().is_some());
+        assert_eq!(resumed_json["total_candidates"], 2);
+
+        // Restore process environment even if later assertions are added.
+        match previous {
+            Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
+            None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
+        }
+    }
 }
