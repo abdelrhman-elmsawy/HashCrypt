@@ -270,6 +270,7 @@ struct JobRecord {
     candidates: Vec<String>,
     next_index: usize,
     attempts: usize,
+    elapsed_sec: f64,
     matched: Option<hashcrypt_rs::HashMatch>,
     status: JobStatus,
     error: Option<String>,
@@ -336,10 +337,10 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
     };
     tokio::task::spawn_blocking(move || {
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
-        crate::db::save_job_snapshot(
+        crate::db::save_job_snapshot_with_audit(
             &connection, &id, status, &job.algorithm, &job.target,
             job.candidates.len(), job.next_index, job.attempts, job.matched.is_some(),
-            &checkpoint_json, job.error.as_deref(),
+            &checkpoint_json, job.error.as_deref(), job.elapsed_sec,
         ).map_err(|error| error.to_string())
     }).await.map_err(|error| error.to_string())?
 }
@@ -639,6 +640,7 @@ async fn run_job(id: String) {
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             continue;
         };
+        let candidate_started = Instant::now();
         let verification = tokio::task::spawn_blocking(move || {
             verify_job_candidate(&algorithm, &target, salt.as_deref(), &candidate)
         }).await.map_err(|error| error.to_string()).and_then(|result| result);
@@ -646,6 +648,7 @@ async fn run_job(id: String) {
         let (snapshot, should_persist, finished) = {
             let mut store = job_store().lock().await;
             let Some(job) = store.get_mut(&id) else { return; };
+            job.elapsed_sec += candidate_started.elapsed().as_secs_f64();
             if job.status == JobStatus::Cancelled {
                 let snapshot = job.clone();
                 (snapshot, true, true)
@@ -742,8 +745,8 @@ async fn insert_job(
         return Err((StatusCode::SERVICE_UNAVAILABLE, "job capacity reached; cancel or wait for existing jobs to finish".to_string()));
     }
     let record = JobRecord {
-        algorithm, target, salt, candidates, next_index, attempts, matched,
-        status: status.clone(), error: None,
+        algorithm, target, salt, candidates, next_index, attempts,
+        elapsed_sec: 0.0, matched, status: status.clone(), error: None,
     };
     store.insert(id.clone(), record.clone());
     drop(store);
