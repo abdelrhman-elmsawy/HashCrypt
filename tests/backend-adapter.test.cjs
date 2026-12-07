@@ -61,7 +61,7 @@ test("adapter attaches an in-memory bearer token and uses configured origin", as
     baseUrl: "https://hashcrypt.example",
     token: "test-token",
     fetchImpl: fakeFetch({ api_version: 1, backend: "python", capabilities: {
-      read: true, create: false, pause: false, resume: false, cancel: false, checkpoint: false
+      read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false
     }, jobs: [] }, 200, capture)
   });
   const jobs = await adapter.getJobs();
@@ -74,7 +74,7 @@ test("adapter attaches an in-memory bearer token and uses configured origin", as
 test("job lifecycle methods use versioned routes and gate unsupported operations", async () => {
   const calls = [];
   const capabilities = {
-    read: true, create: true, pause: true, resume: true, cancel: true, checkpoint: true
+    read: true, read_detail: true, create: true, pause: true, resume: true, cancel: true, checkpoint: true
   };
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
@@ -105,7 +105,7 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
 
   const pythonAdapter = createBackendAdapter({
     fetchImpl: fakeFetch({ api_version: 1, backend: "python", capabilities: {
-      read: true, create: false, pause: false, resume: false, cancel: false, checkpoint: false
+      read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false
     }, jobs: [] })
   });
   await assert.rejects(pythonAdapter.createJob({
