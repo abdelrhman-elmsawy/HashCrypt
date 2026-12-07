@@ -88,6 +88,21 @@ struct IdentifyRequest {
 }
 
 #[derive(Debug, Deserialize)]
+struct ApiV1HashRequest {
+    algorithm: String,
+    value: String,
+    #[serde(default)]
+    salt: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct ApiV1HashResponse {
+    api_version: u8,
+    algorithm: String,
+    digest: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct ApiV1IdentifyRequest {
     hash: String,
 }
@@ -905,6 +920,35 @@ async fn identify(
     Json(identify_hash(&request.value))
 }
 
+async fn api_v1_hash(
+    Json(request): Json<ApiV1HashRequest>,
+) -> Result<Json<ApiV1HashResponse>, (StatusCode, String)> {
+    if request.value.len() > 65_536 {
+        return Err((StatusCode::BAD_REQUEST, "value must not exceed 65,536 UTF-8 bytes".to_string()));
+    }
+    let algorithm = normalize_algorithm(&request.algorithm)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    let salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
+    let digest = if salted {
+        let salt = request.salt.as_deref().filter(|value| !value.is_empty())
+            .ok_or_else(|| (StatusCode::BAD_REQUEST, "salt must contain between 1 and 1,024 UTF-8 bytes for this format".to_string()))?;
+        if salt.len() > 1024 {
+            return Err((StatusCode::BAD_REQUEST, "salt must contain between 1 and 1,024 UTF-8 bytes for this format".to_string()));
+        }
+        hashcrypt_rs::salted_digest_hex(algorithm, &request.value, salt)
+    } else {
+        if request.salt.is_some() {
+            return Err((StatusCode::BAD_REQUEST, "salt is only valid for salted digest formats".to_string()));
+        }
+        digest_hex(algorithm, request.value.as_bytes())
+    }.map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    Ok(Json(ApiV1HashResponse {
+        api_version: 1,
+        algorithm: algorithm.to_string(),
+        digest,
+    }))
+}
+
 async fn api_v1_identify(
     Json(request): Json<ApiV1IdentifyRequest>,
 ) -> Result<Json<ApiV1IdentifyResponse>, (StatusCode, String)> {
@@ -930,6 +974,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/healthz", get(health))
         .route("/api/formats", get(formats))
         .route("/api/v1/formats", get(formats))
+        .route("/api/v1/hash", post(api_v1_hash))
         .route("/api/hash", post(hash))
         .route("/api/crack/salted", post(salted_search))
         .route("/api/crack/bcrypt", post(bcrypt_search))
@@ -1480,6 +1525,56 @@ mod tests {
         assert_eq!(value["api_version"], 1);
         assert_eq!(value["backend"], "rust");
         assert!(value["formats"].as_array().is_some_and(|items| !items.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn v1_hash_returns_versioned_digest_shape() {
+        let response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/hash")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"algorithm":"SHA-256","value":"abc"}"#)).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["api_version"], 1);
+        assert_eq!(value["algorithm"], "sha256");
+        assert_eq!(value["digest"], "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    #[tokio::test]
+    async fn v1_hash_requires_and_uses_salt_for_salted_formats() {
+        let missing = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/hash")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"algorithm":"md5_pass_salt","value":"alpha"}"#)).unwrap()
+        ).await.unwrap();
+        assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
+        let response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/hash")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"algorithm":"md5_pass_salt","value":"alpha","salt":"pepper"}"#)).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["algorithm"], "md5_pass_salt");
+        assert_eq!(value["digest"], hashcrypt_rs::digest_hex("md5", b"alphapepper").unwrap());
+    }
+
+    #[tokio::test]
+    async fn v1_hash_rejects_adaptive_formats_and_unexpected_salts() {
+        for payload in [
+            r#"{"algorithm":"bcrypt","value":"alpha"}"#,
+            r#"{"algorithm":"sha256","value":"alpha","salt":"pepper"}"#,
+        ] {
+            let response = router().oneshot(
+                Request::builder().method("POST").uri("/api/v1/hash")
+                    .header("content-type", "application/json")
+                    .body(Body::from(payload)).unwrap()
+            ).await.unwrap();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
     }
 
     #[tokio::test]
