@@ -263,7 +263,7 @@ mod tests {
 
     #[tokio::test]
     async fn salted_search_endpoint_enforces_bounds_and_returns_match() {
-        let target = crate::salted_digest_hex("md5_pass_salt", "hashcrypt", "pepper").unwrap();
+        let target = hashcrypt_rs::salted_digest_hex("md5_pass_salt", "hashcrypt", "pepper").unwrap();
         let response = router().oneshot(
             Request::builder()
                 .method("POST")
