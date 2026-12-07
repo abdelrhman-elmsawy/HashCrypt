@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS async_jobs (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_async_jobs_updated ON async_jobs(updated_at DESC);
+CREATE TABLE IF NOT EXISTS async_job_audit_events (
+    job_id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+);
 "#;
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,6 +106,60 @@ pub fn save_job_snapshot(
         )",
         [],
     )?;
+    Ok(())
+}
+
+pub fn save_job_snapshot_with_audit(
+    connection: &Connection,
+    id: &str,
+    status: &str,
+    algorithm: &str,
+    target: &str,
+    total_candidates: usize,
+    next_index: usize,
+    attempts: usize,
+    matched: bool,
+    checkpoint_json: &str,
+    error: Option<&str>,
+    elapsed_sec: f64,
+) -> Result<()> {
+    let transaction = connection.unchecked_transaction()?;
+    save_job_snapshot(
+        &transaction, id, status, algorithm, target, total_candidates,
+        next_index, attempts, matched, checkpoint_json, error,
+    )?;
+
+    if matches!(status, "completed" | "cancelled" | "failed") {
+        // The event key and audit row are committed atomically with the final
+        // snapshot. Repeated terminal writes cannot duplicate audit history.
+        let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+        let inserted = transaction.execute(
+            "INSERT OR IGNORE INTO async_job_audit_events(job_id, created_at) VALUES (?1, ?2)",
+            params![id, now],
+        )?;
+        if inserted == 1 {
+            let found = status == "completed" && matched;
+            let rate = if elapsed_sec > 0.0 {
+                attempts as f64 / elapsed_sec
+            } else {
+                0.0
+            };
+            transaction.execute(
+                r#"INSERT INTO crack_sessions
+                   (ts_utc, hash_algo, target_hash, method, found, plaintext,
+                    plaintext_encrypted, attempts, total_candidates, elapsed_sec,
+                    rate_hps, workers, engine, wordlist, salt_used, user_note)
+                   VALUES (?1, ?2, ?3, 'async-job', ?4, NULL, NULL, ?5, ?6,
+                           ?7, ?8, 1, 'rust-async', NULL, ?9, ?10)"#,
+                params![
+                    now, algorithm, target, if found { 1 } else { 0 },
+                    attempts as i64, total_candidates as i64,
+                    elapsed_sec.max(0.0), rate, None::<String>, error,
+                ],
+            )?;
+        }
+    }
+    transaction.commit()?;
     Ok(())
 }
 
@@ -477,6 +535,47 @@ mod tests {
         assert_eq!(rows[0].next_index, 2);
         assert_eq!(rows[0].checkpoint_json, checkpoint);
         assert!(!rows[0].checkpoint_json.contains("\"candidate\":"));
+    }
+
+    #[test]
+    fn terminal_job_snapshot_creates_one_audit_row_even_when_retried() {
+        let directory = tempdir().unwrap();
+        let connection = open(Some(&directory.path().join("job-audit.db"))).unwrap();
+        let checkpoint = r#"{"version":1,"candidate_fingerprint":"fingerprint"}"#;
+
+        for _ in 0..2 {
+            save_job_snapshot_with_audit(
+                &connection, "hc-audit-once", "completed", "sha256",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                3, 2, 2, true, checkpoint, None, 0.25,
+            ).unwrap();
+        }
+
+        let rows = history(&connection, Some(10)).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].found);
+        assert_eq!(rows[0].method, "async-job");
+        assert_eq!(rows[0].engine, "rust-async");
+        assert_eq!(rows[0].attempts, 2);
+        assert_eq!(rows[0].total_candidates, 3);
+        assert_eq!(rows[0].plaintext, None);
+        assert!(!rows[0].plaintext_encrypted);
+    }
+
+    #[test]
+    fn failed_job_audit_never_marks_a_match() {
+        let directory = tempdir().unwrap();
+        let connection = open(Some(&directory.path().join("failed-job-audit.db"))).unwrap();
+        save_job_snapshot_with_audit(
+            &connection, "hc-failed-audit", "failed", "sha256",
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            3, 1, 1, true, r#"{"version":1}"#, Some("verification failed"), 0.1,
+        ).unwrap();
+        let rows = history(&connection, Some(10)).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].found);
+        assert_eq!(rows[0].user_note.as_deref(), Some("verification failed"));
+        assert_eq!(rows[0].plaintext, None);
     }
 
     #[test]
