@@ -356,6 +356,25 @@ struct V1HistoryResponse {
     history: Vec<V1AuditHistoryRow>,
 }
 
+#[derive(Serialize)]
+struct V1HistoryExportResponse {
+    api_version: u8,
+    backend: &'static str,
+    exported_at: String,
+    count: usize,
+    filters: V1HistoryExportFilters,
+    history: Vec<V1AuditHistoryRow>,
+}
+
+#[derive(Serialize)]
+struct V1HistoryExportFilters {
+    algorithm: Option<String>,
+    status: String,
+    query: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+}
+
 fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
     Ok(JobCheckpoint {
         version: JOB_CHECKPOINT_VERSION,
@@ -999,6 +1018,78 @@ async fn api_v1_history(
     }))
 }
 
+async fn api_v1_export_history(
+    Query(query): Query<V1HistoryQuery>,
+) -> Result<Json<V1HistoryExportResponse>, (StatusCode, Json<ApiV1Error>)> {
+    let limit = query.limit.unwrap_or(1000);
+    if !(1..=1000).contains(&limit) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "history export limit must be between 1 and 1000"));
+    }
+    if query.q.as_ref().is_some_and(|value| value.len() > 128) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "hash search must be 128 characters or fewer"));
+    }
+    if query.algo.as_ref().is_some_and(|value| value.len() > 64) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "algorithm filter is too long"));
+    }
+    if query.status.as_deref().is_some_and(|value| !matches!(value, "all" | "recovered" | "failed")) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "status must be all, recovered, or failed"));
+    }
+    for (label, value) in [("from", query.from.as_deref()), ("to", query.to.as_deref())] {
+        if value.is_some_and(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err()) {
+            return Err(api_v1_error(StatusCode::BAD_REQUEST, format!("{label} date must use YYYY-MM-DD")));
+        }
+    }
+    if let (Some(from), Some(to)) = (query.from.as_deref(), query.to.as_deref()) {
+        if from > to {
+            return Err(api_v1_error(StatusCode::BAD_REQUEST, "from date must not be later than to date"));
+        }
+    }
+    let filters = V1HistoryExportFilters {
+        algorithm: query.algo.clone().filter(|value| !value.eq_ignore_ascii_case("all")),
+        status: query.status.clone().unwrap_or_else(|| "all".into()),
+        query: query.q.clone(),
+        from: query.from.clone(),
+        to: query.to.clone(),
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
+        let rows = crate::db::history_filtered(
+            &connection,
+            Some(limit),
+            crate::db::HistoryFilters {
+                algorithm: query.algo.as_deref().filter(|value| !value.eq_ignore_ascii_case("all")),
+                status: query.status.as_deref(),
+                query: query.q.as_deref(),
+                date_from: query.from.as_deref(),
+                date_to: query.to.as_deref(),
+            },
+        ).map_err(|error| error.to_string())?;
+        Ok::<_, String>(rows.into_iter().map(|row| V1AuditHistoryRow {
+            id: row.id,
+            ts_utc: row.ts_utc,
+            hash_algo: row.hash_algo,
+            target_hash: row.target_hash,
+            method: row.method,
+            found: row.found,
+            attempts: row.attempts,
+            total_candidates: row.total_candidates,
+            elapsed_sec: row.elapsed_sec,
+            rate_hps: row.rate_hps,
+            workers: row.workers,
+            engine: row.engine,
+        }).collect::<Vec<_>>())
+    }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    let history = result.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    Ok(Json(V1HistoryExportResponse {
+        api_version: 1,
+        backend: "rust",
+        exported_at: chrono::Utc::now().to_rfc3339(),
+        count: history.len(),
+        filters,
+        history,
+    }))
+}
+
 async fn api_v1_create_job(
     Json(request): Json<JobSearchRequest>,
 ) -> Result<Json<JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
@@ -1571,6 +1662,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/v1/jobs/:id/checkpoint", get(api_v1_job_checkpoint))
         .route("/api/v1/jobs/resume", post(api_v1_resume_job))
         .route("/api/v1/history", get(api_v1_history))
+        .route("/api/v1/history/export", get(api_v1_export_history))
         .route("/api/v1/wordlists", get(api_v1_list_wordlists).post(api_v1_upload_wordlist))
         .route("/api/v1/wordlists/:id", get(api_v1_get_wordlist).delete(api_v1_delete_wordlist))
         // Preserve the original unversioned routes for existing clients.
