@@ -302,6 +302,7 @@ struct V1Job {
 #[derive(Serialize)]
 struct V1JobCapabilities {
     read: bool,
+    read_detail: bool,
     create: bool,
     pause: bool,
     resume: bool,
@@ -387,7 +388,7 @@ async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, S
         api_version: 1,
         backend: "rust",
         capabilities: V1JobCapabilities {
-            read: true, create: true, pause: true, resume: true,
+            read: true, read_detail: true, create: true, pause: true, resume: true,
             cancel: true, checkpoint: true,
         },
         jobs,
