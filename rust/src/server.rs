@@ -812,7 +812,7 @@ async fn hash(
     Json(request): Json<HashRequest>,
 ) -> Result<Json<HashResponse>, (StatusCode, String)> {
     let algorithm = normalize_algorithm(&request.algorithm)
-        .map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
     let salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
     let digest = if salted {
         let salt = request.salt.as_deref().filter(|value| !value.is_empty())
@@ -937,7 +937,7 @@ async fn api_v1_hash(
         return Err(api_v1_error(StatusCode::BAD_REQUEST, "value must not exceed 65,536 UTF-8 bytes"));
     }
     let algorithm = normalize_algorithm(&request.algorithm)
-        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+        .map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
     let salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
     let digest = if salted {
         let salt = request.salt.as_deref().filter(|value| !value.is_empty())
