@@ -890,6 +890,41 @@ else:
 
 
     @app.route("/api/v1/identify", methods=["POST"])
+    @app.route("/api/v1/jobs")
+    def api_v1_jobs():
+        """Expose the Python dashboard's single live job in the shared read-only shape."""
+        with _job_lock:
+            snap = {k: v for k, v in _job.items()
+                    if k not in (
+                        "stop_event", "pause_event", "wordlist",
+                        "checkpoint_config", "checkpoint_matches", "plaintext",
+                    )}
+        state = str(snap.get("state") or "idle").lower()
+        if state == "idle":
+            jobs = []
+        else:
+            status_map = {
+                "starting": "queued", "running": "running", "paused": "paused",
+                "stopping": "cancelled", "done": "completed", "aborted": "cancelled",
+                "failed": "failed", "error": "failed",
+            }
+            status = status_map.get(state, "failed")
+            total = max(0, int(snap.get("total") or 0))
+            completed = max(0, int(snap.get("progress") or 0))
+            percent = min(100.0, max(0.0, float(snap.get("percent") or 0.0)))
+            attempts = snap.get("attempts")
+            jobs = [{
+                "id": None,
+                "status": status,
+                "algorithm": snap.get("algorithm") or snap.get("algo"),
+                "progress": {"completed": completed, "total": total, "percent": percent},
+                "attempts": attempts if isinstance(attempts, int) and not isinstance(attempts, bool) else None,
+                "matched": bool(snap.get("found")) if "found" in snap else None,
+                "error": snap.get("error") if isinstance(snap.get("error"), str) else None,
+            }]
+        return jsonify(api_version=1, backend="python", jobs=jobs)
+
+
     def api_v1_identify():
         """Return the versioned, backend-neutral raw-digest identification shape."""
         payload = request.get_json(silent=True)
