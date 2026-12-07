@@ -2261,6 +2261,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn concurrent_pause_requests_are_serialized_and_persist_one_state() {
+        let target = bcrypt::hash("password", 12).unwrap();
+        let candidates = vec!["wrong".to_string(); 128];
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/jobs")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "algorithm": "bcrypt",
+                    "target": target,
+                    "candidates": candidates
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+
+        // Both requests race for the same live job. The first transition wins;
+        // the duplicate pause must observe Paused and return a conflict.
+        let pause_request = || Request::builder()
+            .method("POST")
+            .uri(format!("/api/v1/jobs/{id}/pause"))
+            .body(Body::empty())
+            .unwrap();
+        let (first, second) = tokio::join!(
+            router().oneshot(pause_request()),
+            router().oneshot(pause_request())
+        );
+        let first = first.unwrap();
+        let second = second.unwrap();
+        let statuses = [first.status(), second.status()];
+        assert_eq!(statuses.iter().filter(|status| **status == StatusCode::OK).count(), 1);
+        assert_eq!(statuses.iter().filter(|status| **status == StatusCode::CONFLICT).count(), 1);
+
+        let checkpoint = router().oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/jobs/{id}/checkpoint"))
+                .body(Body::empty())
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(checkpoint.status(), StatusCode::OK);
+        let body = to_bytes(checkpoint.into_body(), usize::MAX).await.unwrap();
+        let checkpoint: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(checkpoint["total_candidates"], 128);
+        assert_eq!(checkpoint["attempts"], checkpoint["next_index"]);
+
+        let cancelled = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/jobs/{id}/cancel"))
+                .body(Body::empty())
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(cancelled.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
     async fn job_lifecycle_supports_pause_resume_cancel_and_checkpoints() {
         let target = bcrypt::hash("password", 12).unwrap();
         let candidates = vec!["wrong".to_string(); 128];
