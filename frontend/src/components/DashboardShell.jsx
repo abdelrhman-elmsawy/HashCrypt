@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AuditJobs from "./AuditJobs.jsx";
+import AuditHistory from "./AuditHistory.jsx";
 import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2 } from "lucide-react";
 const navigation = [{ label: "Overview", icon: Gauge, active: true, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }];
 export default function DashboardShell() {
@@ -99,6 +100,6 @@ export default function DashboardShell() {
           <p className="tool-disclaimer">These tools analyze supplied values only. They do not attempt password recovery or start audit jobs.</p>
         </section>
         <section className="panel placeholder-panel" id="wordlists"><div className="panel-head"><h2>Wordlists</h2><span className="tag">Not integrated</span></div><div className="panel-body"><p className="empty-state">Wordlist management remains in the existing Flask dashboard until its API contract is migrated.</p></div></section>
-        <section className="panel placeholder-panel" id="audit-history"><div className="panel-head"><h2>Audit history</h2><span className="tag">Not integrated</span></div><div className="panel-body"><p className="empty-state">Audit history views will be connected after the backend-specific history APIs are normalized.</p></div></section>
+        <AuditHistory adapter={adapter} backend={data.backend} connectionLoading={data.loading} />
       </section></main></div>;
 }
