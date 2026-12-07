@@ -1247,6 +1247,27 @@ mod tests {
     use axum::{body::{to_bytes, Body}, http::Request};
     use tower::ServiceExt;
 
+    #[tokio::test]
+    async fn v1_job_validation_errors_use_the_versioned_json_envelope() {
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/jobs")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "algorithm": "not-supported",
+                    "target": "00",
+                    "candidates": ["candidate"]
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["api_version"], 1);
+        assert!(value["error"].as_str().unwrap_or_default().len() > 0);
+    }
+
     #[test]
     fn v1_job_capabilities_serialize_every_lifecycle_flag_explicitly() {
         let response = V1JobsResponse {
