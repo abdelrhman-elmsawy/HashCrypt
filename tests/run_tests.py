@@ -1386,7 +1386,7 @@ def t_webapp():
           and v1_jobs_idle.get_json() == {
               "api_version": 1, "backend": "python",
               "capabilities": {
-                  "read": True, "create": False, "pause": False,
+                  "read": True, "read_detail": False, "create": False, "pause": False,
                   "resume": False, "cancel": False, "checkpoint": False,
               },
               "jobs": [],
@@ -1404,6 +1404,7 @@ def t_webapp():
           and v1_jobs_payload.get("api_version") == 1
           and v1_jobs_payload.get("backend") == "python"
           and v1_jobs_payload.get("capabilities", {}).get("read") is True
+          and v1_jobs_payload.get("capabilities", {}).get("read_detail") is False
           and v1_jobs_payload.get("capabilities", {}).get("create") is False
           and v1_jobs_payload.get("capabilities", {}).get("pause") is False
           and len(v1_jobs) == 1
