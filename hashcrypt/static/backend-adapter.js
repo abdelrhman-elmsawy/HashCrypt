@@ -25,6 +25,7 @@
       if (token) headers.Authorization = "Bearer " + token;
 
       const response = await fetchImpl(baseUrl + path, init);
+      if (response.status === 204) return null;
       let body;
       try {
         body = await response.json();
@@ -281,6 +282,61 @@
           stats: payload.stats && typeof payload.stats === "object" ? Object.freeze(payload.stats) : null,
           history: Object.freeze(history)
         });
+      },
+
+      async getWordlists() {
+        const payload = await request("/api/v1/wordlists");
+        if (!payload || payload.api_version !== 1 ||
+            !["rust", "python"].includes(payload.backend) || !Array.isArray(payload.wordlists)) {
+          throw new Error("HashCrypt wordlist library response has an invalid shape");
+        }
+        const wordlists = payload.wordlists.map((item) => {
+          if (!item || typeof item.id !== "string" || !/^[a-f0-9]{32}$/i.test(item.id) ||
+              typeof item.name !== "string" || !Number.isInteger(item.bytes) ||
+              !Number.isInteger(item.entries)) {
+            throw new Error("HashCrypt wordlist library contains an invalid entry");
+          }
+          return Object.freeze({ id: item.id, name: item.name, bytes: item.bytes, entries: item.entries });
+        });
+        return Object.freeze({ backend: payload.backend, wordlists: Object.freeze(wordlists) });
+      },
+
+      async getWordlist(id) {
+        if (typeof id !== "string" || !/^[a-f0-9]{32}$/i.test(id)) {
+          throw new TypeError("wordlist id must be a 32-character hexadecimal identifier");
+        }
+        const payload = await request("/api/v1/wordlists/" + encodeURIComponent(id));
+        if (!payload || payload.api_version !== 1 || payload.id !== id ||
+            typeof payload.name !== "string" || typeof payload.content !== "string" ||
+            !Number.isInteger(payload.bytes) || !Number.isInteger(payload.entries)) {
+          throw new Error("HashCrypt wordlist detail response has an invalid shape");
+        }
+        return Object.freeze({
+          id: payload.id, name: payload.name, content: payload.content,
+          bytes: payload.bytes, entries: payload.entries
+        });
+      },
+
+      async uploadWordlist(name, content) {
+        if (typeof name !== "string" || !name.trim() || typeof content !== "string") {
+          throw new TypeError("wordlist upload requires a name and UTF-8 content");
+        }
+        const payload = await request("/api/v1/wordlists", "POST", { name, content });
+        if (!payload || payload.api_version !== 1 ||
+            typeof payload.id !== "string" || !/^[a-f0-9]{32}$/i.test(payload.id) ||
+            typeof payload.name !== "string" || !Number.isInteger(payload.bytes) ||
+            !Number.isInteger(payload.entries)) {
+          throw new Error("HashCrypt wordlist upload response has an invalid shape");
+        }
+        return Object.freeze({ id: payload.id, name: payload.name, bytes: payload.bytes, entries: payload.entries });
+      },
+
+      async deleteWordlist(id) {
+        if (typeof id !== "string" || !/^[a-f0-9]{32}$/i.test(id)) {
+          throw new TypeError("wordlist id must be a 32-character hexadecimal identifier");
+        }
+        await request("/api/v1/wordlists/" + encodeURIComponent(id), "DELETE");
+        return true;
       }
     });
   }
