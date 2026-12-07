@@ -219,7 +219,7 @@
             !Number.isInteger(payload.total_candidates)) {
           throw new Error("HashCrypt resume-job response has an invalid shape");
         }
-        return normalizeJob({ ...payload, next_index: 0, algorithm: checkpoint.algorithm }, jobs.backend);
+        return normalizeJob({ ...payload, next_index: checkpoint.next_index, attempts: checkpoint.attempts, algorithm: checkpoint.algorithm }, jobs.backend);
       },
 
       async getJobs() {
