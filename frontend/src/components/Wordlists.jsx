@@ -75,6 +75,7 @@ export default function Wordlists({ adapter, onImport, onClear, currentWordlist 
       const saved = await adapter.getWordlist(item.id);
       const entries = parseWordlist(saved.content);
       onImport({ name: saved.name, entries, bytes: saved.bytes, content: saved.content, id: saved.id });
+      setPendingUpload(null);
       setMessage("Loaded " + saved.name + " into the current audit form.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The saved wordlist could not be loaded.");
