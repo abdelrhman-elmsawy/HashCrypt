@@ -1,5 +1,8 @@
 "use strict";
 
+const fs = require("node:fs");
+const path = require("node:path");
+
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createBackendAdapter } = require("../hashcrypt/static/backend-adapter.js");
@@ -189,4 +192,11 @@ test("job lists normalize Python single-job and Rust persisted-job snapshots", a
   assert.equal(rustJobs.jobs[0].id, "job-rust");
   assert.equal(rustJobs.jobs[0].matched, true);
   assert.equal(rustJobs.jobs[0].progress.percent, 100);
+});
+
+
+test("Astro frontend ships the exact shared backend adapter source", () => {
+  const sharedPath = path.join(__dirname, "..", "hashcrypt", "static", "backend-adapter.js");
+  const frontendPath = path.join(__dirname, "..", "frontend", "public", "backend-adapter.js");
+  assert.equal(fs.readFileSync(frontendPath, "utf8"), fs.readFileSync(sharedPath, "utf8"));
 });
