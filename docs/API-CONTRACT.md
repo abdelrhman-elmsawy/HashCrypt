@@ -183,3 +183,10 @@ Update this document alongside any API change that alters a listed route, field,
 ## 7. Next compatibility milestone: jobs
 
 The normalized job listing now includes a required `capabilities` object with boolean `read` (list), `read_detail`, `create`, `pause`, `resume`, `cancel`, and `checkpoint` fields. The adapter converts each available list/detail item into `{id, backend, status, algorithm, progress, attempts, matched, matched_candidate, error}`; unsupported or unavailable fields are `null`. Python advertises `read` for listing and `read_detail: false`; its legacy dashboard controls are deliberately not mislabeled as versioned per-job operations. Rust advertises its existing durable create/status/control/checkpoint/resume implementation. The adapter rejects job-list responses that omit any capability flag, so the frontend can gate actions without guessing from the backend name. This is explicit capability reporting, not lifecycle parity.
+
+
+## 8. Audit history read contract
+
+Rust exposes `GET /api/v1/history` with optional query parameters `algo`, `status` (`all`, `recovered`, `failed`), `q`, `from`, `to`, and `limit` (1–100). The response contains `api_version`, `backend`, `limit`, aggregate `stats`, and a newest-first `history` array. The v1 response deliberately omits plaintext values, encrypted payloads, local wordlist paths, salts, and user notes.
+
+The frontend adapter normalizes the Rust v1 response and the existing Python `GET /history` response to the same safe history-row shape. Python history remains on its existing route during migration; its existing filter names are retained. The new frontend displays filters and read-only audit metadata and does not expose destructive history deletion or plaintext recovery.
