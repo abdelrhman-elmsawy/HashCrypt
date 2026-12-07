@@ -2108,6 +2108,54 @@ else:
         return jsonify(history=[dict(r) for r in rows], limit=options["limit"])
 
 
+    @app.route("/api/v1/history/export")
+    def api_v1_export_history():
+        options, error = _history_options()
+        if error:
+            return jsonify(api_version=1, error=error), 400
+        try:
+            limit = int(request.args.get("limit", "1000"))
+        except (TypeError, ValueError):
+            return jsonify(api_version=1, error="history export limit must be an integer"), 400
+        if not 1 <= limit <= 1000:
+            return jsonify(api_version=1, error="history export limit must be between 1 and 1000"), 400
+        options["limit"] = limit
+        rows, failure = _history_rows(options)
+        if failure:
+            response, status = failure
+            payload = response.get_json(silent=True) or {"error": "audit history is temporarily unavailable"}
+            return jsonify(api_version=1, **payload), status
+
+        # Export only the same non-sensitive allowlist as the versioned history API.
+        safe_fields = (
+            "id", "ts_utc", "hash_algo", "target_hash", "method", "found",
+            "attempts", "total_candidates", "elapsed_sec", "rate_hps",
+            "workers", "engine",
+        )
+        history_rows = []
+        for row in rows:
+            source = dict(row)
+            history_rows.append({key: source.get(key) for key in safe_fields})
+
+        response = jsonify(
+            api_version=1,
+            backend="python",
+            exported_at=datetime.now(timezone.utc).isoformat(),
+            count=len(history_rows),
+            filters={
+                "algorithm": options.get("algo"),
+                "status": options.get("status") or "all",
+                "query": options.get("query"),
+                "from": options.get("date_from"),
+                "to": options.get("date_to"),
+            },
+            history=history_rows,
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.cache_control.no_store = True
+        return response
+
+
     @app.route("/history/clear", methods=["POST"])
     def clear_history():
         """Clear audit rows and cached wordlist metadata when no job is active."""
