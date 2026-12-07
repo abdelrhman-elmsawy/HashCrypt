@@ -21,6 +21,7 @@ hashcrypt-rs formats
 hashcrypt-rs hash --algo sha256 password
 hashcrypt-rs identify 5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8
 hashcrypt-rs crack <HASH> --algo sha256 --wordlist words.txt
+hashcrypt-rs crack <HASH> --algo sha256 --brute abc --lengths 1 5 --max-candidates 1000000
 hashcrypt-rs hashlist --file targets.txt --wordlist words.txt
 hashcrypt-rs history
 hashcrypt-rs stats
@@ -31,6 +32,8 @@ hashcrypt-rs serve --bind 127.0.0.1:5001
 ```
 
 The Rust backend stores audit entries in the same SQLite table layout as the Python application. It honors `HASHCRYPT_DATA_DIR` and uses `audit_log.db` within that directory. The explicit `--db` option is available for CLI audit commands.
+
+Brute-force candidate budgets default to 1,000,000 and have a hard maximum of 10,000,000. Charset input is limited to 32 unique characters and candidate lengths to 1–8.
 
 Recovered plaintext is never stored in cleartext by the Rust CLI. Add `--encrypt-plaintext` to `crack` or `hashlist` to store the shared Python-compatible `HCPT v1` AES-256-GCM envelope. Use `--decrypt-plaintext` with `history` or `export` to decrypt it. The passphrase is prompted without terminal echo; the optional `HASHCRYPT_ENCRYPTION_PASSPHRASE` environment variable is supported for automation. The envelope uses PBKDF2-HMAC-SHA256 with 600,000 iterations and authenticates the algorithm and target hash as associated data.
 
