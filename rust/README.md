@@ -57,7 +57,7 @@ The Rust API currently exposes:
 - `POST /api/crack/lm` with JSON `{"target":"<16-or-32-hex-LM-hash>","candidates":["candidate1","candidate2"]}`; supports full LM hashes or the first 16-character half, with at most 128 candidates. LM is obsolete and intended only for legacy verification.
 - `POST /api/jobs` with JSON `{"algorithm":"sha256","target":"<hex-digest>","candidates":["candidate1","candidate2"]}` starts an asynchronous bounded search job. Salted formats also require `salt`; adaptive formats retain their 128-candidate ceiling.
 - `GET /api/jobs/{id}` returns job progress; `POST /api/jobs/{id}/pause`, `/resume`, and `/cancel` control a running job.
-- `GET /api/jobs/{id}/checkpoint` returns a versioned checkpoint without embedding candidate plaintext. Resume after a process restart with `POST /api/jobs/resume`, passing that checkpoint and the exact same candidate list again.
+- `GET /api/jobs/{id}/checkpoint` returns a versioned checkpoint with a SHA-256 fingerprint of the ordered candidate list, without embedding candidate plaintext. Resume after a process restart with `POST /api/jobs/resume`, passing that checkpoint and the exact same candidate list again.
 - `POST /api/crack/salted` with JSON `{"algorithm":"sha256_pass_salt","target":"<hex-digest>","salt":"pepper","candidates":["candidate1","candidate2"]}`; candidate arrays are capped at 250,000 entries.
 - `POST /api/identify` with JSON `{"value":"..."}`
 
