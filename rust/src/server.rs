@@ -945,6 +945,16 @@ async fn api_v1_history(
     if query.status.as_deref().is_some_and(|value| !matches!(value, "all" | "recovered" | "failed")) {
         return Err(api_v1_error(StatusCode::BAD_REQUEST, "status must be all, recovered, or failed"));
     }
+    for (label, value) in [("from", query.from.as_deref()), ("to", query.to.as_deref())] {
+        if value.is_some_and(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err()) {
+            return Err(api_v1_error(StatusCode::BAD_REQUEST, format!("{label} date must use YYYY-MM-DD")));
+        }
+    }
+    if let (Some(from), Some(to)) = (query.from.as_deref(), query.to.as_deref()) {
+        if from > to {
+            return Err(api_v1_error(StatusCode::BAD_REQUEST, "from date must not be later than to date"));
+        }
+    }
 
     let result = tokio::task::spawn_blocking(move || {
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
@@ -976,7 +986,7 @@ async fn api_v1_history(
         }).collect();
         Ok::<_, String>((history, stats))
     }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-    let (history, stats) = result.map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error))?;
+    let (history, stats) = result.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error))?;
     Ok(Json(V1HistoryResponse {
         api_version: 1,
         backend: "rust",
