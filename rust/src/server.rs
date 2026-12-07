@@ -1624,7 +1624,7 @@ mod tests {
         let response = router().oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/api/jobs")
+                .uri("/api/v1/jobs")
                 .header("content-type", "application/json")
                 .body(Body::from(serde_json::json!({
                     "algorithm": "bcrypt",
@@ -1641,7 +1641,7 @@ mod tests {
         let paused = router().oneshot(
             Request::builder()
                 .method("POST")
-                .uri(format!("/api/jobs/{id}/pause"))
+                .uri(format!("/api/v1/jobs/{id}/pause"))
                 .body(Body::empty())
                 .unwrap()
         ).await.unwrap();
@@ -1652,7 +1652,7 @@ mod tests {
 
         let checkpoint_response = router().oneshot(
             Request::builder()
-                .uri(format!("/api/jobs/{id}/checkpoint"))
+                .uri(format!("/api/v1/jobs/{id}/checkpoint"))
                 .body(Body::empty())
                 .unwrap()
         ).await.unwrap();
@@ -1668,7 +1668,7 @@ mod tests {
         let resumed = router().oneshot(
             Request::builder()
                 .method("POST")
-                .uri(format!("/api/jobs/{id}/resume"))
+                .uri(format!("/api/v1/jobs/{id}/resume"))
                 .body(Body::empty())
                 .unwrap()
         ).await.unwrap();
@@ -1677,7 +1677,7 @@ mod tests {
         let cancelled = router().oneshot(
             Request::builder()
                 .method("POST")
-                .uri(format!("/api/jobs/{id}/cancel"))
+                .uri(format!("/api/v1/jobs/{id}/cancel"))
                 .body(Body::empty())
                 .unwrap()
         ).await.unwrap();
