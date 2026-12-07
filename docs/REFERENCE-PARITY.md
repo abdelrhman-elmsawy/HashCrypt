@@ -12,7 +12,7 @@ This is a behavior-level comparison, not a directive to copy the reference archi
 | Fast digest algorithms (MD4, MD5, NTLM, SHA family, SHA-3, BLAKE2, RIPEMD-160) | Implemented | Implemented for the formats listed by `rust/src/lib.rs` | Yes for listed Rust formats |
 | LM | Implemented, including half-hash comparison | Not implemented | Python only |
 | Salted fast hashes (password+salt / salt+password) | Eight explicit formats plus manual salt handling | Eight explicit formats with bounded single-target dictionary search and API support; excluded from hashlist | Partial parity |
-| Adaptive hashes (bcrypt, sha512crypt, phpass) | Optional Passlib-backed verification with work-factor and candidate limits | Bounded bcrypt single-target dictionary search in CLI (128 candidates; cost capped at 12); sha512crypt and phpass not implemented | Partial parity |
+| Adaptive hashes (bcrypt, sha512crypt, phpass) | Optional Passlib-backed verification with work-factor and candidate limits | Bounded bcrypt single-target dictionary search in library, CLI, and API (128 candidates; cost 4–12; listed in API catalog); sha512crypt and phpass not implemented | Partial parity |
 | Dictionary and brute-force search | Implemented | Implemented for digest formats | Python: yes; Rust: partial |
 | Mixed-algorithm multi-target hashlist | Implemented in Python CLI and dashboard | Implemented for Rust digest formats | Partial parity (format restrictions differ) |
 | Adaptive/salted formats in a hashlist | Intentionally restricted; adaptive remains single-target and salted hashlist uses its documented legacy flow | Salted and bcrypt searches are single-target only; neither is supported in Rust hashlist mode | Not at parity |
@@ -39,11 +39,11 @@ The current Python product already includes:
 - SQLite audit history, filtering, aggregate statistics, CSV/JSON export, clear-all, and optional AES-GCM encrypted plaintext retention.
 - Flask dashboard, manual light/dark theme, local uploads with size limits, optional password-protected remote mode, and Windows portable launcher.
 
-The current Rust crate is a useful second implementation, but it is not yet a full parity backend. It includes a digest engine, eight explicit salted formats, bounded single-target bcrypt dictionary search, hashlist/dictionary/brute-force commands, SQLite history/export/clear commands, HCPT v1 encryption, and a small Axum API for health, format catalog, hashing, salted candidate search, and identification. Bcrypt is currently CLI/library-only and is not yet included in the API format catalog or an API search endpoint. Rust still lacks sha512crypt, phpass, LM, and resumable web jobs.
+The current Rust crate is a useful second implementation, but it is not yet a full parity backend. It includes a digest engine, eight explicit salted formats, bounded single-target bcrypt dictionary search, hashlist/dictionary/brute-force commands, SQLite history/export/clear commands, HCPT v1 encryption, and a small Axum API for health, format catalog, hashing, salted and bcrypt candidate search, and identification. Bcrypt appears in the API format catalog but remains excluded from hashlist and brute-force modes. Rust still lacks sha512crypt, phpass, LM, and resumable web jobs.
 
 ## Remaining implementation work (priority order)
 
-1. **Rust format parity:** add LM, sha512crypt, and phpass using bounded work factors and candidate budgets; extend bcrypt and salted-format API/catalog coverage; add shared Python/Rust known-answer vectors for every format.
+1. **Rust format parity:** add LM, sha512crypt, and phpass using bounded work factors and candidate budgets; add shared Python/Rust known-answer vectors for every format.
 2. **Rust job lifecycle:** add audit submission/status, cancel, pause/resume, persisted checkpoints, and restart recovery; verify candidate accounting and source-file integrity.
 3. **Rust API security:** add session/CSRF protection for state-changing endpoints and an explicit authenticated remote mode before allowing non-loopback binding. Keep loopback-only as the safe default.
 4. **Backend selection:** define one stable backend interface and configuration, and run the same contract tests against Python and Rust before exposing a user-facing switch.
