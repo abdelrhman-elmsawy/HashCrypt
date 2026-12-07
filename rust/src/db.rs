@@ -95,6 +95,21 @@ pub fn save_job_snapshot(
     Ok(())
 }
 
+pub fn get_job_history(connection: &Connection, id: &str) -> Result<Option<JobHistoryRow>> {
+    connection.query_row(
+        r#"SELECT id, status, algorithm, target, total_candidates, next_index,
+                  attempts, checkpoint_json, error, created_at, updated_at
+           FROM async_jobs WHERE id=?1"#,
+        params![id],
+        |row| Ok(JobHistoryRow {
+            id: row.get(0)?, status: row.get(1)?, algorithm: row.get(2)?,
+            target: row.get(3)?, total_candidates: row.get(4)?, next_index: row.get(5)?,
+            attempts: row.get(6)?, checkpoint_json: row.get(7)?, error: row.get(8)?,
+            created_at: row.get(9)?, updated_at: row.get(10)?,
+        }),
+    ).optional().map_err(Into::into)
+}
+
 pub fn list_job_history(connection: &Connection, limit: usize) -> Result<Vec<JobHistoryRow>> {
     let mut statement = connection.prepare(
         r#"SELECT id, status, algorithm, target, total_candidates, next_index,
