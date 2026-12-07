@@ -45,6 +45,7 @@ struct FormatEntry {
 
 #[derive(Debug, Serialize)]
 struct FormatResponse {
+    api_version: u8,
     backend: &'static str,
     formats: Vec<FormatEntry>,
 }
@@ -779,7 +780,7 @@ async fn formats() -> Json<FormatResponse> {
         supports_hashlist: false,
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
     });
-    Json(FormatResponse { backend: "rust", formats: entries })
+    Json(FormatResponse { api_version: 1, backend: "rust", formats: entries })
 }
 
 async fn hash(
@@ -928,6 +929,7 @@ fn router_with_auth(token: Option<String>) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .route("/api/formats", get(formats))
+        .route("/api/v1/formats", get(formats))
         .route("/api/hash", post(hash))
         .route("/api/crack/salted", post(salted_search))
         .route("/api/crack/bcrypt", post(bcrypt_search))
@@ -1465,6 +1467,19 @@ mod tests {
                 .unwrap()
         ).await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn v1_formats_exposes_versioned_catalog_envelope() {
+        let response = router().oneshot(
+            Request::builder().uri("/api/v1/formats").body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["api_version"], 1);
+        assert_eq!(value["backend"], "rust");
+        assert!(value["formats"].as_array().is_some_and(|items| !items.is_empty()));
     }
 
     #[tokio::test]
