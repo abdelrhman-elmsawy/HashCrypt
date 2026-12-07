@@ -293,6 +293,14 @@ pub fn history_decrypted_filtered(
     Ok(rows)
 }
 
+pub fn clear_history(connection: &Connection) -> Result<(usize, usize)> {
+    let transaction = connection.unchecked_transaction()?;
+    let sessions = transaction.execute("DELETE FROM crack_sessions", [])?;
+    let wordlists = transaction.execute("DELETE FROM wordlist_stats", [])?;
+    transaction.commit()?;
+    Ok((sessions, wordlists))
+}
+
 pub fn stats(connection: &Connection) -> Result<AuditStats> {
     let (sessions, recovered, attempts, average_elapsed, best_rate): (i64, i64, i64, f64, f64) =
         connection.query_row(
@@ -314,6 +322,22 @@ pub fn stats(connection: &Connection) -> Result<AuditStats> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn clear_history_removes_sessions_and_wordlist_metadata_atomically() {
+        let directory = tempdir().unwrap();
+        let connection = open(Some(&directory.path().join("clear-audit.db"))).unwrap();
+        log_wordlist(&connection, "one.txt", 10, 100).unwrap();
+        log_audit(
+            &connection, "md5", "0cc175b9c0f1b6a831c399e269772661",
+            "dictionary", false, 1, 1, 0.01, 100.0, Some("one.txt"),
+            None, None,
+        ).unwrap();
+        let deleted = clear_history(&connection).unwrap();
+        assert_eq!(deleted, (1, 1));
+        assert!(history(&connection, None).unwrap().is_empty());
+        assert_eq!(stats(&connection).unwrap().wordlists_tracked, 0);
+    }
 
     #[test]
     fn history_filters_match_algorithm_status_query_and_inclusive_dates() {
