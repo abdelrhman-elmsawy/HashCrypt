@@ -19,7 +19,7 @@ test("shows the primary navigation on desktop", async ({ page }) => {
 test("keeps the dashboard usable on a mobile viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(page.getByText("HashCrypt", { exact: true }).first()).toBeVisible();
+  await expect(page.locator(".mobile-brand")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByText("Integration status")).toBeVisible();
 });
