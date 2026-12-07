@@ -4,6 +4,8 @@ Reviewed on 2026-12-07 against [xismail606/Hash-Cracker](https://github.com/xism
 
 This is a behavior-level comparison, not a directive to copy the reference architecture or its branding. HashCrypt retains its Python package, Flask dashboard, SQLite store, CLI, and MIT license. Features are counted as implemented only where the corresponding behavior exists in the target repository; a similarly named module or a catalog entry alone is not parity.
 
+The current Python/Rust endpoint and payload differences are inventoried in [the API contract and migration specification](API-CONTRACT.md). That document is a compatibility baseline and proposed client-side normalization contract; it does not claim that a unified versioned server API has shipped.
+
 ## Feature matrix
 
 | Reference capability | HashCrypt Python / dashboard | HashCrypt Rust backend | Parity |
