@@ -23,7 +23,7 @@ The dashboard now loads `hashcrypt/static/backend-adapter.js` before its main sc
 - `hash(algorithm, value, salt?)` uses the shared digest endpoint.
 - `getJobs()` reads the normalized read-only job envelope.
 
-The dashboard currently uses the adapter for its server-authoritative format catalog. The adapter now also exposes capability-gated Rust job lifecycle methods and normalizes Python/Rust job-list and Rust job-detail responses into one client-side snapshot shape. These job methods are contract-tested but are not yet wired to dashboard controls; legacy dashboard workflows remain unchanged until lifecycle and file-upload integration is validated end-to-end. A caller may configure a different API origin and an in-memory bearer token; credentials must not be persisted in browser storage or embedded in static assets. The adapter does not infer feature support from the backend label.
+The dashboard uses the shared adapter for the server-authoritative format catalog, hash analysis, capability-gated Audit Jobs, Audit History, and persistent Wordlists. Rust exposes job lifecycle operations through explicit capability flags; Python currently advertises list-only job reads and retains its legacy single-job dashboard workflow. The adapter can be configured with a different API origin and an in-memory bearer token; credentials must not be persisted in browser storage or embedded in static assets. The adapter does not infer feature support from the backend label.
 
 ## 2. Current route inventory
 
