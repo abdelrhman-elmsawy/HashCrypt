@@ -168,6 +168,7 @@ struct JobCheckpoint {
     next_index: usize,
     total_candidates: usize,
     attempts: usize,
+    candidate_fingerprint: String,
     matched: Option<hashcrypt_rs::HashMatch>,
 }
 
@@ -225,6 +226,17 @@ fn canonical_job_algorithm(value: &str) -> Result<String, (StatusCode, String)> 
     hashcrypt_rs::normalize_algorithm(value)
         .map(str::to_string)
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))
+}
+
+fn candidate_fingerprint(candidates: &[String]) -> Result<String, String> {
+    let mut framed = Vec::new();
+    for candidate in candidates {
+        let length = u64::try_from(candidate.len())
+            .map_err(|_| "candidate length cannot be represented".to_string())?;
+        framed.extend_from_slice(&length.to_le_bytes());
+        framed.extend_from_slice(candidate.as_bytes());
+    }
+    hashcrypt_rs::digest_hex("sha256", &framed).map_err(|error| error.to_string())
 }
 
 fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, String)> {
@@ -475,6 +487,8 @@ async fn resume_job(
         || checkpoint.total_candidates != request.candidates.len()
         || checkpoint.next_index > checkpoint.total_candidates
         || checkpoint.attempts != checkpoint.next_index
+        || checkpoint.candidate_fingerprint != candidate_fingerprint(&request.candidates)
+            .map_err(|error| (StatusCode::BAD_REQUEST, error))?
     {
         return Err((StatusCode::BAD_REQUEST, "checkpoint is invalid or does not match the supplied candidate list".to_string()));
     }
@@ -1093,6 +1107,7 @@ mod tests {
                         "next_index": 1,
                         "total_candidates": 2,
                         "attempts": 1,
+                        "candidate_fingerprint": "not-the-supplied-list",
                         "matched": null
                     },
                     "candidates": ["wrong"]
