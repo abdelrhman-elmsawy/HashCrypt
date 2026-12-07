@@ -669,6 +669,161 @@ else:
         return _store_dashboard_upload(kind)
 
 
+    def _wordlist_library_name(value: str) -> str:
+        basename = Path(value.replace("\\", "/")).name
+        safe = re.sub(r"[^A-Za-z0-9._-]", "-", basename[:100]).lstrip(".").rstrip(".-")
+        return safe or "imported-wordlist.txt"
+
+
+    def _wordlist_library_entries(content: str) -> list[str]:
+        if len(content.encode("utf-8")) > MAX_DASHBOARD_UPLOAD_BYTES:
+            raise ValueError("wordlist exceeds the 10 MiB size limit")
+        if "\x00" in content:
+            raise ValueError("wordlist contains binary NUL data")
+        entries = [line for line in content.splitlines()
+                   if line.strip() and not line.lstrip().startswith("#")]
+        if not entries:
+            raise ValueError("wordlist contains no usable entries")
+        if len(entries) > 250_000:
+            raise ValueError("wordlist exceeds the 250,000-entry limit")
+        if any(len(entry.encode("utf-8")) > 4096 for entry in entries):
+            raise ValueError("each wordlist entry must be 4 KiB or smaller")
+        return entries
+
+
+    def _wordlist_library_records():
+        root = _dashboard_upload_root()
+        data_root = Path(storage._default_data_dir())
+        try:
+            data_root.mkdir(parents=True, exist_ok=True)
+            if root.is_symlink():
+                raise OSError("unsafe wordlist storage")
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            canonical_data = data_root.resolve(strict=True)
+            canonical_root = root.resolve(strict=True)
+            if os.path.commonpath((str(canonical_data), str(canonical_root))) != str(canonical_data):
+                raise OSError("unsafe wordlist storage")
+            records = []
+            with os.scandir(canonical_root) as entries:
+                for entry in entries:
+                    match = re.fullmatch(r"wordlist-([0-9a-f]{32})-(.+)", entry.name)
+                    if not match:
+                        continue
+                    try:
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
+                        info = entry.stat(follow_symlinks=False)
+                        if info.st_size > MAX_DASHBOARD_UPLOAD_BYTES:
+                            continue
+                        with open(entry.path, "r", encoding="utf-8") as stream:
+                            content = stream.read(MAX_DASHBOARD_UPLOAD_BYTES + 1)
+                        usable = _wordlist_library_entries(content)
+                    except (OSError, UnicodeError, ValueError):
+                        continue
+                    records.append({
+                        "id": match.group(1), "name": match.group(2),
+                        "bytes": info.st_size, "entries": len(usable),
+                    })
+            records.sort(key=lambda item: item["name"].casefold())
+            return records
+        except (OSError, RuntimeError, ValueError):
+            app.logger.exception("Wordlist library listing failed")
+            return None
+
+
+    @app.route("/api/v1/wordlists", methods=["GET", "POST"])
+    def api_v1_wordlists():
+        if request.method == "GET":
+            records = _wordlist_library_records()
+            if records is None:
+                return jsonify(api_version=1, error="wordlist storage is temporarily unavailable"), 503
+            return jsonify(api_version=1, backend="python", wordlists=records)
+
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify(api_version=1, error="JSON object required"), 400
+        name, content = payload.get("name"), payload.get("content")
+        if not isinstance(name, str) or not name.strip() or len(name) > 512:
+            return jsonify(api_version=1, error="wordlist name must contain 1 to 512 characters"), 400
+        if not isinstance(content, str):
+            return jsonify(api_version=1, error="wordlist content must be a UTF-8 string"), 400
+        try:
+            entries = _wordlist_library_entries(content)
+        except ValueError as error:
+            return jsonify(api_version=1, error=str(error)), 400
+        raw = content.encode("utf-8")
+        root = _dashboard_upload_root()
+        data_root = Path(storage._default_data_dir())
+        try:
+            data_root.mkdir(parents=True, exist_ok=True)
+            if root.is_symlink():
+                return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            canonical_data = data_root.resolve(strict=True)
+            canonical_root = root.resolve(strict=True)
+            if os.path.commonpath((str(canonical_data), str(canonical_root))) != str(canonical_data):
+                return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
+            total_bytes = 0
+            file_count = 0
+            with os.scandir(canonical_root) as existing:
+                for entry in existing:
+                    try:
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
+                        total_bytes += entry.stat(follow_symlinks=False).st_size
+                        file_count += 1
+                    except OSError:
+                        continue
+            if file_count >= 1000 or total_bytes + len(raw) > MAX_DASHBOARD_UPLOAD_TOTAL_BYTES:
+                return jsonify(api_version=1, error="wordlist storage is full; remove older wordlists"), 507
+            identifier = uuid.uuid4().hex
+            safe_name = _wordlist_library_name(name)
+            destination = canonical_root / f"wordlist-{identifier}-{safe_name}"
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            fd = os.open(str(destination), flags, 0o600)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(raw)
+            except BaseException:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                destination.unlink(missing_ok=True)
+                raise
+            if os.name == "posix":
+                os.chmod(destination, 0o600)
+            return jsonify(api_version=1, id=identifier, name=safe_name,
+                           bytes=len(raw), entries=len(entries)), 201
+        except (OSError, RuntimeError, ValueError):
+            app.logger.exception("Wordlist library upload failed")
+            return jsonify(api_version=1, error="wordlist could not be stored safely"), 503
+
+
+    @app.route("/api/v1/wordlists/<wordlist_id>", methods=["DELETE"])
+    def api_v1_delete_wordlist(wordlist_id):
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", wordlist_id):
+            return jsonify(api_version=1, error="invalid wordlist id"), 400
+        root = _dashboard_upload_root()
+        try:
+            if root.is_symlink():
+                return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
+            canonical_root = root.resolve(strict=True)
+            prefix = f"wordlist-{wordlist_id.lower()}-"
+            with os.scandir(canonical_root) as entries:
+                for entry in entries:
+                    if not entry.name.startswith(prefix):
+                        continue
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    os.unlink(entry.path)
+                    return "", 204
+            return jsonify(api_version=1, error="wordlist was not found"), 404
+        except (OSError, RuntimeError):
+            app.logger.exception("Wordlist library delete failed")
+            return jsonify(api_version=1, error="wordlist could not be removed safely"), 503
+
+
     @app.route("/healthz")
     def healthz():
         """Minimal unauthenticated health check for the hosting platform."""
