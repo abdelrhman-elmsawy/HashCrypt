@@ -223,7 +223,7 @@ jobs:
           print("Rust transactional clear-history smoke test passed")
           PY
           salted_target="$(python -c "import hashlib; print(hashlib.sha256(b'hashcryptpepper').hexdigest())")"
-          printf 'wrong\\nhashcrypt\\nlater\\n' > "$tmp/salted-words.txt"
+          printf '%s\n' wrong hashcrypt later > "$tmp/salted-words.txt"
           cargo run --quiet --manifest-path rust/Cargo.toml -- crack "$salted_target" --algo sha256_pass_salt --salt pepper --wordlist "$tmp/salted-words.txt" --db "$db" > "$tmp/salted.txt"
           grep -q -- '-> hashcrypt' "$tmp/salted.txt"
           export HASHCRYPT_SALTED_TARGET="$salted_target"
