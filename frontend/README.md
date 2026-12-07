@@ -40,7 +40,7 @@ The browser suite covers the desktop navigation, overview rendering, and mobile 
 
 ## Integration boundary
 
-- The current screen is a UI foundation, not a live operational dashboard.
+- The overview and hash-analysis panels use the versioned backend adapter. The wider operational dashboard is still being migrated.
 - No live job counts or audit records are fabricated; the page clearly indicates that a backend is not configured.
 - The shared backend adapter remains the contract boundary for Python and Rust APIs.
 - Hash identification and digest calculation are integrated. Wordlist management, audit-history views, and job lifecycle controls remain separate migration milestones.
