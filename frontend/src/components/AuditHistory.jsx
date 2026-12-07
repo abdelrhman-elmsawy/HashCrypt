@@ -9,6 +9,7 @@ export default function AuditHistory({ adapter, backend, connectionLoading }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const loadHistory = async (event) => {
     event?.preventDefault();
@@ -29,10 +30,29 @@ export default function AuditHistory({ adapter, backend, connectionLoading }) {
     if (!connectionLoading && backend) loadHistory();
   }, [adapter, backend, connectionLoading]);
 
+  const exportHistory = async () => {
+    if (!adapter || !backend) return;
+    setExporting(true); setError("");
+    try {
+      const payload = await adapter.exportHistory(filters, backend);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "hashcrypt-audit-" + new Date().toISOString().slice(0, 10) + ".json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Audit history export failed.");
+    } finally { setExporting(false); }
+  };
+
   const update = (key, value) => setFilters((old) => ({ ...old, [key]: value }));
 
   return <section className="history-workspace" id="audit-history" aria-labelledby="history-heading">
-    <div className="section-heading"><div><div className="eyebrow">RECORDS</div><h2 id="history-heading">Audit History</h2><p>Search saved audit sessions. Sensitive recovered values are not displayed in this view.</p></div><button className="refresh-button" type="button" onClick={() => loadHistory()} disabled={loading || connectionLoading}>{loading ? "Loading…" : "Refresh history"}</button></div>
+    <div className="section-heading"><div><div className="eyebrow">RECORDS</div><h2 id="history-heading">Audit History</h2><p>Search saved audit sessions. Sensitive recovered values are not displayed in this view.</p></div><div className="wordlist-actions"><button className="secondary-button" type="button" onClick={exportHistory} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export JSON"}</button><button className="refresh-button" type="button" onClick={() => loadHistory()} disabled={loading || connectionLoading}>{loading ? "Loading…" : "Refresh history"}</button></div></div>
     {stats && <div className="history-stats">
       <article className="panel metric"><div className="metric-label">Total sessions</div><div className="metric-value">{stats.sessions ?? "—"}</div></article>
       <article className="panel metric"><div className="metric-label">Recovered</div><div className="metric-value">{stats.recovered ?? "—"}</div></article>
@@ -57,7 +77,7 @@ export default function AuditHistory({ adapter, backend, connectionLoading }) {
             <thead><tr><th>Date (UTC)</th><th>Algorithm</th><th>Target hash</th><th>Result</th><th>Attempts</th><th>Duration</th><th>Engine</th></tr></thead>
             <tbody>{history.map((row) => <tr key={row.id}><td>{row.ts_utc}</td><td>{row.hash_algo}</td><td><code>{row.target_hash}</code></td><td><span className={"tag" + (row.found ? " success" : "")}>{row.found ? "Recovered" : "Not recovered"}</span></td><td>{row.attempts.toLocaleString()}</td><td>{row.elapsed_sec.toFixed(2)} s</td><td>{row.engine || row.method}</td></tr>)}</tbody>
           </table></div>}
-        <p className="tool-disclaimer">History results are read-only. Plaintext values, encryption payloads, and local file paths are intentionally excluded.</p>
+        <p className="tool-disclaimer">History results are read-only. JSON exports include up to 1,000 matching records; plaintext values, encryption payloads, and local file paths are intentionally excluded.</p>
       </div>
     </section>
   </section>;
