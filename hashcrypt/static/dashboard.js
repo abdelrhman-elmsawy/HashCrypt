@@ -13,10 +13,7 @@ const fmtEta = seconds => {
 
 /* ---------------- server-authoritative format catalog ---------------- */
 function loadFormatCatalog() {
-  return fetch("/api/formats").then(response => {
-    if (!response.ok) throw new Error("format catalog unavailable");
-    return response.json();
-  }).then(payload => {
+  return backend.getFormats().then(payload => {
     const formats = Array.isArray(payload.formats) ? payload.formats : [];
     if (!formats.length) return;
     const datalist = $("algos");
