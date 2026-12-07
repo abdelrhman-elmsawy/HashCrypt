@@ -2674,6 +2674,18 @@ mod tests {
         assert_eq!(persisted["status"], "interrupted");
         assert_eq!(persisted["progress"]["completed"], 1);
 
+        let detail = router().oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/jobs/{job_id}"))
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(detail.status(), StatusCode::OK);
+        let detail_body = to_bytes(detail.into_body(), usize::MAX).await.unwrap();
+        let detail_json: serde_json::Value = serde_json::from_slice(&detail_body).unwrap();
+        assert_eq!(detail_json["status"], "interrupted");
+        assert_eq!(detail_json["next_index"], 1);
+        assert_eq!(detail_json["total_candidates"], 2);
+
         let checkpoint_response = router().oneshot(
             Request::builder()
                 .uri(format!("/api/v1/jobs/{job_id}/checkpoint"))
