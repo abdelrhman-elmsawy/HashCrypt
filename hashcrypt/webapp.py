@@ -921,7 +921,19 @@ else:
                 "matched": bool(snap.get("found")) if "found" in snap else None,
                 "error": snap.get("error") if isinstance(snap.get("error"), str) else None,
             }]
-        return jsonify(api_version=1, backend="python", jobs=jobs)
+        return jsonify(
+            api_version=1,
+            backend="python",
+            capabilities={
+                "read": True,
+                "create": False,
+                "pause": False,
+                "resume": False,
+                "cancel": False,
+                "checkpoint": False,
+            },
+            jobs=jobs,
+        )
 
 
     @app.route("/api/v1/identify", methods=["POST"])
