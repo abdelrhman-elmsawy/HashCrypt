@@ -9,12 +9,14 @@ The new dashboard is an isolated Astro + React + Tailwind application. It is int
 
 ## Development
 
-From this directory:
+From this directory, install the exact dependency tree recorded in `package-lock.json`, then start the dev server:
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
+
+When intentionally changing frontend dependencies, use `npm install` and commit the updated `package-lock.json` with the manifest. CI uses `npm ci` to keep installs reproducible.
 
 Astro serves the preview at `http://127.0.0.1:4321`.
 
