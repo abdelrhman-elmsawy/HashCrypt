@@ -9,6 +9,9 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
+    fs::{self, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
     sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering}},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -1302,6 +1305,194 @@ async fn api_v1_identify(
     }))
 }
 
+
+
+const WORDLIST_MAX_BYTES: usize = 10 * 1024 * 1024;
+const WORDLIST_MAX_TOTAL_BYTES: u64 = 100 * 1024 * 1024;
+const WORDLIST_MAX_ENTRIES: usize = 250_000;
+const WORDLIST_MAX_ENTRY_BYTES: usize = 4096;
+const WORDLIST_MAX_FILES: usize = 1000;
+
+#[derive(Debug, Deserialize)]
+struct V1WordlistUpload {
+    name: String,
+    content: String,
+}
+
+#[derive(Debug, Serialize)]
+struct V1WordlistRecord {
+    id: String,
+    name: String,
+    bytes: u64,
+    entries: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct V1WordlistsResponse {
+    api_version: u8,
+    backend: &'static str,
+    wordlists: Vec<V1WordlistRecord>,
+}
+
+fn wordlist_entries(content: &str) -> Result<usize, String> {
+    if content.as_bytes().len() > WORDLIST_MAX_BYTES {
+        return Err("wordlist exceeds the 10 MiB size limit".into());
+    }
+    if content.contains('\0') {
+        return Err("wordlist contains binary NUL data".into());
+    }
+    let entries: Vec<&str> = content.lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .collect();
+    if entries.is_empty() {
+        return Err("wordlist contains no usable entries".into());
+    }
+    if entries.len() > WORDLIST_MAX_ENTRIES {
+        return Err("wordlist exceeds the 250,000-entry limit".into());
+    }
+    if entries.iter().any(|entry| entry.as_bytes().len() > WORDLIST_MAX_ENTRY_BYTES) {
+        return Err("each wordlist entry must be 4 KiB or smaller".into());
+    }
+    Ok(entries.len())
+}
+
+fn safe_wordlist_name(input: &str) -> String {
+    let basename = Path::new(input).file_name().and_then(|name| name.to_str()).unwrap_or("");
+    let mut safe: String = basename.chars().take(100).map(|ch| {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-') { ch } else { '-' }
+    }).collect();
+    while safe.starts_with('.') { safe.remove(0); }
+    while safe.ends_with('.') || safe.ends_with('-') { safe.pop(); }
+    if safe.is_empty() { "imported-wordlist.txt".to_string() } else { safe }
+}
+
+fn valid_wordlist_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn wordlist_root() -> Result<PathBuf, String> {
+    let database = crate::db::default_db_path();
+    let parent = database.parent().ok_or_else(|| "wordlist storage is unavailable".to_string())?;
+    fs::create_dir_all(parent).map_err(|_| "wordlist storage is unavailable".to_string())?;
+    let canonical_parent = parent.canonicalize().map_err(|_| "wordlist storage is unavailable".to_string())?;
+    let root = canonical_parent.join("wordlists");
+    if let Ok(metadata) = fs::symlink_metadata(&root) {
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err("wordlist storage is unavailable".into());
+        }
+    }
+    fs::create_dir_all(&root).map_err(|_| "wordlist storage is unavailable".to_string())?;
+    let canonical_root = root.canonicalize().map_err(|_| "wordlist storage is unavailable".to_string())?;
+    if !canonical_root.starts_with(&canonical_parent) {
+        return Err("wordlist storage is unavailable".into());
+    }
+    Ok(canonical_root)
+}
+
+fn store_wordlist(root: &Path, name: &str, content: &str) -> Result<V1WordlistRecord, (StatusCode, String)> {
+    let entries = wordlist_entries(content).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
+    let safe_name = safe_wordlist_name(name);
+    let bytes = content.as_bytes().len() as u64;
+    let mut total = 0u64;
+    let mut count = 0usize;
+    let existing = fs::read_dir(root).map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist storage is unavailable".into()))?;
+    for item in existing {
+        let item = item.map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist storage is unavailable".into()))?;
+        let metadata = item.file_type().map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist storage is unavailable".into()))?;
+        if !metadata.is_file() { continue; }
+        let size = item.metadata().map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist storage is unavailable".into()))?.len();
+        total = total.saturating_add(size);
+        count += 1;
+    }
+    if count >= WORDLIST_MAX_FILES || total.saturating_add(bytes) > WORDLIST_MAX_TOTAL_BYTES {
+        return Err((StatusCode::INSUFFICIENT_STORAGE, "wordlist storage is full; remove older wordlists".into()));
+    }
+    let id = format!("{:032x}", rand::random::<u128>());
+    let path = root.join(format!("wordlist-{id}-{safe_name}"));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path)
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be stored".into()))?;
+    if let Err(_) = file.write_all(content.as_bytes()) {
+        let _ = fs::remove_file(&path);
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be stored".into()));
+    }
+    Ok(V1WordlistRecord { id, name: safe_name, bytes, entries })
+}
+
+fn list_wordlists(root: &Path) -> Result<Vec<V1WordlistRecord>, String> {
+    let entries = fs::read_dir(root).map_err(|_| "wordlist storage is unavailable".to_string())?;
+    let mut records = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let metadata = match fs::symlink_metadata(&path) { Ok(value) => value, Err(_) => continue };
+        if !metadata.is_file() || metadata.file_type().is_symlink() { continue; }
+        let filename = match entry.file_name().into_string() { Ok(value) => value, Err(_) => continue };
+        let rest = match filename.strip_prefix("wordlist-") { Some(value) => value, None => continue };
+        let (id, name) = match rest.split_once('-') { Some(value) => value, None => continue };
+        if !valid_wordlist_id(id) { continue; }
+        let content = match fs::read_to_string(&path) { Ok(value) => value, Err(_) => continue };
+        let count = match wordlist_entries(&content) { Ok(value) => value, Err(_) => continue };
+        records.push(V1WordlistRecord { id: id.to_string(), name: name.to_string(), bytes: metadata.len(), entries: count });
+    }
+    records.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(records)
+}
+
+fn delete_wordlist(root: &Path, id: &str) -> Result<(), (StatusCode, String)> {
+    if !valid_wordlist_id(id) {
+        return Err((StatusCode::BAD_REQUEST, "invalid wordlist id".into()));
+    }
+    let prefix = format!("wordlist-{id}-");
+    let entries = fs::read_dir(root)
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist storage is unavailable".into()))?;
+    for entry in entries.flatten() {
+        let filename = match entry.file_name().into_string() { Ok(value) => value, Err(_) => continue };
+        if !filename.starts_with(&prefix) { continue; }
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be removed".into()))?;
+        if metadata.is_file() && !metadata.file_type().is_symlink() {
+            fs::remove_file(path)
+                .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be removed".into()))?;
+            return Ok(());
+        }
+    }
+    Err((StatusCode::NOT_FOUND, "wordlist was not found".into()))
+}
+
+async fn api_v1_list_wordlists() -> Result<Json<V1WordlistsResponse>, (StatusCode, Json<ApiV1Error>)> {
+    let root = wordlist_root().map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    let wordlists = list_wordlists(&root)
+        .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    Ok(Json(V1WordlistsResponse { api_version: 1, backend: "rust", wordlists }))
+}
+
+async fn api_v1_upload_wordlist(
+    Json(request): Json<V1WordlistUpload>,
+) -> Result<(StatusCode, Json<V1WordlistRecord>), (StatusCode, Json<ApiV1Error>)> {
+    if request.name.trim().is_empty() || request.name.len() > 512 {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "wordlist name must contain 1 to 512 bytes"));
+    }
+    let root = wordlist_root().map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    let record = store_wordlist(&root, &request.name, &request.content)
+        .map_err(|(status, error)| api_v1_error(status, error))?;
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+async fn api_v1_delete_wordlist(
+    Path(id): Path<String>,
+) -> Result<StatusCode, (StatusCode, Json<ApiV1Error>)> {
+    let root = wordlist_root().map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    delete_wordlist(&root, &id).map_err(|(status, error)| api_v1_error(status, error))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub fn router() -> Router {
     router_with_auth(std::env::var("HASHCRYPT_API_TOKEN").ok())
 }
@@ -1327,6 +1518,8 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/v1/jobs/:id/checkpoint", get(api_v1_job_checkpoint))
         .route("/api/v1/jobs/resume", post(api_v1_resume_job))
         .route("/api/v1/history", get(api_v1_history))
+        .route("/api/v1/wordlists", get(api_v1_list_wordlists).post(api_v1_upload_wordlist))
+        .route("/api/v1/wordlists/:id", axum::routing::delete(api_v1_delete_wordlist))
         // Preserve the original unversioned routes for existing clients.
         .route("/api/jobs", get(list_persisted_jobs).post(create_job))
         .route("/api/jobs/:id", get(job_status))
