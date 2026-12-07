@@ -21,9 +21,20 @@ struct HashResponse {
 }
 
 #[derive(Debug, Serialize)]
+struct FormatEntry {
+    name: &'static str,
+    label: String,
+    family: &'static str,
+    mode: &'static str,
+    candidate_search: bool,
+    supports_hashlist: bool,
+    candidate_limit: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
 struct FormatResponse {
     backend: &'static str,
-    formats: Vec<&'static str>,
+    formats: Vec<FormatEntry>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -38,7 +49,15 @@ async fn health() -> Json<serde_json::Value> {
 async fn formats() -> Json<FormatResponse> {
     Json(FormatResponse {
         backend: "rust",
-        formats: FORMATS.to_vec(),
+        formats: FORMATS.iter().copied().map(|name| FormatEntry {
+            name,
+            label: name.to_ascii_uppercase(),
+            family: "digest",
+            mode: "digest",
+            candidate_search: true,
+            supports_hashlist: true,
+            candidate_limit: None,
+        }).collect(),
     })
 }
 
@@ -88,5 +107,13 @@ mod tests {
             Request::builder().uri("/api/formats").body(Body::empty()).unwrap()
         ).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["backend"], "rust");
+        let formats = value["formats"].as_array().unwrap();
+        let md5 = formats.iter().find(|item| item["name"] == "md5").unwrap();
+        assert_eq!(md5["family"], "digest");
+        assert_eq!(md5["candidate_search"], true);
+        assert_eq!(md5["supports_hashlist"], true);
     }
 }
