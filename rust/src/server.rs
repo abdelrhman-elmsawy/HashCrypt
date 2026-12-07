@@ -300,9 +300,20 @@ struct V1Job {
 }
 
 #[derive(Serialize)]
+struct V1JobCapabilities {
+    read: bool,
+    create: bool,
+    pause: bool,
+    resume: bool,
+    cancel: bool,
+    checkpoint: bool,
+}
+
+#[derive(Serialize)]
 struct V1JobsResponse {
     api_version: u8,
     backend: &'static str,
+    capabilities: V1JobCapabilities,
     jobs: Vec<V1Job>,
 }
 
@@ -372,7 +383,15 @@ async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, S
             error: row.error,
         }
     }).collect();
-    Ok(Json(V1JobsResponse { api_version: 1, backend: "rust", jobs }))
+    Ok(Json(V1JobsResponse {
+        api_version: 1,
+        backend: "rust",
+        capabilities: V1JobCapabilities {
+            read: true, create: true, pause: true, resume: true,
+            cancel: true, checkpoint: true,
+        },
+        jobs,
+    }))
 }
 
 async fn list_persisted_jobs() -> Result<Json<JobHistoryResponse>, (StatusCode, String)> {
