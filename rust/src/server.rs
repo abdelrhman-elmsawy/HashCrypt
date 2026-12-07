@@ -1199,6 +1199,28 @@ mod tests {
     use tower::ServiceExt;
 
     #[test]
+    fn v1_job_capabilities_serialize_every_lifecycle_flag_explicitly() {
+        let response = V1JobsResponse {
+            api_version: 1,
+            backend: "rust",
+            capabilities: V1JobCapabilities {
+                read: true, create: true, pause: true, resume: true,
+                cancel: true, checkpoint: true,
+            },
+            jobs: Vec::new(),
+        };
+        let value = serde_json::to_value(response).unwrap();
+        assert_eq!(value["api_version"], 1);
+        assert_eq!(value["capabilities"]["read"], true);
+        assert_eq!(value["capabilities"]["create"], true);
+        assert_eq!(value["capabilities"]["pause"], true);
+        assert_eq!(value["capabilities"]["resume"], true);
+        assert_eq!(value["capabilities"]["cancel"], true);
+        assert_eq!(value["capabilities"]["checkpoint"], true);
+        assert_eq!(value["jobs"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
     fn local_api_rejects_untrusted_hosts_and_cross_origin_mutations() {
         assert!(local_host_is_allowed("127.0.0.1:5001"));
         assert!(local_host_is_allowed("localhost:5001"));
