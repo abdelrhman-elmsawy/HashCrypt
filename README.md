@@ -187,7 +187,7 @@ python -m hashcrypt --help
 
 ## Experimental Rust backend
 
-A separate native Rust crate now provides digest generation, hash identification, bounded dictionary searches for mixed-format hashlists, shared SQLite audit writes, CSV/JSON history export, and a loopback-only Axum API. It does not replace the default Python application.
+A separate native Rust crate now provides digest generation, hash identification, bounded dictionary and brute-force searches for supported digest formats, mixed-format hashlists, shared SQLite audit writes, filtered CSV/JSON history export, Python-compatible encrypted audit storage, and a loopback-only Axum API. It does not replace the default Python application.
 
 Install the stable Rust toolchain, then build it from the repository root:
 
@@ -199,7 +199,7 @@ cargo build --release
 
 The executable is `rust/target/release/hashcrypt-rs` (`.exe` on Windows). Run `hashcrypt-rs --help` for the command list or see [the Rust backend guide](rust/README.md).
 
-The Rust CLI uses the same SQLite table layout as Python and honors `HASHCRYPT_DATA_DIR`. The two engines can read and write the same audit rows. Rust also uses the Python-compatible `HCPT v1` AES-256-GCM envelope (PBKDF2-HMAC-SHA256, 600,000 iterations) for explicitly encrypted recovered values; the cross-language encryption/decryption path is covered by CI. Cleartext retention remains opt-in. Use the Python application for adaptive formats, LM, external-salt formats, brute-force, pause/resume/checkpoint recovery, remote authenticated hosting, and the full dashboard.
+The Rust CLI uses the same SQLite table layout as Python and honors `HASHCRYPT_DATA_DIR`. The two engines can read and write the same audit rows. Rust also uses the Python-compatible `HCPT v1` AES-256-GCM envelope (PBKDF2-HMAC-SHA256, 600,000 iterations) for explicitly encrypted recovered values; the cross-language encryption/decryption path is covered by CI. Cleartext retention remains opt-in. Use the Python application for adaptive formats, LM, external-salt formats, pause/resume/checkpoint recovery, remote authenticated hosting, and the full dashboard. Rust brute-force currently supports bounded digest searches only.
 
 ## Quick Start
 
