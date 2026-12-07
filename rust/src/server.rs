@@ -41,6 +41,14 @@ struct FormatResponse {
 }
 
 #[derive(Debug, Deserialize)]
+struct SaltedSearchRequest {
+    algorithm: String,
+    target: String,
+    salt: String,
+    candidates: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct IdentifyRequest {
     value: String,
 }
@@ -137,6 +145,24 @@ async fn hash(
     }))
 }
 
+async fn salted_search(
+    Json(request): Json<SaltedSearchRequest>,
+) -> Result<Json<hashcrypt_rs::SearchResult>, (StatusCode, String)> {
+    if request.candidates.is_empty() || request.candidates.len() > 250_000 {
+        return Err((StatusCode::BAD_REQUEST, "candidates must contain between 1 and 250,000 entries".to_string()));
+    }
+    if request.salt.is_empty() || request.salt.len() > 1024 {
+        return Err((StatusCode::BAD_REQUEST, "salt must contain between 1 and 1,024 bytes".to_string()));
+    }
+    let result = hashcrypt_rs::search_salted_wordlist(
+        &request.algorithm,
+        &request.target,
+        &request.salt,
+        &request.candidates,
+    ).map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    Ok(Json(result))
+}
+
 async fn identify(
     Json(request): Json<IdentifyRequest>,
 ) -> Json<hashcrypt_rs::Identification> {
@@ -148,6 +174,7 @@ pub fn router() -> Router {
         .route("/healthz", get(health))
         .route("/api/formats", get(formats))
         .route("/api/hash", post(hash))
+        .route("/api/crack/salted", post(salted_search))
         .route("/api/identify", post(identify))
 }
 
@@ -232,6 +259,39 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["algorithm"], "md5_pass_salt");
         assert_eq!(value["digest"], crate::digest_hex("md5", b"hashcryptpepper").unwrap());
+    }
+
+    #[tokio::test]
+    async fn salted_search_endpoint_enforces_bounds_and_returns_match() {
+        let target = crate::salted_digest_hex("md5_pass_salt", "hashcrypt", "pepper").unwrap();
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/crack/salted")
+                .header("content-type", "application/json")
+                .body(Body::from(format!(
+                    r#"{{"algorithm":"md5_pass_salt","target":"{target}","salt":"pepper","candidates":["wrong","hashcrypt","later"]}}"#
+                )))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["attempts"], 2);
+        assert_eq!(value["matches"][0]["candidate"], "hashcrypt");
+    }
+
+    #[tokio::test]
+    async fn salted_search_endpoint_rejects_oversized_candidate_lists() {
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/crack/salted")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"algorithm":"md5_pass_salt","target":"00000000000000000000000000000000","salt":"s","candidates":[]}"#))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
