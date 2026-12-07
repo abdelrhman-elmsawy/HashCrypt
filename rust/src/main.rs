@@ -55,6 +55,9 @@ enum Command {
         /// Optional brute-force charset. Use --lengths MIN MAX to bound its keyspace.
         #[arg(short = 'b', long)]
         brute: Option<String>,
+        /// Comma-separated bounded dictionary mutation rules (capitalize,upper,lower,leetspeak,append-digits,append-years,all).
+        #[arg(long, value_delimiter = ',')]
+        rules: Vec<String>,
         #[arg(long, num_args = 2, value_names = ["MIN", "MAX"], default_values_t = [1usize, 6usize])]
         lengths: Vec<usize>,
         #[arg(long, default_value_t = DEFAULT_CANDIDATE_BUDGET)]
@@ -76,6 +79,9 @@ enum Command {
         /// Encrypt recovered plaintext with the shared HCPT format before storing it.
         #[arg(long)]
         encrypt_plaintext: bool,
+        /// Comma-separated bounded mutation rules for digest hashlist searches.
+        #[arg(long, value_delimiter = ',')]
+        rules: Vec<String>,
         #[arg(long)]
         db: Option<PathBuf>,
     },
@@ -353,8 +359,14 @@ fn execute_search(
     database_path: Option<&Path>,
     method: &str,
     encrypt_plaintext: bool,
+    rules: &[String],
 ) -> Result<()> {
-    let words = read_wordlist(wordlist_path)?;
+    let mut words = read_wordlist(wordlist_path)?;
+    if !rules.is_empty() {
+        words = hashcrypt_rs::mutations::mutate_candidates(
+            words.iter(), rules, hashcrypt_rs::mutations::MAX_MUTATED_CANDIDATES,
+        )?;
+    }
     let result = search_hashlist(&targets, &words)?;
     let passphrase = if encrypt_plaintext && !result.matches.is_empty() {
         Some(encryption_passphrase()?)
@@ -631,7 +643,7 @@ async fn run() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&identify_hash(&value))?);
         }
         Command::Crack {
-            target, algo, wordlist, brute, salt, lengths, max_candidates,
+            target, algo, wordlist, brute, salt, lengths, max_candidates, rules,
             db: db_path, encrypt_plaintext,
         } => {
             if max_candidates == 0 || max_candidates > MAX_CANDIDATE_BUDGET {
@@ -702,7 +714,9 @@ async fn run() -> Result<()> {
                     (false, None) => {
                         let targets = parse_hashlist(&format!("{normalized}:{target}"), None)?;
                         execute_search(
-                            targets, &wordlist, db_path.as_deref(), "dictionary", encrypt_plaintext,
+                            targets, &wordlist, db_path.as_deref(),
+                            if rules.is_empty() { "dictionary" } else { "dictionary-mutation" },
+                            encrypt_plaintext, &rules,
                         )?;
                     }
                 }
@@ -710,7 +724,7 @@ async fn run() -> Result<()> {
                 return Err(anyhow!("provide --wordlist or --brute"));
             }
         }
-        Command::Hashlist { file, wordlist, algo, db: db_path, encrypt_plaintext } => {
+        Command::Hashlist { file, wordlist, algo, db: db_path, encrypt_plaintext, rules } => {
             if fs::metadata(&file)?.len() > 10 * 1024 * 1024 {
                 return Err(anyhow!("hashlist exceeds the 10 MiB size limit"));
             }
@@ -718,7 +732,9 @@ async fn run() -> Result<()> {
                 .with_context(|| format!("could not read hashlist: {}", file.display()))?;
             let targets = parse_hashlist(&raw, algo.as_deref())?;
             execute_search(
-                targets, &wordlist, db_path.as_deref(), "hashlist", encrypt_plaintext,
+                targets, &wordlist, db_path.as_deref(),
+                if rules.is_empty() { "hashlist" } else { "hashlist-mutation" },
+                encrypt_plaintext, &rules,
             )?;
         }
         Command::History { limit, db: db_path, decrypt_plaintext } => {
