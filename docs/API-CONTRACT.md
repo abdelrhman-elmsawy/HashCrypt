@@ -78,7 +78,7 @@ Rust job creation is bounded (1–250,000 candidates; each candidate and total r
 4. **Control vocabulary:** Python uses `/stop`; Rust uses per-job `/cancel`.
 5. **Status vocabulary:** Python dashboard states include dashboard-specific values such as `idle`, `starting`, `running`, `paused`, `stopping`, `done` and `aborted`. Rust job states are `queued`, `running`, `paused`, `completed`, `cancelled` and `failed`. These must not be conflated without an explicit mapping.
 6. **Format catalog:** Python includes a package `version` and per-format `base_algorithm` / `salt_position` where relevant. Rust includes `digest_length` and `supports_hashing`; it identifies the backend as Rust.
-7. **Error responses:** Python generally returns JSON `{error: string}` with an HTTP status. Rust handlers currently return framework responses for errors, commonly a status plus a string body. A normalized error envelope is not yet implemented.
+7. **Error responses:** All shipped `/api/v1/*` validation failures use `{api_version: 1, error: string}` on both backends. Legacy routes retain their existing response formats and are intentionally not rewritten by the v1 contract.
 
 ## 4. Canonical v1 contract for new frontend integration
 
@@ -160,3 +160,7 @@ The implementation remains authoritative:
 - `rust/src/db.rs` — durable Rust job metadata and checkpoint persistence.
 
 Update this document alongside any API change that alters a listed route, field, status or security requirement.
+
+## 7. Next compatibility milestone: jobs
+
+The next server-contract milestone is a read-only normalized job listing on `/api/v1/jobs`, followed by versioned create/status/control/checkpoint operations only after both implementations can preserve their native lifecycle guarantees. Rust currently supports multiple ID-addressed asynchronous jobs with durable metadata/checkpoints; Python currently exposes one in-process dashboard job and its separate checkpoint workflow. The Python adapter must report an unavailable ID as `null` and must not imply durable multi-job support. Until the read-only contract is implemented and tested against both backends, clients should continue using the documented native job routes.
