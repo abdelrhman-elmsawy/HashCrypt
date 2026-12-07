@@ -29,6 +29,7 @@ struct FormatEntry {
     family: &'static str,
     mode: &'static str,
     digest_length: usize,
+    supports_hashing: bool,
     candidate_search: bool,
     supports_hashlist: bool,
     candidate_limit: Option<usize>,
@@ -120,6 +121,7 @@ async fn formats() -> Json<FormatResponse> {
             family: format_family(name),
             mode: if salted { "salted" } else { "digest" },
             digest_length: expected_hex_len(name).expect("registered formats have known lengths"),
+            supports_hashing: true,
             candidate_search: true,
             supports_hashlist: !salted,
             candidate_limit: if salted { Some(250_000) } else { None },
@@ -131,6 +133,7 @@ async fn formats() -> Json<FormatResponse> {
         family: "bcrypt",
         mode: "adaptive",
         digest_length: 60,
+        supports_hashing: false,
         candidate_search: true,
         supports_hashlist: false,
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
@@ -242,6 +245,7 @@ mod tests {
         assert_eq!(md5["label"], "MD5");
         assert_eq!(md5["family"], "md");
         assert_eq!(md5["digest_length"], 32);
+        assert_eq!(md5["supports_hashing"], true);
         assert_eq!(md5["candidate_search"], true);
         assert_eq!(md5["supports_hashlist"], true);
         let sha512_224 = formats.iter().find(|item| item["name"] == "sha512_224").unwrap();
@@ -255,6 +259,7 @@ mod tests {
         let bcrypt = formats.iter().find(|item| item["name"] == "bcrypt").unwrap();
         assert_eq!(bcrypt["mode"], "adaptive");
         assert_eq!(bcrypt["digest_length"], 60);
+        assert_eq!(bcrypt["supports_hashing"], false);
         assert_eq!(bcrypt["candidate_search"], true);
         assert_eq!(bcrypt["supports_hashlist"], false);
         assert_eq!(bcrypt["candidate_limit"], 128);
