@@ -124,6 +124,28 @@ struct ApiV1IdentifyResponse {
     ambiguous: bool,
 }
 
+#[derive(Debug, Deserialize)]
+struct ApiV1MutationRequest {
+    words: Vec<String>,
+    rules: Vec<String>,
+    #[serde(default)]
+    max_candidates: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+struct ApiV1MutationResponse {
+    api_version: u8,
+    rules: Vec<String>,
+    candidate_count: usize,
+    candidates: Vec<String>,
+}
+
+const API_V1_MUTATION_MAX_WORDS: usize = 10_000;
+const API_V1_MUTATION_MAX_WORD_BYTES: usize = 256;
+const API_V1_MUTATION_MAX_INPUT_BYTES: usize = 1 * 1024 * 1024;
+const API_V1_MUTATION_MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
+const API_V1_MUTATION_MAX_CANDIDATES: usize = 50_000;
+
 fn format_label(name: &str) -> &'static str {
     match name {
         "md4" => "MD4",
@@ -1014,6 +1036,49 @@ async fn api_v1_hash(
     }))
 }
 
+async fn api_v1_mutate(
+    Json(request): Json<ApiV1MutationRequest>,
+) -> Result<Json<ApiV1MutationResponse>, (StatusCode, Json<ApiV1Error>)> {
+    if request.words.is_empty() || request.words.len() > API_V1_MUTATION_MAX_WORDS {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST,
+            format!("words must contain between 1 and {API_V1_MUTATION_MAX_WORDS} entries")));
+    }
+    let input_bytes = request.words.iter().try_fold(0usize, |total, word| {
+        if word.len() > API_V1_MUTATION_MAX_WORD_BYTES {
+            return Err(api_v1_error(StatusCode::BAD_REQUEST,
+                format!("each word must not exceed {API_V1_MUTATION_MAX_WORD_BYTES} UTF-8 bytes")));
+        }
+        total.checked_add(word.len()).ok_or_else(|| api_v1_error(
+            StatusCode::PAYLOAD_TOO_LARGE, "mutation input size overflow"))
+    })?;
+    if input_bytes > API_V1_MUTATION_MAX_INPUT_BYTES {
+        return Err(api_v1_error(StatusCode::PAYLOAD_TOO_LARGE,
+            format!("total word data must not exceed {API_V1_MUTATION_MAX_INPUT_BYTES} bytes")));
+    }
+    let max_candidates = request.max_candidates.unwrap_or(API_V1_MUTATION_MAX_CANDIDATES);
+    if !(1..=API_V1_MUTATION_MAX_CANDIDATES).contains(&max_candidates) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST,
+            format!("max_candidates must be between 1 and {API_V1_MUTATION_MAX_CANDIDATES}")));
+    }
+    let candidates = hashcrypt_rs::mutations::mutate_candidates(
+        request.words.iter(), &request.rules, max_candidates,
+    ).map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
+    let output_bytes = candidates.iter().try_fold(0usize, |total, candidate| {
+        total.checked_add(candidate.len()).ok_or_else(|| api_v1_error(
+            StatusCode::PAYLOAD_TOO_LARGE, "mutation output size overflow"))
+    })?;
+    if output_bytes > API_V1_MUTATION_MAX_OUTPUT_BYTES {
+        return Err(api_v1_error(StatusCode::PAYLOAD_TOO_LARGE,
+            format!("expanded candidates exceed the {API_V1_MUTATION_MAX_OUTPUT_BYTES}-byte response limit; select fewer rules or a smaller input")));
+    }
+    Ok(Json(ApiV1MutationResponse {
+        api_version: 1,
+        rules: request.rules,
+        candidate_count: candidates.len(),
+        candidates,
+    }))
+}
+
 async fn api_v1_identify(
     Json(request): Json<ApiV1IdentifyRequest>,
 ) -> Result<Json<ApiV1IdentifyResponse>, (StatusCode, Json<ApiV1Error>)> {
@@ -1040,6 +1105,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/formats", get(formats))
         .route("/api/v1/formats", get(formats))
         .route("/api/v1/hash", post(api_v1_hash))
+        .route("/api/v1/mutate", post(api_v1_mutate))
         .route("/api/hash", post(hash))
         .route("/api/crack/salted", post(salted_search))
         .route("/api/crack/bcrypt", post(bcrypt_search))
@@ -1179,6 +1245,59 @@ mod tests {
         assert_eq!(lm["candidate_search"], true);
         assert_eq!(lm["supports_hashlist"], false);
         assert_eq!(lm["candidate_limit"], 128);
+    }
+
+    #[tokio::test]
+    async fn api_v1_mutation_endpoint_returns_bounded_deduplicated_candidates() {
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/mutate")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"words":["hash","hash"],"rules":["capitalize","leetspeak"]}"#))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["api_version"], 1);
+        assert_eq!(value["candidate_count"], 3);
+        assert_eq!(value["candidates"][0], "hash");
+        assert_eq!(value["candidates"][1], "Hash");
+        assert_eq!(value["candidates"][2], "h45h");
+
+        let unknown_rule = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/mutate")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"words":["hash"],"rules":["not-a-rule"]}"#))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(unknown_rule.status(), StatusCode::BAD_REQUEST);
+
+        let over_limit = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/mutate")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"words":["hash"],"rules":["append-digits"],"max_candidates":10}"#))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(over_limit.status(), StatusCode::BAD_REQUEST);
+
+        let oversized_word = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/mutate")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "words": ["x".repeat(API_V1_MUTATION_MAX_WORD_BYTES + 1)],
+                    "rules": []
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(oversized_word.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
