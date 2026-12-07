@@ -23,6 +23,7 @@ hashcrypt-rs identify 5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d
 hashcrypt-rs crack <HASH> --algo sha256 --wordlist words.txt
 hashcrypt-rs crack <HASH> --algo sha256_pass_salt --salt pepper --wordlist words.txt
 hashcrypt-rs crack <BCRYPT_HASH> --algo bcrypt --wordlist small-words.txt
+hashcrypt-rs crack <SHA512CRYPT_HASH> --algo sha512crypt --wordlist small-words.txt
 hashcrypt-rs crack <HASH> --algo sha256 --brute abc --lengths 1 5 --max-candidates 1000000
 hashcrypt-rs hashlist --file targets.txt --wordlist words.txt
 hashcrypt-rs history
@@ -49,10 +50,11 @@ The Rust API currently exposes:
 - `GET /api/formats`
 - `POST /api/hash` with JSON `{"algorithm":"sha256","value":"password"}` (salted formats also accept an explicit `salt` field)
 - `POST /api/crack/bcrypt` with JSON `{"target":"<encoded-bcrypt-hash>","candidates":["candidate1","candidate2"]}`; candidate arrays are capped at 128 entries.
+- `POST /api/crack/sha512crypt` with JSON `{"target":"<encoded-$6$-hash>","candidates":["candidate1","candidate2"]}`; candidate arrays are capped at 128 entries and rounds are capped at 1,000,000.
 - `POST /api/crack/salted` with JSON `{"algorithm":"sha256_pass_salt","target":"<hex-digest>","salt":"pepper","candidates":["candidate1","candidate2"]}`; candidate arrays are capped at 250,000 entries.
 - `POST /api/identify` with JSON `{"value":"..."}`
 
-The `/api/formats` catalog reports `supports_hashing`, `candidate_search`, `supports_hashlist`, and any per-format candidate limit; bcrypt is search-only and is not accepted by `/api/hash`.
+The `/api/formats` catalog reports `supports_hashing`, `candidate_search`, `supports_hashlist`, and any per-format candidate limit; bcrypt and SHA-512crypt are search-only and are not accepted by `/api/hash`.
 
 The API intentionally refuses non-loopback bind addresses until a remote authentication layer is implemented.
 
@@ -60,6 +62,6 @@ The API intentionally refuses non-loopback bind addresses until a remote authent
 
 The current native digest core includes MD4, MD5, NTLM, SHA-1, SHA-2, SHA-3, RIPEMD-160 and BLAKE2b/BLAKE2s, plus mixed-format dictionary hashlist parsing/search.
 
-This is an incremental backend, not full Python/Rust parity yet. It supports bounded single-target dictionary checks for the eight explicit fast salted formats (`md5`, `sha1`, `sha256`, and `sha512`, with password+salt or salt+password ordering). The CLI requires `--salt` and stores it in the SQLite `salt_used` audit field; salted formats are intentionally excluded from mixed hashlist mode. Bcrypt is supported in the Rust library, CLI, and API as a single-target dictionary search with at most 128 candidates per run and cost factors 4–12; the API format catalog identifies it as an adaptive format. The bcrypt search is not supported in mixed hashlist mode or brute-force mode. Rust does **not** currently implement `sha512crypt`, `phpass`, LM, pause/resume/checkpoint recovery, remote authenticated hosting, or the Python dashboard UI. Brute-force search remains limited to unsalted digest formats. Encrypted audit storage and filtered CSV/JSON history export are compatible with Python, but full feature parity is not complete. Continue using the Python backend for the unsupported features.
+This is an incremental backend, not full Python/Rust parity yet. It supports bounded single-target dictionary checks for the eight explicit fast salted formats (`md5`, `sha1`, `sha256`, and `sha512`, with password+salt or salt+password ordering). The CLI requires `--salt` and stores it in the SQLite `salt_used` audit field; salted formats are intentionally excluded from mixed hashlist mode. Bcrypt is supported in the Rust library, CLI, and API as a single-target dictionary search with at most 128 candidates per run and cost factors 4–12. SHA-512crypt is supported in the Rust library, CLI, and API as a single-target dictionary search with at most 128 candidates per run and a rounds ceiling of 1,000,000; its MCF target is validated before verification. Both adaptive formats are listed in the API catalog and are excluded from mixed hashlist, brute-force, and hash-generation modes. Rust does **not** currently implement `phpass`, LM, pause/resume/checkpoint recovery, remote authenticated hosting, or the Python dashboard UI. Brute-force search remains limited to unsalted digest formats. Encrypted audit storage and filtered CSV/JSON history export are compatible with Python, but full feature parity is not complete. Continue using the Python backend for the unsupported features.
 
 The Rust crate is deliberately isolated so adding it does not replace or alter the existing Python engine.
