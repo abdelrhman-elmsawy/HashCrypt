@@ -6,7 +6,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{digest_hex, identify_hash, FORMATS};
+use crate::{digest_hex, expected_hex_len, identify_hash, normalize_algorithm, FORMATS};
 
 #[derive(Debug, Deserialize)]
 struct HashRequest {
@@ -23,9 +23,10 @@ struct HashResponse {
 #[derive(Debug, Serialize)]
 struct FormatEntry {
     name: &'static str,
-    label: String,
+    label: &'static str,
     family: &'static str,
     mode: &'static str,
+    digest_length: usize,
     candidate_search: bool,
     supports_hashlist: bool,
     candidate_limit: Option<usize>,
@@ -42,6 +43,42 @@ struct IdentifyRequest {
     value: String,
 }
 
+fn format_label(name: &str) -> &'static str {
+    match name {
+        "md4" => "MD4",
+        "md5" => "MD5",
+        "ntlm" => "NTLM",
+        "sha1" => "SHA-1",
+        "sha224" => "SHA-224",
+        "sha256" => "SHA-256",
+        "sha384" => "SHA-384",
+        "sha512" => "SHA-512",
+        "sha512_224" => "SHA-512/224",
+        "sha512_256" => "SHA-512/256",
+        "sha3_224" => "SHA3-224",
+        "sha3_256" => "SHA3-256",
+        "sha3_384" => "SHA3-384",
+        "sha3_512" => "SHA3-512",
+        "ripemd160" => "RIPEMD-160",
+        "blake2b" => "BLAKE2b-512",
+        "blake2s" => "BLAKE2s-256",
+        _ => "Unknown",
+    }
+}
+
+fn format_family(name: &str) -> &'static str {
+    match name {
+        "md4" | "md5" => "md",
+        "ntlm" => "windows",
+        "sha1" => "sha1",
+        "sha224" | "sha256" | "sha384" | "sha512" | "sha512_224" | "sha512_256" => "sha2",
+        "sha3_224" | "sha3_256" | "sha3_384" | "sha3_512" => "sha3",
+        "ripemd160" => "ripemd",
+        "blake2b" | "blake2s" => "blake2",
+        _ => "other",
+    }
+}
+
 async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({"status": "ok", "backend": "rust"}))
 }
@@ -51,9 +88,10 @@ async fn formats() -> Json<FormatResponse> {
         backend: "rust",
         formats: FORMATS.iter().copied().map(|name| FormatEntry {
             name,
-            label: name.to_ascii_uppercase(),
-            family: "digest",
+            label: format_label(name),
+            family: format_family(name),
             mode: "digest",
+            digest_length: expected_hex_len(name).expect("registered formats have known lengths"),
             candidate_search: true,
             supports_hashlist: true,
             candidate_limit: None,
@@ -64,10 +102,12 @@ async fn formats() -> Json<FormatResponse> {
 async fn hash(
     Json(request): Json<HashRequest>,
 ) -> Result<Json<HashResponse>, (StatusCode, String)> {
-    let digest = digest_hex(&request.algorithm, request.value.as_bytes())
+    let algorithm = normalize_algorithm(&request.algorithm)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    let digest = digest_hex(algorithm, request.value.as_bytes())
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
     Ok(Json(HashResponse {
-        algorithm: request.algorithm.to_ascii_lowercase(),
+        algorithm: algorithm.to_string(),
         digest,
     }))
 }
@@ -112,8 +152,46 @@ mod tests {
         assert_eq!(value["backend"], "rust");
         let formats = value["formats"].as_array().unwrap();
         let md5 = formats.iter().find(|item| item["name"] == "md5").unwrap();
-        assert_eq!(md5["family"], "digest");
+        assert_eq!(md5["label"], "MD5");
+        assert_eq!(md5["family"], "md");
+        assert_eq!(md5["digest_length"], 32);
         assert_eq!(md5["candidate_search"], true);
         assert_eq!(md5["supports_hashlist"], true);
+        let sha512_224 = formats.iter().find(|item| item["name"] == "sha512_224").unwrap();
+        assert_eq!(sha512_224["label"], "SHA-512/224");
+        assert_eq!(sha512_224["digest_length"], 56);
+    }
+
+    #[tokio::test]
+    async fn hash_endpoint_returns_canonical_algorithm_names() {
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/hash")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"algorithm":"SHA-512/224","value":"abc"}"#))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["algorithm"], "sha512_224");
+        assert_eq!(
+            value["digest"],
+            "4634270f707b6a54daae7530460842e20e37ed265ceee9a43e8924aa"
+        );
+    }
+
+    #[tokio::test]
+    async fn hash_endpoint_rejects_unsupported_algorithms() {
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/hash")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"algorithm":"unknown","value":"abc"}"#))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 }
