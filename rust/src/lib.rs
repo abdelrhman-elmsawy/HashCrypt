@@ -609,13 +609,9 @@ mod tests {
             assert!(validate_sha512crypt_target(target).is_err(), "accepted {target}");
         }
 
-        let too_many_rounds = format!(
-            "$6$rounds=1000001$salt$" + &"a".repeat(86)
-        );
+        let too_many_rounds = ["$6$rounds=1000001$salt$", &"a".repeat(86)].concat();
         assert!(validate_sha512crypt_target(&too_many_rounds).is_err());
-        let too_few_rounds = format!(
-            "$6$rounds=999$salt$" + &"a".repeat(86)
-        );
+        let too_few_rounds = ["$6$rounds=999$salt$", &"a".repeat(86)].concat();
         assert!(validate_sha512crypt_target(&too_few_rounds).is_err());
     }
 
