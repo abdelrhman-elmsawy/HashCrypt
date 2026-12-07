@@ -2816,6 +2816,10 @@ def t_webapp_history_filters_and_export():
                   json_export.get("filters", {}).get("algorithm") == "md5"
                   and json_export.get("filters", {}).get("status") == "recovered")
 
+            check("JSON export is marked private and served without MIME sniffing",
+                  response.headers.get("Cache-Control", "").find("no-store") >= 0
+                  and response.headers.get("X-Content-Type-Options") == "nosniff")
+
             response = client.get("/api/v1/history/export?algo=md5&status=recovered&limit=1000")
             safe_export = response.get_json()
             safe_row = next(
@@ -2835,9 +2839,6 @@ def t_webapp_history_filters_and_export():
             check("versioned JSON export rejects a limit above 1,000",
                   response.status_code == 400
                   and response.get_json().get("api_version") == 1)
-            check("JSON export is marked private and served without MIME sniffing",
-                  response.headers.get("Cache-Control", "").find("no-store") >= 0
-                  and response.headers.get("X-Content-Type-Options") == "nosniff")
             response = client.get(
                 "/history/export.json?algo=md5&status=recovered&from=2026-11-15&to=2026-11-20")
             ranged_json = response.get_json()
