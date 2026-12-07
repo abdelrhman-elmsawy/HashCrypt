@@ -426,6 +426,33 @@ mod tests {
         }).is_err());
     }
 
+
+    #[test]
+    fn salted_audit_records_persist_salt_metadata() {
+        let directory = tempdir().unwrap();
+        let connection = open(Some(&directory.path().join("salted-audit.db"))).unwrap();
+        log_audit(
+            &connection,
+            "sha256_pass_salt",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "salted-dictionary",
+            false,
+            3,
+            3,
+            0.02,
+            150.0,
+            Some("candidates.txt"),
+            None,
+            None,
+            Some("pepper"),
+        ).unwrap();
+
+        let rows = history(&connection, Some(1)).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].salt_used.as_deref(), Some("pepper"));
+        assert_eq!(rows[0].method, "salted-dictionary");
+    }
+
     #[test]
     fn python_schema_can_be_opened_and_read() {
         let directory = tempdir().unwrap();
