@@ -303,33 +303,46 @@ test("imports a local wordlist, previews entries and uses it to populate a job",
 });
 
 test("saves, lists, loads and deletes a persistent server wordlist", async ({ page }) => {
-  await mockApi(page);
   let saved = null;
-  await page.route("**/api/v1/wordlists", async (route) => {
-    if (route.request().method() === "GET") {
+  const wordlistId = "0123456789abcdef0123456789abcdef";
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+    if (path === "/api/v1/formats" && method === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(formats) }); return;
+    }
+    if (path === "/api/v1/jobs" && method === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(jobs) }); return;
+    }
+    if (path === "/api/v1/history" && method === "GET") {
       await route.fulfill({ status: 200, contentType: "application/json",
-        body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: saved ? [saved] : [] }) });
-      return;
+        body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: null, history: [] }) }); return;
     }
-    const payload = route.request().postDataJSON();
-    expect(payload.name).toBe("team-audit.txt");
-    expect(payload.content).toContain("alpha\nbeta");
-    saved = { id: "0123456789abcdef0123456789abcdef", name: "team-audit.txt", bytes: 11, entries: 2 };
-    await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ api_version: 1, ...saved }) });
-  });
-  await page.route("**/api/v1/wordlists/0123456789abcdef0123456789abcdef", async (route) => {
-    if (route.request().method() === "GET") {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-        api_version: 1, ...saved, content: "alpha\nbeta\n"
-      }) });
-    } else {
-      saved = null;
-      await route.fulfill({ status: 204, body: "" });
+    if (path === "/api/v1/wordlists" && method === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json",
+        body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: saved ? [saved] : [] }) }); return;
     }
+    if (path === "/api/v1/wordlists" && method === "POST") {
+      const payload = request.postDataJSON();
+      expect(payload.name).toBe("team-audit.txt");
+      expect(payload.content).toContain("alpha\\nbeta");
+      saved = { id: wordlistId, name: "team-audit.txt", bytes: 11, entries: 2 };
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ api_version: 1, ...saved }) }); return;
+    }
+    if (path === "/api/v1/wordlists/" + wordlistId && method === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json",
+        body: JSON.stringify({ api_version: 1, ...saved, content: "alpha\\nbeta\\n" }) }); return;
+    }
+    if (path === "/api/v1/wordlists/" + wordlistId && method === "DELETE") {
+      saved = null; await route.fulfill({ status: 204, body: "" }); return;
+    }
+    await route.fulfill({ status: 404, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, error: "Unmocked API route: " + method + " " + path }) });
   });
   await page.goto("/");
   await page.locator(".wordlist-dropzone input").setInputFiles({
-    name: "team-audit.txt", mimeType: "text/plain", buffer: Buffer.from("alpha\nbeta\n")
+    name: "team-audit.txt", mimeType: "text/plain", buffer: Buffer.from("alpha\\nbeta\\n")
   });
   await expect(page.getByRole("button", { name: "Save to server library" })).toBeVisible();
   await page.getByRole("button", { name: "Save to server library" }).click();
@@ -337,7 +350,7 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
   await expect(page.locator(".wordlist-library-list").getByText("team-audit.txt", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Use in audit" })).toBeVisible();
   await page.getByRole("button", { name: "Use in audit" }).click();
-  await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta");
+  await expect(page.locator("#job-candidates")).toHaveValue("alpha\\nbeta");
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("No saved wordlists in this backend yet.")).toBeVisible();
 });
