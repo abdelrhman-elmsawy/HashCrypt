@@ -1321,6 +1321,7 @@ struct V1WordlistUpload {
 
 #[derive(Debug, Serialize)]
 struct V1WordlistRecord {
+    api_version: u8,
     id: String,
     name: String,
     bytes: u64,
@@ -1392,6 +1393,12 @@ fn wordlist_root() -> Result<PathBuf, String> {
         }
     }
     fs::create_dir_all(&root).map_err(|_| "wordlist storage is unavailable".to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
+            .map_err(|_| "wordlist storage is unavailable".to_string())?;
+    }
     let canonical_root = root.canonicalize().map_err(|_| "wordlist storage is unavailable".to_string())?;
     if !canonical_root.starts_with(&canonical_parent) {
         return Err("wordlist storage is unavailable".into());
@@ -1432,7 +1439,7 @@ fn store_wordlist(root: &FsPath, name: &str, content: &str) -> Result<V1Wordlist
         let _ = fs::remove_file(&path);
         return Err((StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be stored".into()));
     }
-    Ok(V1WordlistRecord { id, name: safe_name, bytes, entries })
+    Ok(V1WordlistRecord { api_version: 1, id, name: safe_name, bytes, entries })
 }
 
 fn list_wordlists(root: &FsPath) -> Result<Vec<V1WordlistRecord>, String> {
@@ -1441,14 +1448,14 @@ fn list_wordlists(root: &FsPath) -> Result<Vec<V1WordlistRecord>, String> {
     for entry in entries.flatten() {
         let path = entry.path();
         let metadata = match fs::symlink_metadata(&path) { Ok(value) => value, Err(_) => continue };
-        if !metadata.is_file() || metadata.file_type().is_symlink() { continue; }
+        if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > WORDLIST_MAX_BYTES as u64 { continue; }
         let filename = match entry.file_name().into_string() { Ok(value) => value, Err(_) => continue };
         let rest = match filename.strip_prefix("wordlist-") { Some(value) => value, None => continue };
         let (id, name) = match rest.split_once('-') { Some(value) => value, None => continue };
         if !valid_wordlist_id(id) { continue; }
         let content = match fs::read_to_string(&path) { Ok(value) => value, Err(_) => continue };
         let count = match wordlist_entries(&content) { Ok(value) => value, Err(_) => continue };
-        records.push(V1WordlistRecord { id: id.to_string(), name: name.to_string(), bytes: metadata.len(), entries: count });
+        records.push(V1WordlistRecord { api_version: 1, id: id.to_string(), name: name.to_string(), bytes: metadata.len(), entries: count });
     }
     records.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(records)
