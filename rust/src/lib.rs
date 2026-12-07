@@ -17,6 +17,8 @@ pub const FORMATS: &[&str] = &[
     "md4", "md5", "ntlm", "sha1", "sha224", "sha256", "sha384", "sha512",
     "sha512_224", "sha512_256", "sha3_224", "sha3_256", "sha3_384", "sha3_512",
     "ripemd160", "blake2b", "blake2s",
+    "md5_pass_salt", "md5_salt_pass", "sha1_pass_salt", "sha1_salt_pass",
+    "sha256_pass_salt", "sha256_salt_pass", "sha512_pass_salt", "sha512_salt_pass",
 ];
 
 pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
@@ -40,6 +42,14 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         "ripemd160" => "ripemd160",
         "blake2b" | "blake2b512" => "blake2b",
         "blake2s" | "blake2s256" => "blake2s",
+        "md5passsalt" => "md5_pass_salt",
+        "md5saltpass" => "md5_salt_pass",
+        "sha1passsalt" => "sha1_pass_salt",
+        "sha1saltpass" => "sha1_salt_pass",
+        "sha256passsalt" => "sha256_pass_salt",
+        "sha256saltpass" => "sha256_salt_pass",
+        "sha512passsalt" => "sha512_pass_salt",
+        "sha512saltpass" => "sha512_salt_pass",
         _ => return Err(anyhow!("unsupported Rust hash format: {input}")),
     };
     Ok(FORMATS.iter().copied().find(|item| *item == canonical).unwrap())
@@ -76,6 +86,32 @@ pub fn digest_hex(algorithm: &str, value: &[u8]) -> Result<String> {
     Ok(hex::encode(digest))
 }
 
+/// Compute one of the supported pass/salt concatenation formats.
+/// The salt is supplied separately and is never silently defaulted.
+pub fn salted_digest_hex(algorithm: &str, value: &str, salt: &str) -> Result<String> {
+    let canonical = normalize_algorithm(algorithm)?;
+    let (base, salt_first) = match canonical {
+        "md5_pass_salt" => ("md5", false),
+        "md5_salt_pass" => ("md5", true),
+        "sha1_pass_salt" => ("sha1", false),
+        "sha1_salt_pass" => ("sha1", true),
+        "sha256_pass_salt" => ("sha256", false),
+        "sha256_salt_pass" => ("sha256", true),
+        "sha512_pass_salt" => ("sha512", false),
+        "sha512_salt_pass" => ("sha512", true),
+        _ => return Err(anyhow!("{canonical} is not a salted hash format")),
+    };
+    let mut input = Vec::with_capacity(value.len() + salt.len());
+    if salt_first {
+        input.extend_from_slice(salt.as_bytes());
+        input.extend_from_slice(value.as_bytes());
+    } else {
+        input.extend_from_slice(value.as_bytes());
+        input.extend_from_slice(salt.as_bytes());
+    }
+    digest_hex(base, &input)
+}
+
 pub fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -> Result<bool> {
     let expected = target.trim().to_ascii_lowercase();
     Ok(digest_hex(algorithm, candidate.as_bytes())? == expected)
@@ -108,12 +144,12 @@ pub struct SearchResult {
 pub fn expected_hex_len(algorithm: &str) -> Result<usize> {
     let canonical = normalize_algorithm(algorithm)?;
     Ok(match canonical {
-        "md4" | "md5" | "ntlm" => 32,
-        "sha1" | "ripemd160" => 40,
+        "md4" | "md5" | "ntlm" | "md5_pass_salt" | "md5_salt_pass" => 32,
+        "sha1" | "ripemd160" | "sha1_pass_salt" | "sha1_salt_pass" => 40,
         "sha224" | "sha512_224" | "sha3_224" => 56,
-        "sha256" | "sha512_256" | "sha3_256" | "blake2s" => 64,
+        "sha256" | "sha512_256" | "sha3_256" | "blake2s" | "sha256_pass_salt" | "sha256_salt_pass" => 64,
         "sha384" | "sha3_384" => 96,
-        "sha512" | "sha3_512" | "blake2b" => 128,
+        "sha512" | "sha3_512" | "blake2b" | "sha512_pass_salt" | "sha512_salt_pass" => 128,
         _ => unreachable!(),
     })
 }
@@ -325,6 +361,43 @@ pub fn identify_hash(input: &str) -> Identification {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn salted_formats_use_explicit_salt_and_expected_order() {
+        let pass = "hashcrypt";
+        let salt = "pepper";
+        assert_eq!(
+            salted_digest_hex("md5_pass_salt", pass, salt).unwrap(),
+            digest_hex("md5", b"hashcryptpepper").unwrap()
+        );
+        assert_eq!(
+            salted_digest_hex("md5_salt_pass", pass, salt).unwrap(),
+            digest_hex("md5", b"pepperhashcrypt").unwrap()
+        );
+        assert_eq!(
+            salted_digest_hex("sha1_pass_salt", pass, salt).unwrap(),
+            digest_hex("sha1", b"hashcryptpepper").unwrap()
+        );
+        assert_eq!(
+            salted_digest_hex("sha256_salt_pass", pass, salt).unwrap(),
+            digest_hex("sha256", b"pepperhashcrypt").unwrap()
+        );
+        assert_eq!(
+            salted_digest_hex("sha512_pass_salt", pass, salt).unwrap(),
+            digest_hex("sha512", b"hashcryptpepper").unwrap()
+        );
+        assert!(salted_digest_hex("sha256", pass, salt).is_err());
+    }
+
+    #[test]
+    fn salted_formats_are_normalized_and_report_base_digest_lengths() {
+        assert_eq!(normalize_algorithm("MD5-PASS-SALT").unwrap(), "md5_pass_salt");
+        assert_eq!(normalize_algorithm("sha1_salt_pass").unwrap(), "sha1_salt_pass");
+        assert_eq!(expected_hex_len("md5_pass_salt").unwrap(), 32);
+        assert_eq!(expected_hex_len("sha1_salt_pass").unwrap(), 40);
+        assert_eq!(expected_hex_len("sha256_pass_salt").unwrap(), 64);
+        assert_eq!(expected_hex_len("sha512_salt_pass").unwrap(), 128);
+    }
 
     #[test]
     fn every_advertised_format_produces_a_well_formed_digest() {
