@@ -43,7 +43,7 @@ The browser suite covers the desktop navigation, overview rendering, and mobile 
 - The overview and hash-analysis panels use the versioned backend adapter. The wider operational dashboard is still being migrated.
 - No live job counts or audit records are fabricated; the page clearly indicates that a backend is not configured.
 - The shared backend adapter remains the contract boundary for Python and Rust APIs.
-- Hash identification, digest calculation, capability-gated Audit Jobs, and read-only Audit History are integrated. Wordlist management remains the next migration milestone.
+- Hash identification, digest calculation, capability-gated Audit Jobs, read-only Audit History, and local Wordlist import/validation are integrated. Persistent server-side wordlist management remains a later migration milestone.
 - The existing Flask dashboard remains the supported application until the new frontend has complete API parity, browser coverage, packaging, and release validation.
 
 
@@ -66,3 +66,8 @@ The new Audit Jobs workspace can create a job, inspect its live detail, and paus
 ## Audit History
 
 The new history view supports algorithm, result, hash-text, date-range, and row-count filters. It displays session metadata and Rust aggregate statistics where available. Plaintext values, encrypted payloads, and local paths are excluded from the new UI. History deletion and export remain in the legacy dashboard pending a separate safe API migration.
+
+
+## Wordlist import
+
+The new frontend can import a local UTF-8 text wordlist (10 MiB / 250,000 entries / 4 KiB per entry), ignore blank/comment lines, preview entries, and populate the Audit Job candidate form. The file stays in browser memory and is sent only when the operator explicitly creates a job; this is not yet a persistent server-side wordlist library.
