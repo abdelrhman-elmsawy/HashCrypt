@@ -6,7 +6,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{digest_hex, expected_hex_len, identify_hash, normalize_algorithm, FORMATS};
+use hashcrypt_rs::{digest_hex, expected_hex_len, identify_hash, normalize_algorithm, FORMATS};
 
 #[derive(Debug, Deserialize)]
 struct HashRequest {
@@ -132,7 +132,7 @@ async fn hash(
     let digest = if salted {
         let salt = request.salt.as_deref().filter(|value| !value.is_empty())
             .ok_or_else(|| (StatusCode::BAD_REQUEST, "salt is required for this format".to_string()))?;
-        crate::salted_digest_hex(algorithm, &request.value, salt)
+        hashcrypt_rs::salted_digest_hex(algorithm, &request.value, salt)
     } else {
         if request.salt.is_some() {
             return Err((StatusCode::BAD_REQUEST, "salt is only valid for salted formats".to_string()));
