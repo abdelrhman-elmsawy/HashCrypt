@@ -95,6 +95,13 @@ pub fn save_job_snapshot(
         params![id, status, algorithm, target, total_candidates as i64,
             next_index as i64, attempts as i64, if matched { 1 } else { 0 }, checkpoint_json, error, now],
     )?;
+    // Keep durable job history bounded, matching the in-memory service cap.
+    connection.execute(
+        "DELETE FROM async_jobs WHERE id NOT IN (
+            SELECT id FROM async_jobs ORDER BY updated_at DESC, id DESC LIMIT 1000
+        )",
+        [],
+    )?;
     Ok(())
 }
 
