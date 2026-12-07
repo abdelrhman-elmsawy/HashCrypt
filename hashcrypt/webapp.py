@@ -847,6 +847,48 @@ else:
                        candidates=[{"name": n, "confidence": c}
                                    for n, c in analysis.candidates])
 
+    @app.route("/api/v1/hash", methods=["POST"])
+    def api_v1_hash():
+        """Compute a raw or explicitly salted digest with the shared v1 contract."""
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify(error="JSON object required"), 400
+        algorithm_input = payload.get("algorithm")
+        value = payload.get("value")
+        salt = payload.get("salt")
+        if not isinstance(algorithm_input, str) or not algorithm_input.strip():
+            return jsonify(error="algorithm must be a non-empty string"), 400
+        if not isinstance(value, str):
+            return jsonify(error="value must be a string"), 400
+        try:
+            value_bytes = value.encode("utf-8")
+            salt_bytes = salt.encode("utf-8") if isinstance(salt, str) else None
+        except UnicodeEncodeError:
+            return jsonify(error="value and salt must contain valid UTF-8 text"), 400
+        if len(value_bytes) > 65536:
+            return jsonify(error="value must not exceed 65,536 UTF-8 bytes"), 400
+        try:
+            algorithm = cracker.resolve_algorithm(algorithm_input)
+        except (ValueError, KeyError):
+            return jsonify(error="unsupported hash algorithm"), 400
+        if algorithm in cracker.ADAPTIVE_ALGOS or algorithm == "lm":
+            return jsonify(error="v1 hash supports raw digest and salted digest formats only"), 400
+        if algorithm in cracker.SALTED_ALGORITHMS:
+            if salt_bytes is None or not salt_bytes or len(salt_bytes) > 1024:
+                return jsonify(error="salt must contain between 1 and 1,024 UTF-8 bytes for this format"), 400
+            base_algorithm, position = cracker.SALTED_ALGORITHMS[algorithm]
+            combined = value + salt if position == "append" else salt + value
+            digest = cracker.compute_digest(combined, base_algorithm)
+        else:
+            if salt is not None:
+                return jsonify(error="salt is only valid for salted digest formats"), 400
+            try:
+                digest = cracker.compute_digest(value, algorithm)
+            except (ValueError, KeyError):
+                return jsonify(error="unsupported hash algorithm"), 400
+        return jsonify(api_version=1, algorithm=algorithm, digest=digest)
+
+
     @app.route("/api/v1/identify", methods=["POST"])
     def api_v1_identify():
         """Return the versioned, backend-neutral raw-digest identification shape."""
