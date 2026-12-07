@@ -12,6 +12,7 @@ import csv
 import io
 import json
 import os
+import re
 import hmac
 import threading
 import time
