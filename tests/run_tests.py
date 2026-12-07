@@ -4036,11 +4036,43 @@ def t_dashboard_hashlist_checkpoint_resume():
     webapp._job.update(original_job if original_job else {"state": "idle"})
 
 
+def t_shared_digest_parity_vectors():
+    print("- Phase 15: shared Python/Rust digest parity vectors")
+    import json
+    from pathlib import Path
+
+    fixture_path = Path(__file__).resolve().parents[1] / "test-vectors" / "hash-digests.json"
+    try:
+        fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+        valid = fixture.get("schema_version") == 1
+        raw_vectors = fixture.get("raw", [])
+        salted_vectors = fixture.get("salted", [])
+        for vector in raw_vectors:
+            algorithm = vector["algorithm"]
+            actual = cracker.compute_digest(vector["password"], algorithm)
+            check(f"shared raw digest vector: {algorithm}",
+                  actual == vector["digest"],
+                  f"expected={vector['digest']} actual={actual}")
+        for vector in salted_vectors:
+            algorithm = vector["algorithm"]
+            position = cracker.salt_position_for_algorithm(algorithm)
+            candidate = cracker._salted(vector["password"], vector["salt"], position)
+            actual = cracker.compute_digest(candidate, algorithm)
+            check(f"shared salted digest vector: {algorithm}",
+                  actual == vector["digest"],
+                  f"expected={vector['digest']} actual={actual}")
+        check("shared digest fixture schema and vector coverage",
+              valid and len(raw_vectors) >= 16 and len(salted_vectors) == 8)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        check("shared digest fixture loads and validates", False, repr(exc))
+
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
     t_identifier()
     t_engines()
+    t_shared_digest_parity_vectors()
     t_salted_and_adaptive_formats()
     t_md4_fallback()
     t_storage()
