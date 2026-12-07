@@ -1732,6 +1732,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v1_history_export_rejects_unbounded_limits_with_versioned_errors() {
+        let response = router().oneshot(
+            Request::builder()
+                .uri("/api/v1/history/export?limit=1001")
+                .body(Body::empty())
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["api_version"], 1);
+        assert!(value["error"].as_str().unwrap_or_default().contains("1000"));
+    }
+
+    #[tokio::test]
     async fn v1_job_validation_errors_use_the_versioned_json_envelope() {
         let response = router().oneshot(
             Request::builder()
