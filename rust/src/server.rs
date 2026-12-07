@@ -457,7 +457,7 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
             }
         }).map(|_| ()),
     };
-    target_valid .map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
+    target_valid.map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
     if algorithm == "bcrypt" && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES {
         return Err((StatusCode::BAD_REQUEST, "bcrypt jobs are limited to 128 candidates".to_string()));
     }
@@ -812,7 +812,7 @@ async fn hash(
     Json(request): Json<HashRequest>,
 ) -> Result<Json<HashResponse>, (StatusCode, String)> {
     let algorithm = normalize_algorithm(&request.algorithm)
-        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+        .map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
     let salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
     let digest = if salted {
         let salt = request.salt.as_deref().filter(|value| !value.is_empty())
@@ -823,7 +823,7 @@ async fn hash(
             return Err((StatusCode::BAD_REQUEST, "salt is only valid for salted formats".to_string()));
         }
         digest_hex(algorithm, request.value.as_bytes())
-    }.map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
+    }.map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
     Ok(Json(HashResponse {
         algorithm: algorithm.to_string(),
         digest,
@@ -948,10 +948,10 @@ async fn api_v1_hash(
         hashcrypt_rs::salted_digest_hex(algorithm, &request.value, salt)
     } else {
         if request.salt.is_some() {
-            return Err((StatusCode::BAD_REQUEST, "salt is only valid for salted digest formats".to_string()));
+            return Err(api_v1_error(StatusCode::BAD_REQUEST, "salt is only valid for salted digest formats"));
         }
         digest_hex(algorithm, request.value.as_bytes())
-    }.map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    }.map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
     Ok(Json(ApiV1HashResponse {
         api_version: 1,
         algorithm: algorithm.to_string(),
