@@ -1389,6 +1389,29 @@ def t_webapp():
           and v1_payload.get("candidates", [None])[0] == "sha256"
           and v1_payload.get("ambiguous") is True
           and set(v1_payload) == {"input", "candidates", "ambiguous"})
+    v1_hash_response = client.post("/api/v1/hash", json={"algorithm": "SHA-256", "value": "abc"})
+    v1_hash_payload = v1_hash_response.get_json(silent=True) or {}
+    check("v1 hash computes a canonical raw digest",
+          v1_hash_response.status_code == 200
+          and v1_hash_payload == {
+              "api_version": 1, "algorithm": "sha256",
+              "digest": hashlib.sha256(b"abc").hexdigest(),
+          })
+    v1_salted_response = client.post("/api/v1/hash", json={
+        "algorithm": "md5_pass_salt", "value": "alpha", "salt": "pepper",
+    })
+    check("v1 hash preserves explicit salted concatenation order",
+          v1_salted_response.status_code == 200
+          and v1_salted_response.get_json().get("digest") == hashlib.md5(b"alphapepper").hexdigest())
+    for invalid_hash_request in (
+        {"algorithm": "md5_pass_salt", "value": "alpha"},
+        {"algorithm": "sha256", "value": "alpha", "salt": "pepper"},
+        {"algorithm": "bcrypt", "value": "alpha"},
+        {"algorithm": "unknown", "value": "alpha"},
+    ):
+        invalid_hash_response = client.post("/api/v1/hash", json=invalid_hash_request)
+        check(f"v1 hash rejects invalid request {invalid_hash_request!r}",
+              invalid_hash_response.status_code == 400)
     invalid_v1_response = client.post("/api/v1/identify", json={"hash": "not-a-digest"})
     check("v1 identify rejects non-hexadecimal input",
           invalid_v1_response.status_code == 400)
