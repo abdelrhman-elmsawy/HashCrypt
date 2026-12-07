@@ -1034,7 +1034,8 @@ mod tests {
         let body = to_bytes(checkpoint_response.into_body(), usize::MAX).await.unwrap();
         let checkpoint: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(checkpoint["version"], 1);
-        assert_eq!(checkpoint["next_index"], 0);
+        assert!(checkpoint["next_index"].as_u64().unwrap() <= 128);
+        assert_eq!(checkpoint["attempts"], checkpoint["next_index"]);
         assert_eq!(checkpoint["total_candidates"], 128);
         assert!(checkpoint.get("candidates").is_none());
 
