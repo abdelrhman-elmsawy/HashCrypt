@@ -286,7 +286,7 @@ test("imports a local wordlist, previews entries and uses it to populate a job",
     mimeType: "text/plain",
     buffer: Buffer.from("# approved test list\nalpha\nbeta\n\n")
   });
-  await expect(page.locator(".wordlist-library-list").getByText("team-audit.txt", { exact: true })).toBeVisible();
+  await expect(page.locator(".wordlist-loaded").getByText("team-audit.txt", { exact: true })).toBeVisible();
   await expect(page.locator(".wordlist-preview").getByText("alpha", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Use imported wordlist" }).click();
   await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta");
@@ -323,7 +323,7 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
   });
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.getByText("Saved team-audit.txt to the server library.")).toBeVisible();
-  await expect(page.getByText("team-audit.txt", { exact: true })).toBeVisible();
+  await expect(page.locator(".wordlist-library-list").getByText("team-audit.txt", { exact: true })).toBeVisible();
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Use in audit" }).click();
   await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta");
