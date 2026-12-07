@@ -201,6 +201,34 @@ The executable is `rust/target/release/hashcrypt-rs` (`.exe` on Windows). Run `h
 
 The Rust CLI uses the same SQLite table layout as Python and honors `HASHCRYPT_DATA_DIR`. The two engines can read and write the same audit rows. Rust also uses the Python-compatible `HCPT v1` AES-256-GCM envelope (PBKDF2-HMAC-SHA256, 600,000 iterations) for explicitly encrypted recovered values; the cross-language encryption/decryption path is covered by CI. Cleartext retention remains opt-in. Use the Python application for adaptive formats, LM, external-salt formats, pause/resume/checkpoint recovery, remote authenticated hosting, and the full dashboard. Rust brute-force currently supports bounded digest searches only.
 
+## Backend setup scripts
+
+The repository includes setup and launch scripts for Windows and Linux. Python remains the default, full-featured application; Rust is an optional experimental API/CLI.
+
+**Windows PowerShell 5.1**
+
+```powershell
+.\setup.ps1 -Backend python
+.\setup.ps1 -Backend rust
+.\setup.ps1 -Backend both
+.\serve.ps1 -Backend python
+.\serve.ps1 -Backend rust
+.\serve.ps1 -Backend both
+```
+
+**Linux**
+
+```bash
+bash setup.sh python
+bash setup.sh rust
+bash setup.sh both
+bash serve.sh python
+bash serve.sh rust
+bash serve.sh both
+```
+
+The `both` mode runs the Python dashboard at `http://127.0.0.1:5000` and the Rust API at `http://127.0.0.1:5001`. The Rust API only accepts loopback binds until authenticated remote access is implemented. Setup uses a project-local `.venv` and Rust release build; it does not change your system Python installation. The uninstall scripts remove only local build artifacts and explicitly leave databases, uploads, and checkpoints untouched.
+
 ## Quick Start
 
 ### 1. Generate reference hashes
