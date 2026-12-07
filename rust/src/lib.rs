@@ -391,9 +391,7 @@ pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
 /// Verify one candidate against a validated SHA-512crypt target.
 pub fn verify_sha512crypt_candidate(candidate: &str, target: &str) -> Result<bool> {
     validate_sha512crypt_target(target)?;
-    let parsed = PasswordHashRef::new(target)
-        .map_err(|error| anyhow!("invalid sha512crypt MCF target: {error}"))?;
-    Ok(ShaCrypt::SHA512.verify_password(candidate.as_bytes(), &parsed).is_ok())
+    Ok(ShaCrypt::SHA512.verify_password(candidate.as_bytes(), target).is_ok())
 }
 
 /// Search one SHA-512crypt target using the adaptive-format candidate budget.
