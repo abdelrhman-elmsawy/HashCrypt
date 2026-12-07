@@ -1328,6 +1328,16 @@ struct V1WordlistRecord {
 }
 
 #[derive(Debug, Serialize)]
+struct V1WordlistDetail {
+    api_version: u8,
+    id: String,
+    name: String,
+    bytes: u64,
+    entries: usize,
+    content: String,
+}
+
+#[derive(Debug, Serialize)]
 struct V1WordlistsResponse {
     api_version: u8,
     backend: &'static str,
@@ -1485,6 +1495,42 @@ async fn api_v1_upload_wordlist(
     Ok((StatusCode::CREATED, Json(record)))
 }
 
+async fn api_v1_get_wordlist(
+    Path(id): Path<String>,
+) -> Result<Json<V1WordlistDetail>, (StatusCode, Json<ApiV1Error>)> {
+    if !valid_wordlist_id(&id) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "invalid wordlist id"));
+    }
+    let root = wordlist_root().map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    let prefix = format!("wordlist-{id}-");
+    let entries = fs::read_dir(&root)
+        .map_err(|_| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, "wordlist storage is unavailable"))?;
+    for entry in entries.flatten() {
+        let filename = match entry.file_name().into_string() { Ok(value) => value, Err(_) => continue };
+        if !filename.starts_with(&prefix) { continue; }
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|_| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be read"))?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() { continue; }
+        if metadata.len() > WORDLIST_MAX_BYTES as u64 {
+            return Err(api_v1_error(StatusCode::PAYLOAD_TOO_LARGE, "wordlist exceeds the 10 MiB size limit"));
+        }
+        let content = fs::read_to_string(&path)
+            .map_err(|_| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be read"))?;
+        let count = wordlist_entries(&content)
+            .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+        return Ok(Json(V1WordlistDetail {
+            api_version: 1,
+            id,
+            name: filename[prefix.len()..].to_string(),
+            bytes: metadata.len(),
+            entries: count,
+            content,
+        }));
+    }
+    Err(api_v1_error(StatusCode::NOT_FOUND, "wordlist was not found"))
+}
+
 async fn api_v1_delete_wordlist(
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ApiV1Error>)> {
@@ -1519,7 +1565,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/v1/jobs/resume", post(api_v1_resume_job))
         .route("/api/v1/history", get(api_v1_history))
         .route("/api/v1/wordlists", get(api_v1_list_wordlists).post(api_v1_upload_wordlist))
-        .route("/api/v1/wordlists/:id", axum::routing::delete(api_v1_delete_wordlist))
+        .route("/api/v1/wordlists/:id", get(api_v1_get_wordlist).delete(api_v1_delete_wordlist))
         // Preserve the original unversioned routes for existing clients.
         .route("/api/jobs", get(list_persisted_jobs).post(create_job))
         .route("/api/jobs/:id", get(job_status))
