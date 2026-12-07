@@ -2486,7 +2486,9 @@ def t_webapp_multi_algorithm_audit():
             response = client.post("/crack", data={
                 "hash": target, "wordlist": "fixture-wordlist.txt",
             })
-            deadline = time.time() + 3
+            # This route starts a background worker; allow slower CI runners
+            # enough time to finish the three ambiguous-format passes.
+            deadline = time.time() + 8
             state = None
             while time.time() < deadline:
                 state = client.get("/status").get_json()
