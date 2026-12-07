@@ -52,6 +52,8 @@ The Rust API currently exposes:
 - `POST /api/crack/salted` with JSON `{"algorithm":"sha256_pass_salt","target":"<hex-digest>","salt":"pepper","candidates":["candidate1","candidate2"]}`; candidate arrays are capped at 250,000 entries.
 - `POST /api/identify` with JSON `{"value":"..."}`
 
+The `/api/formats` catalog reports `supports_hashing`, `candidate_search`, `supports_hashlist`, and any per-format candidate limit; bcrypt is search-only and is not accepted by `/api/hash`.
+
 The API intentionally refuses non-loopback bind addresses until a remote authentication layer is implemented.
 
 ## Current Rust scope and limitations
