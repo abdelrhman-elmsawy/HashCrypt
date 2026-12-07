@@ -325,7 +325,7 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.getByText("Saved team-audit.txt to the server library.")).toBeVisible();
   await expect(page.locator(".wordlist-library-list").getByText("team-audit.txt", { exact: true })).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
+  await expect(page.getByRole("button", { name: "Use in audit" })).toBeVisible();
   await page.getByRole("button", { name: "Use in audit" }).click();
   await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta");
   await page.getByRole("button", { name: "Delete" }).click();
