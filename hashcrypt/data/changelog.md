@@ -5,7 +5,7 @@ All notable HashCrypt changes are documented here.
 ## Unreleased
 
 ### Added
-- Experimental native Rust crate with digest generation, mixed-format dictionary hashlists, a Clap CLI, a loopback-only Axum API, shared SQLite audit history, and verified Python-compatible HCPT v1 AES-256-GCM encrypted-plaintext interoperability; broader engine feature parity remains incomplete.
+- Experimental native Rust crate with digest generation, bounded dictionary and brute-force searches, mixed-format hashlists, filtered CSV/JSON history export, a Clap CLI, a loopback-only Axum API, shared SQLite audit history, and verified Python-compatible HCPT v1 AES-256-GCM interoperability; broader engine feature parity remains incomplete.
 - CLI audit-history export to CSV and JSON with algorithm, status, target-substring, and UTC date filters; recovered plaintext is excluded by default and CSV text is protected against spreadsheet-formula execution.
 - Transactional clear-all audit history in SQLite, including cached wordlist metadata, exposed through a protected Dashboard action that refuses to run during an active job.
 - Server-authoritative `GET /api/formats` catalog used by Dashboard algorithm selectors, with format families and hashlist capability metadata.
@@ -13,6 +13,7 @@ All notable HashCrypt changes are documented here.
 - Packaged `/changelog` Dashboard page so release history is available in installed and portable builds.
 - Bounded multipart wordlist and hashlist uploads to private local storage, with UTF-8 validation, file/entry limits, random filenames, and restrictive permissions.
 - Dashboard hashlist pause/resume and restart-safe checkpoints. Checkpoints store verified candidate offsets and indexes, not recovered plaintext.
+- Cross-platform `setup`, `serve`, and `uninstall` scripts for Python, Rust, or both backends on Linux and Windows; uninstall removes build artifacts only.
 
 ### Improved
 - Mixed-algorithm Hashlist parsing with algorithm-qualified lines (algorithm:hash), optional fallback algorithm for legacy bare-hash files, and per-target algorithm metadata in CLI, Dashboard results, and SQLite history.
