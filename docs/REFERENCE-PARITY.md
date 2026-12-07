@@ -12,7 +12,7 @@ This is a behavior-level comparison, not a directive to copy the reference archi
 | Fast digest algorithms (MD4, MD5, NTLM, SHA family, SHA-3, BLAKE2, RIPEMD-160) | Implemented | Implemented for the formats listed by `rust/src/lib.rs` | Yes for listed Rust formats |
 | LM | Implemented, including half-hash comparison | Not implemented | Python only |
 | Salted fast hashes (password+salt / salt+password) | Eight explicit formats plus manual salt handling | Eight explicit formats with bounded single-target dictionary search and API support; excluded from hashlist | Partial parity |
-| Adaptive hashes (bcrypt, sha512crypt, phpass) | Optional Passlib-backed verification with work-factor and candidate limits | Bounded bcrypt, SHA-512crypt, and portable PHPass single-target dictionary search in library, CLI, and API (128 candidates; bcrypt cost 4–12; SHA-512crypt rounds ≤1,000,000; PHPass rounds ≤13; all listed in API catalog) | Partial parity |
+| Adaptive hashes (bcrypt, sha512crypt, phpass) | Optional Passlib-backed verification with work-factor and candidate limits | Bounded bcrypt, SHA-512crypt, portable PHPass, and LM single-target dictionary search in library, CLI, and API (128 candidates; bcrypt cost 4–12; SHA-512crypt rounds ≤1,000,000; PHPass rounds ≤13; LM full/first-half; all listed in API catalog) | Partial parity |
 | Dictionary and brute-force search | Implemented | Implemented for digest formats | Python: yes; Rust: partial |
 | Mixed-algorithm multi-target hashlist | Implemented in Python CLI and dashboard | Implemented for Rust digest formats | Partial parity (format restrictions differ) |
 | Adaptive/salted formats in a hashlist | Intentionally restricted; adaptive remains single-target and salted hashlist uses its documented legacy flow | Salted and bcrypt searches are single-target only; neither is supported in Rust hashlist mode | Not at parity |
@@ -24,7 +24,7 @@ This is a behavior-level comparison, not a directive to copy the reference archi
 | SQLite audit history, filtering, stats, CSV/JSON export, clear-all | Implemented | Shared SQLite history, stats, export, and clear-history commands implemented | Broad parity; verify edge-case schema parity |
 | Encrypted retained plaintext | Optional AES-GCM in Python | HCPT v1 AES-GCM envelope compatibility implemented for Rust CLI storage | Broad parity; API unlock/session parity incomplete |
 | Optional password-protected remote dashboard | Supported by Python server configuration | Rust API binds loopback by default and has no remote authentication | Python only |
-| API formats catalog | Python server-authoritative catalog | Rust catalog endpoint describes digest, salted, bcrypt, SHA-512crypt, and PHPass formats | Partial |
+| API formats catalog | Python server-authoritative catalog | Rust catalog endpoint describes digest, salted, bcrypt, SHA-512crypt, PHPass, and LM formats | Partial |
 | Astro/React/Tailwind dashboard with reusable components | Flask server-rendered templates and static JS/CSS | No component frontend | Not at parity |
 | Component/browser-level frontend tests | Python/backend and inline JS checks | Rust unit/API tests exist for current narrow surface | Not at parity |
 | Packaging, setup, serve, uninstall scripts | Python and Rust scripts exist in target repository | Basic scripts exist; validate full portable/release parity separately | Partial |
@@ -34,12 +34,12 @@ This is a behavior-level comparison, not a directive to copy the reference archi
 The current Python product already includes:
 - Hash identification, dictionary search, bounded brute-force, and mixed-algorithm hashlist processing.
 - MD4, MD5, NTLM, LM, SHA-1/SHA-2/SHA-3, BLAKE2, and RIPEMD-160.
-- Eight explicit salted fast-hash formats and optional bounded bcrypt, sha512crypt, and phpass verification.
+- Eight explicit salted fast-hash formats and optional bounded bcrypt, sha512crypt, phpass, and LM verification.
 - Mutation rules, candidate budgets, progress/ETA, benchmark, cancellation, pause/resume, and crash-safe dashboard checkpoints.
 - SQLite audit history, filtering, aggregate statistics, CSV/JSON export, clear-all, and optional AES-GCM encrypted plaintext retention.
 - Flask dashboard, manual light/dark theme, local uploads with size limits, optional password-protected remote mode, and Windows portable launcher.
 
-The current Rust crate is a useful second implementation, but it is not yet a full parity backend. It includes a digest engine, eight explicit salted formats, bounded single-target bcrypt, SHA-512crypt, and PHPass dictionary search, hashlist/dictionary/brute-force commands, SQLite history/export/clear commands, HCPT v1 encryption, and a small Axum API for health, format catalog, hashing, salted, bcrypt, SHA-512crypt, and PHPass candidate search, and identification. All three adaptive formats appear in the API catalog but remain excluded from hashlist and brute-force modes. Rust still lacks LM, and resumable web jobs.
+The current Rust crate is a useful second implementation, but it is not yet a full parity backend. It includes a digest engine, eight explicit salted formats, bounded single-target bcrypt, SHA-512crypt, PHPass, and LM dictionary search, hashlist/dictionary/brute-force commands, SQLite history/export/clear commands, HCPT v1 encryption, and a small Axum API for health, format catalog, hashing, salted, bcrypt, SHA-512crypt, PHPass, and LM candidate search, and identification. All four adaptive formats appear in the API catalog but remain excluded from hashlist and brute-force modes. Rust still lacks and resumable web jobs.
 
 ## Remaining implementation work (priority order)
 
