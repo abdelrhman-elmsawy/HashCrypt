@@ -5,11 +5,10 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   integrations: [react()],
   vite: {
-    plugins: [tailwindcss()]
+    plugins: [tailwindcss()],
+    server: { proxy: { "/api": { target: "http://127.0.0.1:5001", changeOrigin: false } } },
+    preview: { proxy: { "/api": { target: "http://127.0.0.1:5001", changeOrigin: false } } }
   },
-  // Keep the new app isolated until its API integration and deployment are verified.
   outDir: "./dist",
-  build: {
-    assets: "_assets"
-  }
+  build: { assets: "_assets" }
 });
