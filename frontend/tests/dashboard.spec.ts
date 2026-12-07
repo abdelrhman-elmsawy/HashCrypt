@@ -137,7 +137,7 @@ test("creates an audit job through the Rust lifecycle API", async ({ page }) => 
   });
   await page.goto("/");
   await page.getByLabel("Target digest").fill("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
-  await page.getByLabel("Candidate values One per line").fill("hello\nworld");
+  await page.getByLabel(/Candidate values/).fill("hello\nworld");
   await page.getByRole("button", { name: "Create job" }).click();
   await expect(page.getByRole("status")).toContainText("Audit job created: job-new-001");
 });
