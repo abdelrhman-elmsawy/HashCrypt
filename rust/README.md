@@ -76,4 +76,4 @@ This is an incremental backend, not full Python/Rust parity yet. It supports bou
 The Rust crate is deliberately isolated so adding it does not replace or alter the existing Python engine.
 
 
-Job history is available at `GET /api/jobs` (latest 100 records). Checkpoints are persisted without candidate plaintext and can be retrieved after restart using `GET /api/jobs/:id/checkpoint`.
+Job history is available at `GET /api/jobs` (latest 100 records; the SQLite table retains at most 1,000). Checkpoints are persisted without candidate plaintext and can be retrieved after restart using `GET /api/jobs/:id/checkpoint`. The history's `matched` flag records whether a match was found without retaining the recovered value; a completed matched checkpoint cannot be resumed without its in-memory match result.
