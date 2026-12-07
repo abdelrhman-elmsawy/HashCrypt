@@ -311,12 +311,8 @@ pub fn verify_bcrypt_candidate(candidate: &str, target: &str) -> Result<bool> {
         .map_err(|error| anyhow!("invalid bcrypt target: {error}"))
 }
 
-/// Validate a SHA-512crypt Modular Crypt Format target and return its rounds.
-pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
-    if !target.is_ascii() || target.len() > 128 {
-        return Err(anyhow!("sha512crypt target must be an ASCII MCF string no longer than 128 bytes"));
-    }
-    let fields: Vec<&str> = target.split('
+/// Search one bcrypt target using a deliberately small candidate budget.
+pub fn search_bcrypt_wordlist(target: &str, words: &[String]) -> Result<SearchResult> {
     validate_bcrypt_target(target)?;
     if words.len() > MAX_ADAPTIVE_CANDIDATES {
         return Err(anyhow!("bcrypt search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates per run"));
@@ -347,11 +343,17 @@ pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
     })
 }
 
-pub const DEFAULT_CANDIDATE_BUDGET: usize = 1_000_000;
+pub const MAX_SHA512CRYPT_ROUNDS: u32 = 1_000_000;
+
+/// Validate a SHA-512crypt Modular Crypt Format target and return its rounds.
+pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
+    if !target.is_ascii() || target.len() > 128 {
+        return Err(anyhow!("sha512crypt target must be an ASCII MCF string no longer than 128 bytes"));
+    }
+    let fields: Vec<&str> = target.split('
 pub const MAX_CANDIDATE_BUDGET: usize = 10_000_000;
 pub const MAX_ADAPTIVE_CANDIDATES: usize = 128;
 pub const MAX_BCRYPT_COST: u32 = 12;
-pub const MAX_SHA512CRYPT_ROUNDS: u32 = 1_000_000;
 
 pub fn brute_force_keyspace_size(charset_size: usize, min_length: usize, max_length: usize) -> Result<usize> {
     if charset_size == 0 || charset_size > 32 {
@@ -721,9 +723,7 @@ mod tests {
     };
 
     if !(1_000..=MAX_SHA512CRYPT_ROUNDS).contains(&rounds) {
-        return Err(anyhow!(
-            "sha512crypt rounds must be between 1,000 and {MAX_SHA512CRYPT_ROUNDS}"
-        ));
+        return Err(anyhow!("sha512crypt rounds must be between 1,000 and 1,000,000"));
     }
     let valid_crypt64 = |value: &str| {
         !value.is_empty()
@@ -754,9 +754,7 @@ pub fn verify_sha512crypt_candidate(candidate: &str, target: &str) -> Result<boo
 pub fn search_sha512crypt_wordlist(target: &str, words: &[String]) -> Result<SearchResult> {
     validate_sha512crypt_target(target)?;
     if words.len() > MAX_ADAPTIVE_CANDIDATES {
-        return Err(anyhow!(
-            "sha512crypt search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates per run"
-        ));
+        return Err(anyhow!("sha512crypt search is limited to 128 candidates per run"));
     }
     let started = Instant::now();
     let mut matched = None;
@@ -794,38 +792,6 @@ pub fn search_sha512crypt_wordlist(target: &str, words: &[String]) -> Result<Sea
         total_candidates: words.len(),
         elapsed_ms: elapsed.as_millis(),
         rate_hps,
-    })
-}
-
-/// Search one bcrypt target using a deliberately small candidate budget.
-pub fn search_bcrypt_wordlist(target: &str, words: &[String]) -> Result<SearchResult> {
-    validate_bcrypt_target(target)?;
-    if words.len() > MAX_ADAPTIVE_CANDIDATES {
-        return Err(anyhow!("bcrypt search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates per run"));
-    }
-    let started = Instant::now();
-    let mut matched = None;
-    let mut attempts = 0usize;
-    for (index, candidate) in words.iter().enumerate() {
-        attempts += 1;
-        if verify_bcrypt_candidate(candidate, target)? {
-            matched = Some(HashMatch {
-                algorithm: "bcrypt".to_string(),
-                target: target.to_string(),
-                candidate: candidate.clone(),
-                candidate_index: index,
-            });
-            break;
-        }
-    }
-    let elapsed = started.elapsed();
-    let rate_hps = if elapsed.as_secs_f64() > 0.0 { attempts as f64 / elapsed.as_secs_f64() } else { 0.0 };
-    let unmatched = if matched.is_some() { Vec::new() } else {
-        vec![HashTarget { algorithm: "bcrypt".to_string(), target: target.to_string() }]
-    };
-    Ok(SearchResult {
-        matches: matched.into_iter().collect(), unmatched, attempts,
-        total_candidates: words.len(), elapsed_ms: elapsed.as_millis(), rate_hps,
     })
 }
 
