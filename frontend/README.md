@@ -43,7 +43,7 @@ The browser suite covers the desktop navigation, overview rendering, and mobile 
 - The overview and hash-analysis panels use the versioned backend adapter. The wider operational dashboard is still being migrated.
 - No live job counts or audit records are fabricated; the page clearly indicates that a backend is not configured.
 - The shared backend adapter remains the contract boundary for Python and Rust APIs.
-- Hash identification, digest calculation, and the first capability-gated Audit Jobs workflow are integrated. Wordlist management and the dedicated audit-history view remain migration milestones.
+- Hash identification, digest calculation, capability-gated Audit Jobs, and read-only Audit History are integrated. Wordlist management remains the next migration milestone.
 - The existing Flask dashboard remains the supported application until the new frontend has complete API parity, browser coverage, packaging, and release validation.
 
 
@@ -54,10 +54,15 @@ The dashboard uses the same adapter source as the existing Flask dashboard. The 
 - By default, API requests use the same origin as the frontend.
 - During local development, Astro proxies `/api/*` to the Rust service at `127.0.0.1:5001`.
 - To point the built frontend at another v1 API origin, set `PUBLIC_HASHCRYPT_API_URL` at build time (for example, `https://127.0.0.1:5001`).
-- The overview reads `GET /api/v1/formats` and `GET /api/v1/jobs`. Hash analysis uses `POST /api/v1/identify` and `POST /api/v1/hash`. The Audit Jobs workspace uses the versioned create, detail, pause, resume, cancel, checkpoint, and resume-from-checkpoint endpoints only when the backend advertises the matching capability.
+- The overview reads `GET /api/v1/formats` and `GET /api/v1/jobs`. Hash analysis uses `POST /api/v1/identify` and `POST /api/v1/hash`. Audit Jobs uses the versioned lifecycle endpoints only when the backend advertises the matching capability. Audit History uses Rust `GET /api/v1/history` and the existing Python `GET /history` route.
 - Do not put bearer tokens in `PUBLIC_*` environment variables or static build output. Authenticated deployment needs a server-side session/proxy design before enabling credentials.
 
 
 ## Audit Jobs workflow
 
 The new Audit Jobs workspace can create a job, inspect its live detail, and pause, resume, or cancel it when the selected backend advertises those capabilities. It can also retrieve a versioned checkpoint. Resuming a checkpoint requires the user to provide the exact original candidate list in the same order; the backend verifies its fingerprint before accepting the resumed job. Candidate lists are submitted to the configured backend and are not persisted in the browser by this UI. The Python backend remains list-only and does not display unsupported lifecycle controls.
+
+
+## Audit History
+
+The new history view supports algorithm, result, hash-text, date-range, and row-count filters. It displays session metadata and Rust aggregate statistics where available. Plaintext values, encrypted payloads, and local paths are excluded from the new UI. History deletion and export remain in the legacy dashboard pending a separate safe API migration.
