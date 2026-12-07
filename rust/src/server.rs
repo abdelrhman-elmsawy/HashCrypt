@@ -1,10 +1,16 @@
 use axum::{
-    extract::Json,
+    extract::{Json, Path},
     http::StatusCode,
     routing::{get, post},
     Router,
 };
 use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering}},
+    time::Instant,
+};
+use tokio::sync::Mutex;
 
 use hashcrypt_rs::{digest_hex, expected_hex_len, identify_hash, normalize_algorithm, FORMATS};
 
@@ -130,6 +136,325 @@ fn format_family(name: &str) -> &'static str {
         "sha256_pass_salt" | "sha512_pass_salt" | "sha256_salt_pass" | "sha512_salt_pass" => "sha2",
         _ => "other",
     }
+}
+
+
+#[derive(Debug, Clone, Deserialize)]
+struct JobSearchRequest {
+    algorithm: String,
+    target: String,
+    #[serde(default)]
+    salt: Option<String>,
+    candidates: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum JobStatus {
+    Queued,
+    Running,
+    Paused,
+    Completed,
+    Cancelled,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct JobCheckpoint {
+    version: u8,
+    algorithm: String,
+    target: String,
+    salt: Option<String>,
+    next_index: usize,
+    total_candidates: usize,
+    attempts: usize,
+    matched: Option<hashcrypt_rs::HashMatch>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ResumeJobRequest {
+    checkpoint: JobCheckpoint,
+    candidates: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct JobCreatedResponse {
+    id: String,
+    status: JobStatus,
+    total_candidates: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct JobStatusResponse {
+    id: String,
+    status: JobStatus,
+    algorithm: String,
+    next_index: usize,
+    total_candidates: usize,
+    attempts: usize,
+    matched: bool,
+    error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct JobRecord {
+    algorithm: String,
+    target: String,
+    salt: Option<String>,
+    candidates: Vec<String>,
+    next_index: usize,
+    attempts: usize,
+    matched: Option<hashcrypt_rs::HashMatch>,
+    status: JobStatus,
+    error: Option<String>,
+}
+
+type JobStore = Arc<Mutex<HashMap<String, JobRecord>>>;
+static JOBS: OnceLock<JobStore> = OnceLock::new();
+static NEXT_JOB_ID: AtomicU64 = AtomicU64::new(1);
+
+fn job_store() -> &'static JobStore {
+    JOBS.get_or_init(|| Arc::new(Mutex::new(HashMap::new())))
+}
+
+fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, String)> {
+    if request.candidates.is_empty() || request.candidates.len() > 250_000 {
+        return Err((StatusCode::BAD_REQUEST, "candidates must contain between 1 and 250,000 entries".to_string()));
+    }
+    let algorithm = hashcrypt_rs::normalize_algorithm(&request.algorithm)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    if let Some(salt) = request.salt.as_deref() {
+        if salt.is_empty() || salt.len() > 1024 {
+            return Err((StatusCode::BAD_REQUEST, "salt must contain between 1 and 1,024 bytes".to_string()));
+        }
+        if !algorithm.ends_with("_pass_salt") && !algorithm.ends_with("_salt_pass") {
+            return Err((StatusCode::BAD_REQUEST, "salt is only valid for salted digest formats".to_string()));
+        }
+    } else if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass") {
+        return Err((StatusCode::BAD_REQUEST, "salt is required for this format".to_string()));
+    }
+    if algorithm == "bcrypt" && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES {
+        return Err((StatusCode::BAD_REQUEST, "bcrypt jobs are limited to 128 candidates".to_string()));
+    }
+    if matches!(algorithm, "sha512crypt" | "phpass" | "lm")
+        && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+    {
+        return Err((StatusCode::BAD_REQUEST, "adaptive jobs are limited to 128 candidates".to_string()));
+    }
+    Ok(())
+}
+
+fn verify_job_candidate(
+    algorithm: &str,
+    target: &str,
+    salt: Option<&str>,
+    candidate: &str,
+) -> Result<Option<hashcrypt_rs::HashMatch>, String> {
+    let found = if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass") {
+        hashcrypt_rs::search_salted_wordlist(
+            algorithm, target, salt.ok_or_else(|| "salt is required".to_string())?,
+            &[candidate.to_string()],
+        )
+    } else {
+        match algorithm {
+            "bcrypt" => hashcrypt_rs::search_bcrypt_wordlist(target, &[candidate.to_string()]),
+            "sha512crypt" => hashcrypt_rs::search_sha512crypt_wordlist(target, &[candidate.to_string()]),
+            "phpass" => hashcrypt_rs::search_phpass_wordlist(target, &[candidate.to_string()]),
+            "lm" => hashcrypt_rs::search_lm_wordlist(target, &[candidate.to_string()]),
+            _ => hashcrypt_rs::search_hashlist(
+                &[hashcrypt_rs::HashTarget {
+                    algorithm: algorithm.to_string(),
+                    target: target.to_ascii_lowercase(),
+                }],
+                &[candidate.to_string()],
+            ),
+        }
+    }.map_err(|error| error.to_string())?;
+    Ok(found.matches.into_iter().next())
+}
+
+async fn run_job(id: String) {
+    let started = Instant::now();
+    loop {
+        let next = {
+            let mut store = job_store().lock().await;
+            let Some(job) = store.get_mut(&id) else { return; };
+            match job.status {
+                JobStatus::Paused => None,
+                JobStatus::Cancelled => return,
+                JobStatus::Completed | JobStatus::Failed => return,
+                JobStatus::Queued | JobStatus::Running => {
+                    if job.next_index >= job.candidates.len() {
+                        job.status = JobStatus::Completed;
+                        return;
+                    }
+                    job.status = JobStatus::Running;
+                    Some((
+                        job.algorithm.clone(), job.target.clone(), job.salt.clone(),
+                        job.candidates[job.next_index].clone(), job.next_index,
+                    ))
+                }
+            }
+        };
+        let Some((algorithm, target, salt, candidate, index)) = next else {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            continue;
+        };
+        let verification = verify_job_candidate(&algorithm, &target, salt.as_deref(), &candidate);
+        let mut store = job_store().lock().await;
+        let Some(job) = store.get_mut(&id) else { return; };
+        match verification {
+            Ok(found) => {
+                job.attempts += 1;
+                job.next_index = index + 1;
+                if let Some(mut item) = found {
+                    item.candidate_index = index;
+                    job.matched = Some(item);
+                    job.status = JobStatus::Completed;
+                    return;
+                }
+            }
+            Err(error) => {
+                job.error = Some(error);
+                job.status = JobStatus::Failed;
+                return;
+            }
+        }
+        if job.next_index >= job.candidates.len() {
+            job.status = JobStatus::Completed;
+            return;
+        }
+        drop(store);
+        if started.elapsed().as_secs() > 3600 {
+            let mut store = job_store().lock().await;
+            if let Some(job) = store.get_mut(&id) {
+                job.error = Some("job exceeded the one-hour execution ceiling".to_string());
+                job.status = JobStatus::Failed;
+            }
+            return;
+        }
+    }
+}
+
+async fn insert_job(
+    algorithm: String,
+    target: String,
+    salt: Option<String>,
+    candidates: Vec<String>,
+    next_index: usize,
+    attempts: usize,
+    matched: Option<hashcrypt_rs::HashMatch>,
+) -> JobCreatedResponse {
+    let id = format!("hc-{}", NEXT_JOB_ID.fetch_add(1, Ordering::Relaxed));
+    let total_candidates = candidates.len();
+    let status = if matched.is_some() || next_index >= total_candidates {
+        JobStatus::Completed
+    } else {
+        JobStatus::Queued
+    };
+    job_store().lock().await.insert(id.clone(), JobRecord {
+        algorithm, target, salt, candidates, next_index, attempts, matched,
+        status: status.clone(), error: None,
+    });
+    if status == JobStatus::Queued {
+        tokio::spawn(run_job(id.clone()));
+    }
+    JobCreatedResponse { id, status, total_candidates }
+}
+
+async fn create_job(
+    Json(request): Json<JobSearchRequest>,
+) -> Result<Json<JobCreatedResponse>, (StatusCode, String)> {
+    validate_job_request(&request)?;
+    let algorithm = hashcrypt_rs::normalize_algorithm(&request.algorithm)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?.to_string();
+    let probe = verify_job_candidate(
+        &algorithm, &request.target, request.salt.as_deref(), "",
+    ).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
+    if probe.is_some() {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, "unexpected empty-candidate match".to_string()));
+    }
+    let response = insert_job(
+        algorithm, request.target, request.salt, request.candidates, 0, 0, None,
+    ).await;
+    Ok(Json(response))
+}
+
+async fn job_status(
+    Path(id): Path<String>,
+) -> Result<Json<JobStatusResponse>, (StatusCode, String)> {
+    let store = job_store().lock().await;
+    let job = store.get(&id).ok_or_else(|| (StatusCode::NOT_FOUND, "job not found".to_string()))?;
+    Ok(Json(JobStatusResponse {
+        id, status: job.status.clone(), algorithm: job.algorithm.clone(),
+        next_index: job.next_index, total_candidates: job.candidates.len(),
+        attempts: job.attempts, matched: job.matched.is_some(), error: job.error.clone(),
+    }))
+}
+
+async fn control_job(
+    Path((id, action)): Path<(String, String)>,
+) -> Result<Json<JobStatusResponse>, (StatusCode, String)> {
+    let mut store = job_store().lock().await;
+    let job = store.get_mut(&id).ok_or_else(|| (StatusCode::NOT_FOUND, "job not found".to_string()))?;
+    match action.as_str() {
+        "pause" if job.status == JobStatus::Running || job.status == JobStatus::Queued => job.status = JobStatus::Paused,
+        "resume" if job.status == JobStatus::Paused => {
+            job.status = JobStatus::Queued;
+            let id_for_task = id.clone();
+            tokio::spawn(run_job(id_for_task));
+        }
+        "cancel" if matches!(job.status, JobStatus::Queued | JobStatus::Running | JobStatus::Paused) => job.status = JobStatus::Cancelled,
+        _ => return Err((StatusCode::CONFLICT, format!("cannot {} a {:?} job", action, job.status))),
+    }
+    Ok(Json(JobStatusResponse {
+        id, status: job.status.clone(), algorithm: job.algorithm.clone(),
+        next_index: job.next_index, total_candidates: job.candidates.len(),
+        attempts: job.attempts, matched: job.matched.is_some(), error: job.error.clone(),
+    }))
+}
+
+async fn job_checkpoint(
+    Path(id): Path<String>,
+) -> Result<Json<JobCheckpoint>, (StatusCode, String)> {
+    let store = job_store().lock().await;
+    let job = store.get(&id).ok_or_else(|| (StatusCode::NOT_FOUND, "job not found".to_string()))?;
+    Ok(Json(JobCheckpoint {
+        version: 1, algorithm: job.algorithm.clone(), target: job.target.clone(),
+        salt: job.salt.clone(), next_index: job.next_index,
+        total_candidates: job.candidates.len(), attempts: job.attempts,
+        matched: job.matched.clone(),
+    }))
+}
+
+async fn resume_job(
+    Json(request): Json<ResumeJobRequest>,
+) -> Result<Json<JobCreatedResponse>, (StatusCode, String)> {
+    let checkpoint = request.checkpoint;
+    if checkpoint.version != 1
+        || checkpoint.total_candidates != request.candidates.len()
+        || checkpoint.next_index > checkpoint.total_candidates
+        || checkpoint.attempts != checkpoint.next_index
+    {
+        return Err((StatusCode::BAD_REQUEST, "checkpoint is invalid or does not match the supplied candidate list".to_string()));
+    }
+    let job_request = JobSearchRequest {
+        algorithm: checkpoint.algorithm.clone(), target: checkpoint.target.clone(),
+        salt: checkpoint.salt.clone(), candidates: request.candidates,
+    };
+    validate_job_request(&job_request)?;
+    let algorithm = hashcrypt_rs::normalize_algorithm(&checkpoint.algorithm)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?.to_string();
+    if let Some(item) = &checkpoint.matched {
+        if item.candidate_index >= checkpoint.next_index || item.algorithm != algorithm || item.target != checkpoint.target {
+            return Err((StatusCode::BAD_REQUEST, "checkpoint match metadata is inconsistent".to_string()));
+        }
+    }
+    let response = insert_job(
+        algorithm, checkpoint.target, checkpoint.salt, job_request.candidates,
+        checkpoint.next_index, checkpoint.attempts, checkpoint.matched,
+    ).await;
+    Ok(Json(response))
 }
 
 async fn health() -> Json<serde_json::Value> {
@@ -331,6 +656,11 @@ pub fn router() -> Router {
         .route("/api/crack/phpass", post(phpass_search))
         .route("/api/crack/lm", post(lm_search))
         .route("/api/identify", post(identify))
+        .route("/api/jobs", post(create_job))
+        .route("/api/jobs/:id", get(job_status))
+        .route("/api/jobs/:id/:action", post(control_job))
+        .route("/api/jobs/:id/checkpoint", get(job_checkpoint))
+        .route("/api/jobs/resume", post(resume_job))
 }
 
 #[cfg(test)]
