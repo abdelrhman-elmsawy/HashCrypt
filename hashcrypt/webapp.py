@@ -861,21 +861,16 @@ else:
             return jsonify(error="hash must be printable and contain 1 to 512 characters"), 400
         if not re.fullmatch(r"[0-9a-fA-F]+", value):
             return jsonify(error="v1 identification currently accepts raw hexadecimal digests only"), 400
-        analysis = identifier.analyze_hash(value)
-        supported = {
-            entry["name"]: entry["algorithm"]
-            for entry in identifier.HASH_TABLE if entry.get("algorithm")
+        # Keep this candidate ordering identical to Rust's identify_hash().
+        candidates_by_length = {
+            32: ["md5", "ntlm", "md4"],
+            40: ["sha1", "ripemd160"],
+            56: ["sha224", "sha512_224", "sha3_224"],
+            64: ["sha256", "sha512_256", "sha3_256", "blake2s"],
+            96: ["sha384", "sha3_384"],
+            128: ["sha512", "sha3_512", "blake2b"],
         }
-        structural = {
-            "bcrypt": "bcrypt",
-            "phpass": "phpass",
-            "SHA-512 crypt (Unix $6$)": "sha512crypt",
-        }
-        candidates = []
-        for name, _confidence in analysis.candidates:
-            algorithm = structural.get(name) or supported.get(name)
-            if algorithm and algorithm not in candidates:
-                candidates.append(algorithm)
+        candidates = candidates_by_length.get(len(value), [])
         return jsonify(
             input=value,
             candidates=candidates,
