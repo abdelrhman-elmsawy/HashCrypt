@@ -260,6 +260,10 @@ test("uses the existing Python history endpoint with the same filter contract", 
     body: JSON.stringify({ api_version: 1, backend: "python",
       capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
   }));
+  await page.route("**/api/v1/wordlists", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", wordlists: [] })
+  }));
   await page.route("**/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ limit: 25, history: [{ id: 3, ts_utc: "2026-12-06 09:00:00 UTC", hash_algo: "md5",
