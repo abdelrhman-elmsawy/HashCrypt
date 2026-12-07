@@ -36,7 +36,81 @@ CREATE TABLE IF NOT EXISTS wordlist_stats (
     bytes INTEGER NOT NULL,
     last_used TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS async_jobs (
+    id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    algorithm TEXT NOT NULL,
+    target TEXT NOT NULL,
+    total_candidates INTEGER NOT NULL,
+    next_index INTEGER NOT NULL,
+    attempts INTEGER NOT NULL,
+    checkpoint_json TEXT NOT NULL,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_async_jobs_updated ON async_jobs(updated_at DESC);
 "#;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct JobHistoryRow {
+    pub id: String,
+    pub status: String,
+    pub algorithm: String,
+    pub target: String,
+    pub total_candidates: i64,
+    pub next_index: i64,
+    pub attempts: i64,
+    pub checkpoint_json: String,
+    pub error: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+pub fn save_job_snapshot(
+    connection: &Connection,
+    id: &str,
+    status: &str,
+    algorithm: &str,
+    target: &str,
+    total_candidates: usize,
+    next_index: usize,
+    attempts: usize,
+    checkpoint_json: &str,
+    error: Option<&str>,
+) -> Result<()> {
+    let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+    connection.execute(
+        r#"INSERT INTO async_jobs
+           (id, status, algorithm, target, total_candidates, next_index, attempts,
+            checkpoint_json, error, created_at, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
+           ON CONFLICT(id) DO UPDATE SET status=excluded.status,
+             next_index=excluded.next_index, attempts=excluded.attempts,
+             checkpoint_json=excluded.checkpoint_json, error=excluded.error,
+             updated_at=excluded.updated_at"#,
+        params![id, status, algorithm, target, total_candidates as i64,
+            next_index as i64, attempts as i64, checkpoint_json, error, now],
+    )?;
+    Ok(())
+}
+
+pub fn list_job_history(connection: &Connection, limit: usize) -> Result<Vec<JobHistoryRow>> {
+    let mut statement = connection.prepare(
+        r#"SELECT id, status, algorithm, target, total_candidates, next_index,
+                  attempts, checkpoint_json, error, created_at, updated_at
+           FROM async_jobs ORDER BY updated_at DESC, id DESC LIMIT ?1"#
+    )?;
+    let rows = statement.query_map(params![limit.min(1000) as i64], |row| {
+        Ok(JobHistoryRow {
+            id: row.get(0)?, status: row.get(1)?, algorithm: row.get(2)?,
+            target: row.get(3)?, total_candidates: row.get(4)?, next_index: row.get(5)?,
+            attempts: row.get(6)?, checkpoint_json: row.get(7)?, error: row.get(8)?,
+            created_at: row.get(9)?, updated_at: row.get(10)?,
+        })
+    })?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AuditRow {
@@ -323,6 +397,23 @@ pub fn stats(connection: &Connection) -> Result<AuditStats> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn async_job_snapshots_are_upserted_without_candidate_plaintext() {
+        let directory = tempdir().unwrap();
+        let connection = open(Some(&directory.path().join("jobs.db"))).unwrap();
+        let checkpoint = r#"{"version":1,"candidate_fingerprint":"abc"}"#;
+        save_job_snapshot(&connection, "hc-test", "running", "sha256", "target",
+            3, 1, 1, checkpoint, None).unwrap();
+        save_job_snapshot(&connection, "hc-test", "paused", "sha256", "target",
+            3, 2, 2, checkpoint, Some("paused by test")).unwrap();
+        let rows = list_job_history(&connection, 10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, "paused");
+        assert_eq!(rows[0].next_index, 2);
+        assert_eq!(rows[0].checkpoint_json, checkpoint);
+        assert!(!rows[0].checkpoint_json.contains("candidate"));
+    }
 
     #[test]
     fn clear_history_removes_sessions_and_wordlist_metadata_atomically() {
