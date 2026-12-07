@@ -244,6 +244,8 @@ test("resumes an interrupted job only after the exact candidate list is re-suppl
 
 
 test("reuses an imported wordlist to prepare an interrupted-job resume", async ({ page }) => {
+  await mockApi(page);
+  // Register the scenario-specific handlers after the shared mocks so they take precedence.
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ ...jobs, jobs: [{ id: "job-interrupted", status: "interrupted", algorithm: "sha256",
@@ -255,7 +257,6 @@ test("reuses an imported wordlist to prepare an interrupted-job resume", async (
       total_candidates: 3, attempts: 2, candidate_fingerprint: "ordered-list-fingerprint", found: false, matched: null
     })
   }));
-  await mockApi(page);
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
   await page.locator(".wordlist-dropzone input").setInputFiles({
