@@ -974,6 +974,100 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn job_lifecycle_supports_pause_resume_cancel_and_checkpoints() {
+        let target = bcrypt::hash("password", 12).unwrap();
+        let candidates = vec!["wrong".to_string(); 128];
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/jobs")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "algorithm": "bcrypt",
+                    "target": target,
+                    "candidates": candidates
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let id = created["id"].as_str().unwrap();
+
+        let paused = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/jobs/{id}/pause"))
+                .body(Body::empty())
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(paused.status(), StatusCode::OK);
+        let body = to_bytes(paused.into_body(), usize::MAX).await.unwrap();
+        let state: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(state["status"], "paused");
+
+        let checkpoint_response = router().oneshot(
+            Request::builder()
+                .uri(format!("/api/jobs/{id}/checkpoint"))
+                .body(Body::empty())
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(checkpoint_response.status(), StatusCode::OK);
+        let body = to_bytes(checkpoint_response.into_body(), usize::MAX).await.unwrap();
+        let checkpoint: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(checkpoint["version"], 1);
+        assert_eq!(checkpoint["next_index"], 0);
+        assert_eq!(checkpoint["total_candidates"], 128);
+        assert!(checkpoint.get("candidates").is_none());
+
+        let resumed = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/jobs/{id}/resume"))
+                .body(Body::empty())
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(resumed.status(), StatusCode::OK);
+
+        let cancelled = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/jobs/{id}/cancel"))
+                .body(Body::empty())
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(cancelled.status(), StatusCode::OK);
+        let body = to_bytes(cancelled.into_body(), usize::MAX).await.unwrap();
+        let state: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(state["status"], "cancelled");
+    }
+
+    #[tokio::test]
+    async fn job_resume_rejects_checkpoint_candidate_mismatch() {
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/jobs/resume")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "checkpoint": {
+                        "version": 1,
+                        "algorithm": "sha256",
+                        "target": "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8",
+                        "salt": null,
+                        "next_index": 1,
+                        "total_candidates": 2,
+                        "attempts": 1,
+                        "matched": null
+                    },
+                    "candidates": ["wrong"]
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
     async fn hash_endpoint_rejects_unsupported_algorithms() {
         let response = router().oneshot(
             Request::builder()
