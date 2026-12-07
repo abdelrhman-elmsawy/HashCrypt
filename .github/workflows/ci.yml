@@ -46,6 +46,8 @@ jobs:
         run: |
           python -c "from pathlib import Path; html=Path('hashcrypt/templates/index.html').read_text(encoding='utf-8'); js=Path('hashcrypt/static/dashboard.js'); css=Path('hashcrypt/static/dashboard.css'); assert js.is_file() and css.is_file(), 'dashboard static assets missing'; assert 'dashboard.css' in html and 'dashboard.js' in html, 'dashboard template does not reference static assets'; assert '<style>' not in html and '<script>' not in html, 'inline dashboard assets remain'; Path('/tmp/hashcrypt-dashboard.js').write_text(js.read_text(encoding='utf-8'), encoding='utf-8')"
           node --check /tmp/hashcrypt-dashboard.js
+      - name: Validate shell launcher syntax
+        run: bash -n setup.sh serve.sh uninstall.sh
       - name: Smoke test CLI (identify + history)
         run: |
           python -m hashcrypt --version
@@ -74,6 +76,19 @@ jobs:
           python -m pip install -e ".[web,secure,server,adaptive]"
       - name: Run self-tests
         run: python tests/run_tests.py
+      - name: Validate PowerShell launcher syntax (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $files = @("setup.ps1", "serve.ps1", "uninstall.ps1")
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell parse validation failed for $file"
+            }
+          }
       - name: Validate dashboard static assets and JavaScript syntax
         shell: pwsh
         run: |
