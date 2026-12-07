@@ -176,3 +176,37 @@ test("shows Python job capabilities without exposing create controls", async ({ 
   await expect(page.getByRole("heading", { name: "Create an audit job" })).toHaveCount(0);
   await expect(page.getByText("No stable job ID from this backend")).toBeVisible();
 });
+
+
+test("resumes an interrupted job only after the exact candidate list is re-supplied", async ({ page }) => {
+  await page.route("**/api/v1/formats", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(formats) }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...jobs, jobs: [{ id: "job-interrupted", status: "interrupted", algorithm: "sha256",
+      progress: { completed: 4, total: 8, percent: 50 }, attempts: 4, matched: false, error: null }] })
+  }));
+  await page.route("**/api/v1/jobs/job-interrupted", (route) => route.fulfill({
+    status: 404, contentType: "application/json", body: JSON.stringify({ api_version: 1, error: "job not found" })
+  }));
+  await page.route("**/api/v1/jobs/job-interrupted/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({
+      version: 1, algorithm: "sha256", target: "abc", salt: null, next_index: 4,
+      total_candidates: 8, attempts: 4, candidate_fingerprint: "fingerprint", found: false, matched: null
+    })
+  }));
+  await page.route("**/api/v1/jobs/resume", async (route) => {
+    const payload = route.request().postDataJSON();
+    expect(payload.candidates).toEqual(["one", "two", "three", "four", "five", "six", "seven", "eight"]);
+    expect(payload.checkpoint.candidate_fingerprint).toBe("fingerprint");
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      id: "job-resumed", status: "queued", total_candidates: 8
+    }) });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: /sha256.*job-interrupted/ }).click();
+  await page.getByRole("button", { name: "Load checkpoint" }).click();
+  await expect(page.getByRole("heading", { name: "Resume from checkpoint" })).toBeVisible();
+  await page.getByLabel(/Original candidate list/).fill("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+  await page.getByRole("button", { name: "Resume as new job" }).click();
+  await expect(page.getByRole("status")).toContainText("Resumed as a new job: job-resumed");
+});
