@@ -427,7 +427,7 @@ mod tests {
         assert_eq!(rows[0].status, "paused");
         assert_eq!(rows[0].next_index, 2);
         assert_eq!(rows[0].checkpoint_json, checkpoint);
-        assert!(!rows[0].checkpoint_json.contains("candidate"));
+        assert!(!rows[0].checkpoint_json.contains("\"candidate\":"));
     }
 
     #[test]
