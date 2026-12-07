@@ -30,6 +30,7 @@
 - [Project Structure](#project-structure)
 - [Tests and Continuous Integration](#tests-and-continuous-integration)
 - [Current Limitations](#current-limitations)
+- [Reference Feature Parity](docs/REFERENCE-PARITY.md)
 - [Security and Privacy](#security-and-privacy)
 - [License](#license)
 
@@ -540,6 +541,9 @@ The tests cover hash identification, supported dictionary and brute-force paths,
 The GitHub Actions workflow is configured to test the supported Python matrix (3.9 through 3.13). A green workflow indicates that the automated checks completed successfully for the configured environments. See the [latest GitHub Actions runs](https://github.com/abdelrhman-elmsawy/HashCrypt/actions) for live status and job logs.
 
 ## Current Limitations
+
+For a feature-by-feature comparison with the reference Hash-Cracker project, including the remaining Python/Rust and dashboard gaps, see the [Reference Feature Parity review](docs/REFERENCE-PARITY.md).
+
 
 - Hash identification produces ranked candidates; length and character format alone cannot prove which algorithm generated a hash.
 - Argon2, PBKDF2, md5crypt, sha256crypt, APR1, and other identification-only formats cannot be searched by the built-in engine. bcrypt, sha512crypt, and phpass require the optional adaptive extra and are restricted to bounded single-target searches.
