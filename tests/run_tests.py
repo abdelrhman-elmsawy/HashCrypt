@@ -1380,6 +1380,33 @@ def t_webapp():
     client = webapp.app.test_client()
     webapp._job.clear()
     webapp._job.update({"state": "idle"})
+    v1_jobs_idle = client.get("/api/v1/jobs")
+    check("v1 jobs returns an empty normalized list when Python dashboard is idle",
+          v1_jobs_idle.status_code == 200
+          and v1_jobs_idle.get_json() == {
+              "api_version": 1, "backend": "python", "jobs": [],
+          })
+    webapp._job.clear()
+    webapp._job.update({
+        "state": "running", "algo": "sha256", "total": 10,
+        "progress": 3, "percent": 30.0, "attempts": 3,
+    })
+    v1_jobs_running = client.get("/api/v1/jobs")
+    v1_jobs_payload = v1_jobs_running.get_json(silent=True) or {}
+    v1_jobs = v1_jobs_payload.get("jobs") or []
+    check("v1 jobs maps the Python single-job lifecycle without inventing an ID",
+          v1_jobs_running.status_code == 200
+          and v1_jobs_payload.get("api_version") == 1
+          and v1_jobs_payload.get("backend") == "python"
+          and len(v1_jobs) == 1
+          and v1_jobs[0].get("id") is None
+          and v1_jobs[0].get("status") == "running"
+          and v1_jobs[0].get("algorithm") == "sha256"
+          and v1_jobs[0].get("progress") == {
+              "completed": 3, "total": 10, "percent": 30.0,
+          })
+    webapp._job.clear()
+    webapp._job.update({"state": "idle"})
     v1_digest = hashlib.sha256(b"contract-test").hexdigest()
     v1_response = client.post("/api/v1/identify", json={"hash": v1_digest})
     v1_payload = v1_response.get_json(silent=True) or {}
