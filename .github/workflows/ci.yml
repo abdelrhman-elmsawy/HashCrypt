@@ -286,6 +286,27 @@ jobs:
           print("Rust SHA-512crypt CLI search and SQLite audit smoke test passed")
           PY_SHA512CRYPT
 
+          phpass_target="$(python -c "from passlib.hash import phpass; print(phpass.using(rounds=10, salt='ohUJ.1sd').hash('password'))")"
+          printf '%s\n' wrong password later > "$tmp/phpass-words.txt"
+          cargo run --quiet --manifest-path rust/Cargo.toml -- crack "$phpass_target" --algo phpass --wordlist "$tmp/phpass-words.txt" --db "$db" > "$tmp/phpass.txt"
+          grep -q -- '-> password' "$tmp/phpass.txt"
+          export HASHCRYPT_PHPASS_TARGET="$phpass_target"
+          python - <<'PY_PHPASS'
+          import os
+          from hashcrypt.storage import AuditDB
+          db = AuditDB(os.environ["HASHCRYPT_INTEROP_DB"])
+          rows = db.history(limit=None)
+          db.close()
+          target = os.environ["HASHCRYPT_PHPASS_TARGET"]
+          row = next(item for item in rows
+                     if item["hash_algo"] == "phpass"
+                     and item["target_hash"] == target)
+          assert row["found"] == 1
+          assert row["method"] == "phpass-dictionary"
+          assert row["attempts"] == 2
+          print("Rust PHPass CLI search and SQLite audit smoke test passed")
+          PY_PHPASS
+
   distributions:
     name: Build release distributions
     needs: tests
