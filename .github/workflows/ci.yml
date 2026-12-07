@@ -124,7 +124,7 @@ jobs:
           python-version: "3.13"
       - name: Install Python package with encryption support
         if: runner.os == 'Linux'
-        run: python -m pip install -e ".[secure]"
+        run: python -m pip install -e ".[secure,adaptive]"
       - name: Verify Python and Rust share audit history
         if: runner.os == 'Linux'
         shell: bash
@@ -243,6 +243,27 @@ jobs:
           assert row["attempts"] == 2
           print("Rust salted CLI search and SQLite audit metadata smoke test passed")
           PY_SALTED
+
+          bcrypt_target="$(python -c "from passlib.hash import bcrypt; print(bcrypt.using(rounds=4).hash('hashcrypt-vector'))")"
+          printf '%s\n' wrong hashcrypt-vector later > "$tmp/bcrypt-words.txt"
+          cargo run --quiet --manifest-path rust/Cargo.toml -- crack "$bcrypt_target" --algo bcrypt --wordlist "$tmp/bcrypt-words.txt" --db "$db" > "$tmp/bcrypt.txt"
+          grep -q -- '-> hashcrypt-vector' "$tmp/bcrypt.txt"
+          export HASHCRYPT_BCRYPT_TARGET="$bcrypt_target"
+          python - <<'PY_BCRYPT'
+          import os
+          from hashcrypt.storage import AuditDB
+          db = AuditDB(os.environ["HASHCRYPT_INTEROP_DB"])
+          rows = db.history(limit=None)
+          db.close()
+          target = os.environ["HASHCRYPT_BCRYPT_TARGET"]
+          row = next(item for item in rows
+                     if item["hash_algo"] == "bcrypt"
+                     and item["target_hash"] == target)
+          assert row["found"] == 1
+          assert row["method"] == "bcrypt-dictionary"
+          assert row["attempts"] == 2
+          print("Rust bcrypt CLI search and SQLite audit smoke test passed")
+          PY_BCRYPT
 
   distributions:
     name: Build release distributions
