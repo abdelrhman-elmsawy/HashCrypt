@@ -112,6 +112,7 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
     algorithm: "sha256", target: "abc", candidates: ["one"]
   }), /does not support v1 job creation/);
   await assert.rejects(pythonAdapter.controlJob("job-1", "pause"), /does not support v1 job pause/);
+  await assert.rejects(pythonAdapter.getJob("job-1"), /does not support v1 individual job reads/);
 });
 
 test("API errors preserve HTTP status and server message", async () => {
