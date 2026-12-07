@@ -4,7 +4,7 @@ function statusLabel(status) {
   return String(status || "unknown").replaceAll("_", " ");
 }
 
-export default function AuditJobs({ adapter, jobs, capabilities, loading, error, onRefresh }) {
+export default function AuditJobs({ adapter, jobs, capabilities, loading, error, onRefresh, wordlist }) {
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
@@ -115,7 +115,9 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
         <label htmlFor="job-algorithm">Hash format</label><input id="job-algorithm" value={algorithm} onChange={(event) => setAlgorithm(event.target.value)} required maxLength={64} />
         <label htmlFor="job-target">Target digest</label><input id="job-target" value={target} onChange={(event) => setTarget(event.target.value)} required maxLength={512} placeholder="Digest to audit" />
         <label htmlFor="job-salt">Salt <span className="optional-label">Required only for salted formats</span></label><input id="job-salt" value={salt} onChange={(event) => setSalt(event.target.value)} maxLength={1024} />
-        <label htmlFor="job-candidates">Candidate values <span className="optional-label">One per line</span></label><textarea id="job-candidates" rows="5" value={jobCandidates} onChange={(event) => setJobCandidates(event.target.value)} required maxLength={1048576} placeholder={"candidate-one\ncandidate-two"} />
+        <label htmlFor="job-candidates">Candidate values <span className="optional-label">One per line</span></label>
+        {wordlist && <div className="imported-wordlist"><span>{wordlist.name} · {wordlist.entries.length.toLocaleString()} entries loaded</span><button className="secondary-button" type="button" onClick={() => { setJobCandidates(wordlist.entries.join("\n")); setMessage("Loaded the imported wordlist into this job form."); }}>Use imported wordlist</button></div>}
+        <textarea id="job-candidates" rows="5" value={jobCandidates} onChange={(event) => setJobCandidates(event.target.value)} required maxLength={1048576} placeholder={"candidate-one\ncandidate-two"} />
         <p className="tool-disclaimer">Only submit hashes and candidate lists you own or are explicitly authorized to audit. Candidate values are sent to the configured backend.</p>
         <button className="refresh-button" type="submit" disabled={!!busy || !target.trim() || !jobCandidates.trim()}>{busy === "create" ? "Creating…" : "Create job"}</button>
       </form></div>
