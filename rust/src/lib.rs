@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 pub mod crypto;
+pub mod mutations;
 
 pub const FORMATS: &[&str] = &[
     "md4", "md5", "ntlm", "sha1", "sha224", "sha256", "sha384", "sha512",
