@@ -35,6 +35,11 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const selectJob = async (id) => {
     setSelectedId(id); setDetail(null); setCheckpoint(null); setResumeCandidates("");
     if (!id) return;
+    const selectedJob = jobs.find((job) => job.id === id);
+    // Persisted jobs marked interrupted are no longer in the process-local
+    // detail store. Go straight to the durable checkpoint instead of issuing
+    // an expected 404 detail request.
+    if (selectedJob?.status === "interrupted") return;
     await run("detail", async () => {
       const result = await adapter.getJob(id);
       setDetail(result);
