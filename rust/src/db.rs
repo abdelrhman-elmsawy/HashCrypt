@@ -106,6 +106,10 @@ pub fn save_job_snapshot(
         )",
         [],
     )?;
+    connection.execute(
+        "DELETE FROM async_job_audit_events WHERE job_id NOT IN (SELECT id FROM async_jobs)",
+        [],
+    )?;
     Ok(())
 }
 
@@ -540,6 +544,22 @@ mod tests {
         assert_eq!(rows[0].next_index, 2);
         assert_eq!(rows[0].checkpoint_json, checkpoint);
         assert!(!rows[0].checkpoint_json.contains("\"candidate\":"));
+    }
+
+    #[test]
+    fn non_terminal_job_snapshots_do_not_create_audit_rows() {
+        let directory = tempdir().unwrap();
+        let connection = open(Some(&directory.path().join("running-job-audit.db"))).unwrap();
+        save_job_snapshot_with_audit(
+            &connection, "hc-running-audit", "running", "sha256",
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            3, 1, 1, false, r#"{"version":1}"#, None, 0.05,
+        ).unwrap();
+        assert!(history(&connection, Some(10)).unwrap().is_empty());
+        let events: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM async_job_audit_events", [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(events, 0);
     }
 
     #[test]
