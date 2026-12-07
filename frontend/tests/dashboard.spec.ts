@@ -340,3 +340,23 @@ test("rejects a wordlist containing binary NUL data", async ({ page }) => {
   });
   await expect(page.getByText("Binary or NUL-containing files are not supported.", { exact: true })).toBeVisible();
 });
+
+test("exports the currently filtered audit history as safe JSON", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/history/export**", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, backend: "rust", exported_at: "2026-12-07T14:00:00Z",
+      count: 1, filters: { status: "recovered" },
+      history: [{ id: 1, ts_utc: "2026-12-07 10:00:00 UTC", hash_algo: "sha256",
+        target_hash: "abc", method: "async-job", found: true, attempts: 2,
+        total_candidates: 4, elapsed_sec: 1, rate_hps: 2, workers: 1, engine: "rust-async" }]
+    }) });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Audit History" })).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export JSON" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^hashcrypt-audit-\\d{4}-\\d{2}-\\d{2}\\.json$/);
+});
+
