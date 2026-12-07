@@ -166,11 +166,11 @@
             !Number.isInteger(payload.total_candidates)) {
           throw new Error("HashCrypt create-job response has an invalid shape");
         }
-        return Object.freeze(payload);
+        return normalizeJob({ ...payload, algorithm: job.algorithm, next_index: 0 }, jobs.backend);
       },
 
       async getJob(id) {
-        const jobs = await this.getJobs();
+        const jobs = await readCapabilities();
         if (!jobs.capabilities.read_detail) throw new Error("This backend does not support v1 individual job reads");
         if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
         const payload = await request("/api/v1/jobs/" + encodeURIComponent(id));
@@ -183,7 +183,7 @@
       },
 
       async controlJob(id, action) {
-        const jobs = await this.getJobs();
+        const jobs = await readCapabilities();
         if (!["pause", "resume", "cancel"].includes(action)) throw new TypeError("unsupported job action");
         if (!jobs.capabilities[action]) throw new Error("This backend does not support v1 job " + action);
         if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
@@ -195,7 +195,7 @@
       },
 
       async getJobCheckpoint(id) {
-        const jobs = await this.getJobs();
+        const jobs = await readCapabilities();
         if (!jobs.capabilities.checkpoint) throw new Error("This backend does not support v1 job checkpoints");
         if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
         const payload = await request("/api/v1/jobs/" + encodeURIComponent(id) + "/checkpoint");
@@ -208,7 +208,7 @@
       },
 
       async resumeJob(checkpoint, candidates) {
-        const jobs = await this.getJobs();
+        const jobs = await readCapabilities();
         if (!jobs.capabilities.resume) throw new Error("This backend does not support v1 job resume");
         if (!checkpoint || !Array.isArray(candidates) ||
             !candidates.every((item) => typeof item === "string")) {
