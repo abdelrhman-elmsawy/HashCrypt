@@ -282,3 +282,33 @@ test("reads versioned Rust and legacy Python audit history through one adapter c
   assert.equal(python.history[0].hash_algo, "md5");
   assert.equal("plaintext" in python.history[0], false);
 });
+
+test("exports bounded versioned audit history without sensitive columns", async () => {
+  const calls = [];
+  const adapter = createBackendAdapter({
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          api_version: 1, backend: "rust", exported_at: "2026-12-07T14:00:00Z",
+          count: 1, filters: { status: "recovered" },
+          history: [{
+            id: 4, ts_utc: "2026-12-07 10:00:00 UTC", hash_algo: "sha256",
+            target_hash: "abc", method: "async-job", found: true, attempts: 5,
+            total_candidates: 9, elapsed_sec: 1, rate_hps: 5, workers: 1, engine: "rust-async",
+            plaintext: "secret", plaintext_encrypted: true, wordlist: "/private/list"
+          }]
+        })
+      };
+    }
+  });
+  const result = await adapter.exportHistory({ algorithm: "sha256", status: "recovered" }, "rust");
+  assert.equal(calls[0], "/api/v1/history/export?algo=sha256&status=recovered&limit=1000");
+  assert.equal(result.count, 1);
+  assert.equal(result.history[0].target_hash, "abc");
+  assert.equal("plaintext" in result.history[0], false);
+  assert.equal("plaintext_encrypted" in result.history[0], false);
+  assert.equal("wordlist" in result.history[0], false);
+});
+
