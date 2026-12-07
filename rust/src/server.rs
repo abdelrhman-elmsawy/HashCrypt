@@ -211,6 +211,55 @@ struct JobRecord {
     error: Option<String>,
 }
 
+#[derive(Debug, Serialize)]
+struct JobHistoryResponse {
+    jobs: Vec<crate::db::JobHistoryRow>,
+}
+
+fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
+    Ok(JobCheckpoint {
+        version: 1,
+        algorithm: job.algorithm.clone(),
+        target: job.target.clone(),
+        salt: job.salt.clone(),
+        next_index: job.next_index,
+        total_candidates: job.candidates.len(),
+        attempts: job.attempts,
+        candidate_fingerprint: candidate_fingerprint(&job.candidates)?,
+        matched: job.matched.clone(),
+    })
+}
+
+async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> {
+    let checkpoint = checkpoint_for_job(&job)?;
+    let checkpoint_json = serde_json::to_string(&checkpoint).map_err(|error| error.to_string())?;
+    let status = match job.status {
+        JobStatus::Queued => "queued",
+        JobStatus::Running => "running",
+        JobStatus::Paused => "paused",
+        JobStatus::Completed => "completed",
+        JobStatus::Cancelled => "cancelled",
+        JobStatus::Failed => "failed",
+    };
+    tokio::task::spawn_blocking(move || {
+        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
+        crate::db::save_job_snapshot(
+            &connection, &id, status, &job.algorithm, &job.target,
+            job.candidates.len(), job.next_index, job.attempts,
+            &checkpoint_json, job.error.as_deref(),
+        ).map_err(|error| error.to_string())
+    }).await.map_err(|error| error.to_string())?
+}
+
+async fn list_persisted_jobs() -> Result<Json<JobHistoryResponse>, (StatusCode, String)> {
+    let rows = tokio::task::spawn_blocking(|| {
+        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
+        crate::db::list_job_history(&connection, 100).map_err(|error| error.to_string())
+    }).await.map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+      .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    Ok(Json(JobHistoryResponse { jobs: rows }))
+}
+
 type JobStore = Arc<Mutex<HashMap<String, JobRecord>>>;
 static JOBS: OnceLock<JobStore> = OnceLock::new();
 static NEXT_JOB_ID: AtomicU64 = AtomicU64::new(1);
@@ -417,11 +466,14 @@ async fn insert_job(
     if store.len() >= 1000 {
         return Err((StatusCode::SERVICE_UNAVAILABLE, "job capacity reached; cancel or wait for existing jobs to finish".to_string()));
     }
-    store.insert(id.clone(), JobRecord {
+    let record = JobRecord {
         algorithm, target, salt, candidates, next_index, attempts, matched,
         status: status.clone(), error: None,
-    });
+    };
+    store.insert(id.clone(), record.clone());
     drop(store);
+    persist_job_snapshot(id.clone(), record).await
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("could not persist job: {error}")))?;
     if status == JobStatus::Queued {
         tokio::spawn(run_job(id.clone()));
     }
@@ -464,13 +516,18 @@ async fn control_job(
         "cancel" if matches!(job.status, JobStatus::Queued | JobStatus::Running | JobStatus::Paused) => job.status = JobStatus::Cancelled,
         _ => return Err((StatusCode::CONFLICT, format!("cannot {} a {:?} job", action, job.status))),
     }
-    Ok(Json(JobStatusResponse {
-        id, status: job.status.clone(), algorithm: job.algorithm.clone(),
+    let snapshot = job.clone();
+    let response = JobStatusResponse {
+        id: id.clone(), status: job.status.clone(), algorithm: job.algorithm.clone(),
         next_index: job.next_index, total_candidates: job.candidates.len(),
         attempts: job.attempts, matched: job.matched.is_some(),
         matched_candidate: job.matched.as_ref().map(|item| item.candidate.clone()),
         error: job.error.clone(),
-    }))
+    };
+    drop(store);
+    persist_job_snapshot(id, snapshot).await
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, format!("could not persist job state: {error}")))?;
+    Ok(Json(response))
 }
 
 async fn job_checkpoint(
@@ -729,7 +786,7 @@ pub fn router() -> Router {
         .route("/api/crack/phpass", post(phpass_search))
         .route("/api/crack/lm", post(lm_search))
         .route("/api/identify", post(identify))
-        .route("/api/jobs", post(create_job))
+        .route("/api/jobs", get(list_persisted_jobs).post(create_job))
         .route("/api/jobs/:id", get(job_status))
         .route("/api/jobs/:id/:action", post(control_job))
         .route("/api/jobs/:id/checkpoint", get(job_checkpoint))
