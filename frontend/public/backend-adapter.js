@@ -284,6 +284,50 @@
         });
       },
 
+      async exportHistory(filters, backend) {
+        const selectedBackend = backend || (await readCapabilities()).backend;
+        if (selectedBackend !== "rust" && selectedBackend !== "python") {
+          throw new Error("Unsupported HashCrypt history backend");
+        }
+        const values = filters || {};
+        const params = new URLSearchParams();
+        const fields = {
+          algorithm: "algo", status: "status", query: "q",
+          dateFrom: "from", dateTo: "to", limit: "limit"
+        };
+        Object.entries(fields).forEach(([key, parameter]) => {
+          const value = values[key];
+          if (value !== undefined && value !== null && String(value).length) {
+            params.set(parameter, String(value));
+          }
+        });
+        if (!params.has("limit")) params.set("limit", "1000");
+        const payload = await request("/api/v1/history/export?" + params.toString());
+        if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
+            !Array.isArray(payload.history) || !Number.isInteger(payload.count) ||
+            payload.count !== payload.history.length || typeof payload.exported_at !== "string") {
+          throw new Error("HashCrypt audit history export has an invalid shape");
+        }
+        const allowed = ["id", "ts_utc", "hash_algo", "target_hash", "method", "found",
+          "attempts", "total_candidates", "elapsed_sec", "rate_hps", "workers", "engine"];
+        const history = payload.history.map((row) => {
+          if (!row || !Number.isInteger(row.id) || typeof row.hash_algo !== "string" ||
+              typeof row.target_hash !== "string" || typeof row.found !== "boolean") {
+            throw new Error("HashCrypt audit history export contains an invalid entry");
+          }
+          const safe = {};
+          allowed.forEach((key) => {
+            if (Object.prototype.hasOwnProperty.call(row, key)) safe[key] = row[key];
+          });
+          return Object.freeze(safe);
+        });
+        return Object.freeze({
+          api_version: 1, backend: selectedBackend, exported_at: payload.exported_at,
+          count: payload.count, filters: Object.freeze(payload.filters || {}),
+          history: Object.freeze(history)
+        });
+      },
+
       async getWordlists() {
         const payload = await request("/api/v1/wordlists");
         if (!payload || payload.api_version !== 1 ||
