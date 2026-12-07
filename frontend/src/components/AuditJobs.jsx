@@ -1,0 +1,137 @@
+import React, { useMemo, useState } from "react";
+
+function statusLabel(status) {
+  return String(status || "unknown").replaceAll("_", " ");
+}
+
+export default function AuditJobs({ adapter, jobs, capabilities, loading, error, onRefresh }) {
+  const [selectedId, setSelectedId] = useState("");
+  const [detail, setDetail] = useState(null);
+  const [checkpoint, setCheckpoint] = useState(null);
+  const [candidateText, setCandidateText] = useState("");
+  const [algorithm, setAlgorithm] = useState("sha256");
+  const [target, setTarget] = useState("");
+  const [salt, setSalt] = useState("");
+  const [jobCandidates, setJobCandidates] = useState("");
+  const [resumeCandidates, setResumeCandidates] = useState("");
+  const [busy, setBusy] = useState("");
+  const [message, setMessage] = useState("");
+  const [formError, setFormError] = useState("");
+
+  const selectedJob = useMemo(() => jobs.find((job) => job.id === selectedId) || null, [jobs, selectedId]);
+  const candidatesFrom = (value) => value.replace(/\r/g, "").split("\n").filter((line) => line.length > 0);
+  const run = async (label, action) => {
+    setBusy(label); setFormError(""); setMessage("");
+    try { await action(); }
+    catch (cause) { setFormError(cause instanceof Error ? cause.message : "The job operation failed."); }
+    finally { setBusy(""); }
+  };
+  const selectJob = async (id) => {
+    setSelectedId(id); setDetail(null); setCheckpoint(null); setCandidateText(""); setResumeCandidates("");
+    if (!id) return;
+    await run("detail", async () => {
+      const result = await adapter.getJob(id);
+      setDetail(result);
+    });
+  };
+  const refreshCheckpoint = async () => {
+    if (!selectedId) return;
+    await run("checkpoint", async () => {
+      const result = await adapter.getJobCheckpoint(selectedId);
+      setCheckpoint(result);
+      setMessage("Checkpoint loaded. To resume, provide the exact original candidate list in the same order.");
+    });
+  };
+  const control = async (action) => run(action, async () => {
+    const result = await adapter.controlJob(selectedId, action);
+    setDetail(result);
+    setMessage("Job " + action + " request completed: " + statusLabel(result.status) + ".");
+    await onRefresh();
+  });
+  const create = async (event) => {
+    event.preventDefault();
+    await run("create", async () => {
+      const candidates = candidatesFrom(jobCandidates);
+      if (!candidates.length) throw new Error("Enter at least one candidate, one per line.");
+      if (candidates.length > 250000) throw new Error("A job can contain at most 250,000 candidates.");
+      const request = { algorithm, target, candidates };
+      if (salt) request.salt = salt;
+      const result = await adapter.createJob(request);
+      setSelectedId(result.id); setDetail(result); setCheckpoint(null);
+      setMessage("Audit job created: " + result.id);
+      await onRefresh();
+    });
+  };
+  const resume = async (event) => {
+    event.preventDefault();
+    await run("resume", async () => {
+      if (!checkpoint) throw new Error("Load a checkpoint before resuming.");
+      const candidates = candidatesFrom(resumeCandidates);
+      if (!candidates.length) throw new Error("Provide the original candidate list, one candidate per line.");
+      const result = await adapter.resumeJob(checkpoint, candidates);
+      setSelectedId(result.id); setDetail(result); setCheckpoint(null);
+      setMessage("Resumed as a new job: " + result.id);
+      await onRefresh();
+    });
+  };
+
+  return <section className="jobs-workspace" aria-labelledby="jobs-heading">
+    <div className="section-heading"><div><div className="eyebrow">OPERATIONS</div><h2 id="jobs-heading">Audit Jobs</h2><p>Inspect job progress and use only the lifecycle operations supported by the connected backend.</p></div><button className="refresh-button" type="button" onClick={onRefresh} disabled={loading || !!busy}>Refresh jobs</button></div>
+    <div className="jobs-grid">
+      <section className="panel" aria-labelledby="jobs-list-heading">
+        <div className="panel-head"><h2 id="jobs-list-heading">Job queue & history</h2><span className="tag">{jobs.length} records</span></div>
+        <div className="panel-body">
+          {loading ? <p className="empty-state">Loading jobs…</p> : error ? <p className="empty-state">Jobs are unavailable while the backend is disconnected.</p> : jobs.length === 0 ? <p className="empty-state">No jobs are recorded yet.</p> :
+            <div className="jobs-list">{jobs.map((job) => <button type="button" key={job.id || job.algorithm + job.status} className={"job-list-item" + (selectedId === job.id ? " selected" : "")} onClick={() => job.id && selectJob(job.id)} disabled={!job.id || !!busy}>
+              <span className="job-list-main"><strong>{job.algorithm || "Audit job"}</strong><small>{job.id || "No stable job ID from this backend"}</small><small>{job.progress.completed ?? "—"} / {job.progress.total ?? "—"} candidates · {job.attempts ?? "—"} attempts</small></span>
+              <span className={"tag" + (job.status === "completed" ? " success" : "")}>{statusLabel(job.status)}</span>
+            </button>)}</div>}
+        </div>
+      </section>
+      <section className="panel" aria-labelledby="job-detail-heading">
+        <div className="panel-head"><h2 id="job-detail-heading">Job details & controls</h2><span className="tag">{capabilities?.read_detail ? "Detail API" : "List only"}</span></div>
+        <div className="panel-body">
+          {!selectedId ? <p className="empty-state">Select a job to inspect its status and available operations.</p> : busy === "detail" ? <p className="empty-state">Loading job details…</p> : detail ? <div className="job-detail">
+            <div className="detail-pair"><span>Job ID</span><code>{detail.id}</code></div>
+            <div className="detail-pair"><span>Algorithm</span><strong>{detail.algorithm}</strong></div>
+            <div className="detail-pair"><span>Status</span><span className="tag">{statusLabel(detail.status)}</span></div>
+            <div className="detail-pair"><span>Progress</span><strong>{detail.progress.completed ?? "—"} / {detail.progress.total ?? "—"}</strong></div>
+            <div className="detail-pair"><span>Attempts</span><strong>{detail.attempts ?? "—"}</strong></div>
+            <div className="detail-pair"><span>Match found</span><strong>{detail.matched ? "Yes" : "No"}</strong></div>
+            {detail.error && <p className="form-error">{detail.error}</p>}
+            <div className="job-actions">
+              {capabilities?.pause && ["queued", "running"].includes(detail.status) && <button className="secondary-button" type="button" onClick={() => control("pause")} disabled={!!busy}>Pause</button>}
+              {capabilities?.resume && detail.status === "paused" && <button className="refresh-button" type="button" onClick={() => control("resume")} disabled={!!busy}>Resume</button>}
+              {capabilities?.cancel && ["queued", "running", "paused"].includes(detail.status) && <button className="danger-button" type="button" onClick={() => control("cancel")} disabled={!!busy}>Cancel</button>}
+              {capabilities?.checkpoint && <button className="secondary-button" type="button" onClick={refreshCheckpoint} disabled={!!busy}>Load checkpoint</button>}
+            </div>
+            {checkpoint && <div className="checkpoint-card"><strong>Checkpoint v{checkpoint.version}</strong><p>{checkpoint.next_index} of {checkpoint.total_candidates} candidates completed. Fingerprint: <code>{checkpoint.candidate_fingerprint}</code></p></div>}
+          </div> : <p className="empty-state">Detailed status is not available for this job yet. Checkpoint retrieval may still be available.</p>}
+        </div>
+      </section>
+    </div>
+
+    {capabilities?.create && <section className="panel create-job-panel" aria-labelledby="create-job-heading">
+      <div className="panel-head"><h2 id="create-job-heading">Create an audit job</h2><span className="tag">Rust backend</span></div>
+      <div className="panel-body"><form className="tool-form job-form" onSubmit={create}>
+        <label htmlFor="job-algorithm">Hash format</label><input id="job-algorithm" value={algorithm} onChange={(event) => setAlgorithm(event.target.value)} required maxLength={64} />
+        <label htmlFor="job-target">Target digest</label><input id="job-target" value={target} onChange={(event) => setTarget(event.target.value)} required maxLength={512} placeholder="Digest to audit" />
+        <label htmlFor="job-salt">Salt <span className="optional-label">Required only for salted formats</span></label><input id="job-salt" value={salt} onChange={(event) => setSalt(event.target.value)} maxLength={1024} />
+        <label htmlFor="job-candidates">Candidate values <span className="optional-label">One per line</span></label><textarea id="job-candidates" rows="5" value={jobCandidates} onChange={(event) => setJobCandidates(event.target.value)} required maxLength={1048576} placeholder={"candidate-one\ncandidate-two"} />
+        <p className="tool-disclaimer">Only submit hashes and candidate lists you own or are explicitly authorized to audit. Candidate values are sent to the configured backend.</p>
+        <button className="refresh-button" type="submit" disabled={!!busy || !target.trim() || !jobCandidates.trim()}>{busy === "create" ? "Creating…" : "Create job"}</button>
+      </form></div>
+    </section>}
+
+    {checkpoint && capabilities?.resume && <section className="panel resume-panel" aria-labelledby="resume-job-heading">
+      <div className="panel-head"><h2 id="resume-job-heading">Resume from checkpoint</h2><span className="tag">Exact list required</span></div>
+      <div className="panel-body"><form className="tool-form" onSubmit={resume}>
+        <label htmlFor="resume-candidates">Original candidate list, same order and exact values</label><textarea id="resume-candidates" rows="5" value={resumeCandidates} onChange={(event) => setResumeCandidates(event.target.value)} required maxLength={1048576} placeholder="Paste the original candidate list, one per line" />
+        <button className="refresh-button" type="submit" disabled={!!busy || !resumeCandidates.trim()}>{busy === "resume" ? "Resuming…" : "Resume as new job"}</button>
+      </form></div>
+    </section>}
+
+    {formError && <p className="form-error" role="alert">{formError}</p>}
+    {message && <p className="success-message" role="status">{message}</p>}
+  </section>;
+}
