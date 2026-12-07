@@ -21,6 +21,7 @@ hashcrypt-rs formats
 hashcrypt-rs hash --algo sha256 password
 hashcrypt-rs identify 5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8
 hashcrypt-rs crack <HASH> --algo sha256 --wordlist words.txt
+hashcrypt-rs crack <HASH> --algo sha256_pass_salt --salt pepper --wordlist words.txt
 hashcrypt-rs crack <HASH> --algo sha256 --brute abc --lengths 1 5 --max-candidates 1000000
 hashcrypt-rs hashlist --file targets.txt --wordlist words.txt
 hashcrypt-rs history
@@ -45,7 +46,8 @@ The Rust API currently exposes:
 
 - `GET /healthz`
 - `GET /api/formats`
-- `POST /api/hash` with JSON `{"algorithm":"sha256","value":"password"}`
+- `POST /api/hash` with JSON `{"algorithm":"sha256","value":"password"}` (salted formats also accept an explicit `salt` field)
+- `POST /api/crack/salted` with JSON `{"algorithm":"sha256_pass_salt","target":"<hex-digest>","salt":"pepper","candidates":["candidate1","candidate2"]}`; candidate arrays are capped at 250,000 entries.
 - `POST /api/identify` with JSON `{"value":"..."}`
 
 The API intentionally refuses non-loopback bind addresses until a remote authentication layer is implemented.
@@ -54,6 +56,6 @@ The API intentionally refuses non-loopback bind addresses until a remote authent
 
 The current native digest core includes MD4, MD5, NTLM, SHA-1, SHA-2, SHA-3, RIPEMD-160 and BLAKE2b/BLAKE2s, plus mixed-format dictionary hashlist parsing/search.
 
-This is an incremental backend, not full Python/Rust parity yet. It does **not** currently implement adaptive bcrypt/sha512crypt/phpass, LM, external-salt formats, pause/resume/checkpoint recovery, remote authenticated hosting, or the Python dashboard UI. It supports bounded dictionary and brute-force searches only for the digest formats listed above. Encrypted audit storage and filtered CSV/JSON history export are compatible with Python, but full feature parity is not complete. Continue using the Python backend for the unsupported features.
+This is an incremental backend, not full Python/Rust parity yet. It supports bounded single-target dictionary checks for the eight explicit fast salted formats (`md5`, `sha1`, `sha256`, and `sha512`, with password+salt or salt+password ordering). The CLI requires `--salt` and stores it in the SQLite `salt_used` audit field; salted formats are intentionally excluded from mixed hashlist mode. It does **not** currently implement adaptive bcrypt/sha512crypt/phpass, LM, pause/resume/checkpoint recovery, remote authenticated hosting, or the Python dashboard UI. Brute-force search remains limited to unsalted digest formats. Encrypted audit storage and filtered CSV/JSON history export are compatible with Python, but full feature parity is not complete. Continue using the Python backend for the unsupported features.
 
 The Rust crate is deliberately isolated so adding it does not replace or alter the existing Python engine.
