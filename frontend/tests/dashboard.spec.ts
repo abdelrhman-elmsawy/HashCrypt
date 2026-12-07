@@ -326,13 +326,13 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
     if (path === "/api/v1/wordlists" && method === "POST") {
       const payload = request.postDataJSON();
       expect(payload.name).toBe("team-audit.txt");
-      expect(payload.content).toContain("alpha\\nbeta");
+      expect(payload.content).toContain("alpha\nbeta");
       saved = { id: wordlistId, name: "team-audit.txt", bytes: 11, entries: 2 };
       await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ api_version: 1, ...saved }) }); return;
     }
     if (path === "/api/v1/wordlists/" + wordlistId && method === "GET") {
       await route.fulfill({ status: 200, contentType: "application/json",
-        body: JSON.stringify({ api_version: 1, ...saved, content: "alpha\\nbeta\\n" }) }); return;
+        body: JSON.stringify({ api_version: 1, ...saved, content: "alpha\nbeta\n" }) }); return;
     }
     if (path === "/api/v1/wordlists/" + wordlistId && method === "DELETE") {
       saved = null; await route.fulfill({ status: 204, body: "" }); return;
@@ -341,10 +341,12 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
       body: JSON.stringify({ api_version: 1, error: "Unmocked API route: " + method + " " + path }) });
   });
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Wordlists" })).toBeVisible();
+  await expect(page.locator(".wordlist-dropzone input")).toBeVisible();
   await page.locator(".wordlist-dropzone input").setInputFiles({
-    name: "team-audit.txt", mimeType: "text/plain", buffer: Buffer.from("alpha\\nbeta\\n")
+    name: "team-audit.txt", mimeType: "text/plain", buffer: Buffer.from("alpha\nbeta\n")
   });
-  await expect(page.locator(".wordlist-loaded")).toBeVisible();
+  await expect(page.getByText("team-audit.txt", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save to server library" })).toBeVisible();
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.getByText("Saved team-audit.txt to the server library.")).toBeVisible();
