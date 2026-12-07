@@ -21,9 +21,10 @@ This document records the API shapes currently implemented on `main` and defines
 | Method | Path | Purpose | Shared request/response |
 |---|---|---|---|
 | GET | `/api/v1/formats` | Read the server-authoritative format catalog through a versioned envelope | Response: `{api_version: 1, backend: string, formats: Format[]}`. The catalog entries preserve backend capability metadata; do not assume capability parity solely from matching names. |
+| POST | `/api/v1/hash` | Compute a raw or explicit pass/salt digest | Request: `{algorithm: string, value: string, salt?: string}`; response: `{api_version: 1, algorithm: string, digest: string}`. Both backends enforce 65,536-byte input and 1,024-byte salt bounds; adaptive/LM formats are not included in this endpoint. |
 | POST | `/api/v1/identify` | Identify a raw hexadecimal digest using a backend-neutral shape | Request: `{hash: string}`; response: `{input: string, candidates: string[], ambiguous: boolean}`. Both implementations reject empty, non-hexadecimal, or over-512-character input. Candidate lists contain only formats supported by the selected backend's raw-digest identifier. |
 
-This is the first shipped v1 compatibility endpoint. Other normalized routes in this document remain a frontend-adapter proposal until implemented and tested on both backends.
+The shipped v1 compatibility endpoints are listed above. Other normalized routes in this document remain a frontend-adapter proposal until implemented and tested on both backends.
 
 ### Shared routes
 
@@ -31,6 +32,7 @@ This is the first shipped v1 compatibility endpoint. Other normalized routes in 
 |---|---|---|---|---|
 | GET | `/healthz` | Yes | Yes | Python returns `{status}`; Rust returns `{status, backend}`. |
 | GET | `/api/formats` | Yes | Yes | Both return a `formats` array; metadata differs. |
+| POST | `/api/hash` | No | Yes | Legacy Rust-only JSON digest route; use the shared v1 route for new clients. |
 
 ### Python dashboard routes
 
