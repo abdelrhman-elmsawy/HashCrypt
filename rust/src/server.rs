@@ -353,7 +353,9 @@ async fn run_job(id: String) {
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             continue;
         };
-        let verification = verify_job_candidate(&algorithm, &target, salt.as_deref(), &candidate);
+        let verification = tokio::task::spawn_blocking(move || {
+            verify_job_candidate(&algorithm, &target, salt.as_deref(), &candidate)
+        }).await.map_err(|error| error.to_string()).and_then(|result| result);
         let mut store = job_store().lock().await;
         let Some(job) = store.get_mut(&id) else { return; };
         if job.status == JobStatus::Cancelled {
