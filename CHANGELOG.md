@@ -14,6 +14,7 @@ All notable HashCrypt changes are documented here.
 - Bounded multipart wordlist and hashlist uploads to private local storage, with UTF-8 validation, file/entry limits, random filenames, and restrictive permissions.
 - Dashboard hashlist pause/resume and restart-safe checkpoints. Checkpoints store verified candidate offsets and indexes, not recovered plaintext.
 - Cross-platform `setup`, `serve`, and `uninstall` scripts for Python, Rust, or both backends on Linux and Windows; uninstall removes build artifacts only.
+- Rust CLI `clear-history` command clears audit sessions and cached wordlist metadata transactionally from the shared SQLite database.
 
 ### Improved
 - Mixed-algorithm Hashlist parsing with algorithm-qualified lines (algorithm:hash), optional fallback algorithm for legacy bare-hash files, and per-target algorithm metadata in CLI, Dashboard results, and SQLite history.
