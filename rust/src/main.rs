@@ -4,7 +4,9 @@ mod server;
 use anyhow::{anyhow, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use hashcrypt_rs::{
-    digest_hex, identify_hash, parse_hashlist, search_hashlist, HashTarget, FORMATS,
+    brute_force_keyspace_size, digest_hex, identify_hash, parse_hashlist,
+    search_bruteforce, search_hashlist, HashTarget, DEFAULT_CANDIDATE_BUDGET,
+    MAX_CANDIDATE_BUDGET, FORMATS,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -45,8 +47,15 @@ enum Command {
         target: String,
         #[arg(short, long)]
         algo: String,
-        #[arg(short, long)]
-        wordlist: PathBuf,
+        #[arg(short, long, required_unless_present = "brute", conflicts_with = "brute")]
+        wordlist: Option<PathBuf>,
+        /// Optional brute-force charset. Use --lengths MIN MAX to bound its keyspace.
+        #[arg(short = 'b', long)]
+        brute: Option<String>,
+        #[arg(long, num_args = 2, value_names = ["MIN", "MAX"], default_values_t = [1usize, 6usize])]
+        lengths: Vec<usize>,
+        #[arg(long, default_value_t = DEFAULT_CANDIDATE_BUDGET)]
+        max_candidates: usize,
         /// Encrypt recovered plaintext with the shared HCPT format before storing it.
         #[arg(long)]
         encrypt_plaintext: bool,
@@ -254,6 +263,62 @@ fn export_history(
     Ok(())
 }
 
+fn execute_bruteforce(
+    algorithm: &str,
+    target: &str,
+    charset: &str,
+    lengths: &[usize],
+    candidate_budget: usize,
+    database_path: Option<&Path>,
+    encrypt_plaintext: bool,
+) -> Result<()> {
+    if lengths.len() != 2 {
+        return Err(anyhow!("--lengths requires MIN and MAX"));
+    }
+    let result = search_bruteforce(
+        algorithm, target, charset, lengths[0], lengths[1], candidate_budget,
+    )?;
+    let canonical = hashcrypt_rs::normalize_algorithm(algorithm)?;
+    let target_record = parse_hashlist(&format!("{canonical}:{target}"), None)?
+        .into_iter().next().ok_or_else(|| anyhow!("invalid target"))?;
+    let passphrase = if encrypt_plaintext && !result.matches.is_empty() {
+        Some(encryption_passphrase()?)
+    } else {
+        None
+    };
+    let connection = open_audit(database_path)?;
+    let recovered = result.matches.first();
+    db::log_audit(
+        &connection,
+        &target_record.algorithm,
+        &target_record.target,
+        "bruteforce",
+        recovered.is_some(),
+        result.attempts,
+        result.total_candidates,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps,
+        None,
+        recovered.map(|item| item.candidate.as_str()),
+        passphrase.as_deref(),
+    )?;
+    if let Some(item) = recovered {
+        println!(
+            "[recovered] {}:{} -> {} (candidate #{})",
+            item.algorithm, item.target, item.candidate, item.candidate_index + 1
+        );
+    } else {
+        println!("[not recovered] {}:{}", target_record.algorithm, target_record.target);
+    }
+    println!(
+        "{} candidates checked in {:.3}s ({:.1} candidates/s)",
+        result.attempts,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps
+    );
+    Ok(())
+}
+
 fn execute_search(
     targets: Vec<HashTarget>,
     wordlist_path: &Path,
@@ -329,12 +394,27 @@ async fn run() -> Result<()> {
         Command::Identify { value } => {
             println!("{}", serde_json::to_string_pretty(&identify_hash(&value))?);
         }
-        Command::Crack { target, algo, wordlist, db: db_path, encrypt_plaintext } => {
-            let normalized = hashcrypt_rs::normalize_algorithm(&algo)?;
-            let targets = parse_hashlist(&format!("{normalized}:{target}"), None)?;
-            execute_search(
-                targets, &wordlist, db_path.as_deref(), "dictionary", encrypt_plaintext,
-            )?;
+        Command::Crack {
+            target, algo, wordlist, brute, lengths, max_candidates,
+            db: db_path, encrypt_plaintext,
+        } => {
+            if max_candidates == 0 || max_candidates > MAX_CANDIDATE_BUDGET {
+                return Err(anyhow!("candidate budget must be between 1 and 10,000,000"));
+            }
+            if let Some(charset) = brute {
+                execute_bruteforce(
+                    &algo, &target, &charset, &lengths, max_candidates,
+                    db_path.as_deref(), encrypt_plaintext,
+                )?;
+            } else if let Some(wordlist) = wordlist {
+                let normalized = hashcrypt_rs::normalize_algorithm(&algo)?;
+                let targets = parse_hashlist(&format!("{normalized}:{target}"), None)?;
+                execute_search(
+                    targets, &wordlist, db_path.as_deref(), "dictionary", encrypt_plaintext,
+                )?;
+            } else {
+                return Err(anyhow!("provide --wordlist or --brute"));
+            }
         }
         Command::Hashlist { file, wordlist, algo, db: db_path, encrypt_plaintext } => {
             if fs::metadata(&file)?.len() > 10 * 1024 * 1024 {
