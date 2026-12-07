@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering}},
-    time::Instant,
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::Mutex;
 
@@ -478,7 +478,11 @@ async fn insert_job(
     attempts: usize,
     matched: Option<hashcrypt_rs::HashMatch>,
 ) -> Result<JobCreatedResponse, (StatusCode, String)> {
-    let id = format!("hc-{}", NEXT_JOB_ID.fetch_add(1, Ordering::Relaxed));
+    let epoch_nanos = SystemTime::now().duration_since(UNIX_EPOCH)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+        .as_nanos();
+    let sequence = NEXT_JOB_ID.fetch_add(1, Ordering::Relaxed);
+    let id = format!("hc-{epoch_nanos}-{sequence}");
     let total_candidates = candidates.len();
     let status = if matched.is_some() || next_index >= total_candidates {
         JobStatus::Completed
