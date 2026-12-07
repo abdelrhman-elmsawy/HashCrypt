@@ -75,7 +75,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
     });
   };
 
-  return <section className="jobs-workspace" aria-labelledby="jobs-heading">
+  return <section className="jobs-workspace" id="audit-jobs" aria-labelledby="jobs-heading">
     <div className="section-heading"><div><div className="eyebrow">OPERATIONS</div><h2 id="jobs-heading">Audit Jobs</h2><p>Inspect job progress and use only the lifecycle operations supported by the connected backend.</p></div><button className="refresh-button" type="button" onClick={onRefresh} disabled={loading || !!busy}>Refresh jobs</button></div>
     <div className="jobs-grid">
       <section className="panel" aria-labelledby="jobs-list-heading">
@@ -106,7 +106,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
               {capabilities?.checkpoint && <button className="secondary-button" type="button" onClick={refreshCheckpoint} disabled={!!busy}>Load checkpoint</button>}
             </div>
             {checkpoint && <div className="checkpoint-card"><strong>Checkpoint v{checkpoint.version}</strong><p>{checkpoint.next_index} of {checkpoint.total_candidates} candidates completed. Fingerprint: <code>{checkpoint.candidate_fingerprint}</code></p></div>}
-          </div> : <p className="empty-state">Detailed status is not available for this job yet. Checkpoint retrieval may still be available.</p>}
+          </div> : <><p className="empty-state">Detailed status is not available for this job. A persisted checkpoint may still be available.</p>{capabilities?.checkpoint && <button className="secondary-button" type="button" onClick={refreshCheckpoint} disabled={!!busy}>Load checkpoint</button>}</>}
         </div>
       </section>
     </div>
