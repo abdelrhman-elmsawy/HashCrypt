@@ -43,7 +43,7 @@ The browser suite covers the desktop navigation, overview rendering, and mobile 
 - The overview and hash-analysis panels use the versioned backend adapter. The wider operational dashboard is still being migrated.
 - No live job counts or audit records are fabricated; the page clearly indicates that a backend is not configured.
 - The shared backend adapter remains the contract boundary for Python and Rust APIs.
-- Hash identification, digest calculation, capability-gated Audit Jobs, read-only Audit History, and local Wordlist import/validation are integrated. Persistent server-side wordlist management remains a later migration milestone.
+- Hash identification, digest calculation, capability-gated Audit Jobs, filtered Audit History with safe JSON export, and persistent server-side Wordlist management are integrated.
 - The existing Flask dashboard remains the supported application until the new frontend has complete API parity, browser coverage, packaging, and release validation.
 
 
@@ -54,7 +54,7 @@ The dashboard uses the same adapter source as the existing Flask dashboard. The 
 - By default, API requests use the same origin as the frontend.
 - During local development, Astro proxies `/api/*` to the Rust service at `127.0.0.1:5001`.
 - To point the built frontend at another v1 API origin, set `PUBLIC_HASHCRYPT_API_URL` at build time (for example, `https://127.0.0.1:5001`).
-- The overview reads `GET /api/v1/formats` and `GET /api/v1/jobs`. Hash analysis uses `POST /api/v1/identify` and `POST /api/v1/hash`. Audit Jobs uses the versioned lifecycle endpoints only when the backend advertises the matching capability. Audit History uses Rust `GET /api/v1/history` and the existing Python `GET /history` route.
+- The overview reads `GET /api/v1/formats` and `GET /api/v1/jobs`. Hash analysis uses `POST /api/v1/identify` and `POST /api/v1/hash`. Audit Jobs uses the versioned lifecycle endpoints only when the backend advertises the matching capability. Audit History uses Rust `GET /api/v1/history` and the existing Python `GET /history` route. Filtered JSON export uses `GET /api/v1/history/export` on both backends and is capped at 1,000 safe rows.
 - Do not put bearer tokens in `PUBLIC_*` environment variables or static build output. Authenticated deployment needs a server-side session/proxy design before enabling credentials.
 
 
@@ -65,7 +65,7 @@ The new Audit Jobs workspace can create a job, inspect its live detail, and paus
 
 ## Audit History
 
-The new history view supports algorithm, result, hash-text, date-range, and row-count filters. It displays session metadata and Rust aggregate statistics where available. Plaintext values, encrypted payloads, and local paths are excluded from the new UI. History deletion and export remain in the legacy dashboard pending a separate safe API migration.
+The new history view supports algorithm, result, hash-text, date-range, and row-count filters. It displays session metadata and Rust aggregate statistics where available. Plaintext values, encrypted payloads, and local paths are excluded from the new UI. Filtered JSON export is available from the history view. The versioned export contract strips plaintext, encrypted payloads, local wordlist paths, salts, and user notes before returning data. History clearing remains pending a separately reviewed API migration.
 
 
 ## Wordlist library
