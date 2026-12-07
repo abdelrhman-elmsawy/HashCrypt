@@ -547,6 +547,37 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_job_checkpoint_survives_database_reopen() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("restart-recovery.db");
+        let checkpoint = r#"{"version":1,"algorithm":"sha256","next_index":2,"attempts":2,"candidate_fingerprint":"stable-list-fingerprint"}"#;
+
+        {
+            let connection = open(Some(&path)).unwrap();
+            save_job_snapshot(
+                &connection, "hc-restart-recovery", "running", "sha256",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                5, 2, 2, false, checkpoint, None,
+            ).unwrap();
+        }
+
+        // Reopening the same on-disk database simulates a fresh server process.
+        let reopened = open(Some(&path)).unwrap();
+        let row = get_job_history(&reopened, "hc-restart-recovery")
+            .unwrap().expect("durable interrupted job snapshot");
+        assert_eq!(row.status, "running");
+        assert_eq!(row.next_index, 2);
+        assert_eq!(row.attempts, 2);
+        assert_eq!(row.total_candidates, 5);
+        assert_eq!(row.checkpoint_json, checkpoint);
+
+        let parsed: serde_json::Value = serde_json::from_str(&row.checkpoint_json).unwrap();
+        assert_eq!(parsed["next_index"], 2);
+        assert_eq!(parsed["candidate_fingerprint"], "stable-list-fingerprint");
+        assert!(!row.checkpoint_json.contains("candidate_plaintext"));
+    }
+
+    #[test]
     fn non_terminal_job_snapshots_do_not_create_audit_rows() {
         let directory = tempdir().unwrap();
         let connection = open(Some(&directory.path().join("running-job-audit.db"))).unwrap();
