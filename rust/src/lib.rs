@@ -344,6 +344,127 @@ pub fn search_bcrypt_wordlist(target: &str, words: &[String]) -> Result<SearchRe
 }
 
 pub const MAX_SHA512CRYPT_ROUNDS: u32 = 1_000_000;
+pub const MAX_PHPASS_ROUNDS: u32 = 13;
+
+const PHPASS_ALPHABET: &[u8; 64] =
+    b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+/// Validate a portable phpass target and return its logarithmic rounds.
+pub fn validate_phpass_target(target: &str) -> Result<u32> {
+    let bytes = target.as_bytes();
+    if !target.is_ascii() || bytes.len() != 34 {
+        return Err(anyhow!("phpass target must be exactly 34 ASCII bytes"));
+    }
+    if !bytes.starts_with(&[36, b'P', 36]) && !bytes.starts_with(&[36, b'H', 36]) {
+        return Err(anyhow!("phpass target must use the portable P or H identifier"));
+    }
+    let cost_index = PHPASS_ALPHABET.iter()
+        .position(|value| *value == bytes[3])
+        .ok_or_else(|| anyhow!("phpass rounds character is invalid"))?;
+    let rounds = cost_index as u32 + 3;
+    if !(7..=MAX_PHPASS_ROUNDS).contains(&rounds) {
+        return Err(anyhow!("phpass rounds must be between 7 and 13"));
+    }
+    let valid_crypt64 = |value: &[u8]| {
+        value.iter().all(|byte| PHPASS_ALPHABET.contains(byte))
+    };
+    if !valid_crypt64(&bytes[4..12]) {
+        return Err(anyhow!("phpass salt must contain eight crypt-base64 characters"));
+    }
+    if !valid_crypt64(&bytes[12..34]) {
+        return Err(anyhow!("phpass checksum contains invalid crypt-base64 characters"));
+    }
+    Ok(rounds)
+}
+
+fn encode_phpass64(input: &[u8]) -> String {
+    let mut output = String::with_capacity(22);
+    let mut index = 0usize;
+    while index < input.len() {
+        let mut value = input[index] as u32;
+        output.push(PHPASS_ALPHABET[(value & 0x3f) as usize] as char);
+        if index + 1 < input.len() {
+            value |= (input[index + 1] as u32) << 8;
+        }
+        output.push(PHPASS_ALPHABET[((value >> 6) & 0x3f) as usize] as char);
+        if index + 1 < input.len() {
+            if index + 2 < input.len() {
+                value |= (input[index + 2] as u32) << 16;
+            }
+            output.push(PHPASS_ALPHABET[((value >> 12) & 0x3f) as usize] as char);
+            if index + 2 < input.len() {
+                output.push(PHPASS_ALPHABET[((value >> 18) & 0x3f) as usize] as char);
+            }
+        }
+        index += 3;
+    }
+    output
+}
+
+/// Verify one candidate against a validated portable phpass target.
+pub fn verify_phpass_candidate(candidate: &str, target: &str) -> Result<bool> {
+    let rounds = validate_phpass_target(target)?;
+    let salt = &target.as_bytes()[4..12];
+    let mut initial = Md5::new();
+    initial.update(salt);
+    initial.update(candidate.as_bytes());
+    let mut digest = initial.finalize().to_vec();
+
+    for _ in 0..(1u32 << rounds) {
+        let mut state = Md5::new();
+        state.update(&digest);
+        state.update(candidate.as_bytes());
+        digest = state.finalize().to_vec();
+    }
+    Ok(encode_phpass64(&digest).as_bytes() == &target.as_bytes()[12..34])
+}
+
+/// Search one portable phpass target with the adaptive candidate budget.
+pub fn search_phpass_wordlist(target: &str, words: &[String]) -> Result<SearchResult> {
+    validate_phpass_target(target)?;
+    if words.len() > MAX_ADAPTIVE_CANDIDATES {
+        return Err(anyhow!("phpass search is limited to 128 candidates per run"));
+    }
+    let started = Instant::now();
+    let mut matched = None;
+    let mut attempts = 0usize;
+    for (index, candidate) in words.iter().enumerate() {
+        attempts += 1;
+        if verify_phpass_candidate(candidate, target)? {
+            matched = Some(HashMatch {
+                algorithm: "phpass".to_string(),
+                target: target.to_string(),
+                candidate: candidate.clone(),
+                candidate_index: index,
+            });
+            break;
+        }
+    }
+    let elapsed = started.elapsed();
+    let rate_hps = if elapsed.as_secs_f64() > 0.0 {
+        attempts as f64 / elapsed.as_secs_f64()
+    } else {
+        0.0
+    };
+    let unmatched = if matched.is_some() {
+        Vec::new()
+    } else {
+        vec![HashTarget {
+            algorithm: "phpass".to_string(),
+            target: target.to_string(),
+        }]
+    };
+    Ok(SearchResult {
+        matches: matched.into_iter().collect(),
+        unmatched,
+        attempts,
+        total_candidates: words.len(),
+        elapsed_ms: elapsed.as_millis(),
+        rate_hps,
+    })
+}
+
+
 
 /// Validate a SHA-512crypt Modular Crypt Format target and return its rounds.
 pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
@@ -660,6 +781,51 @@ mod tests {
         let target = digest_hex("sha512_224", b"hashcrypt-vector").unwrap().to_ascii_uppercase();
         assert!(verify_candidate("SHA-512/224", "hashcrypt-vector", &target).unwrap());
         assert!(!verify_candidate("SHA-512/224", "different", &target).unwrap());
+    }
+
+    #[test]
+    fn phpass_known_vector_and_bounded_dictionary_search_work() {
+        let delimiter = char::from(36);
+        let target = format!("{delimiter}P{delimiter}8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1");
+        assert_eq!(validate_phpass_target(&target).unwrap(), 13);
+        assert!(verify_phpass_candidate("password", &target).unwrap());
+        assert!(!verify_phpass_candidate("wrong", &target).unwrap());
+
+        let phpbb_target = format!("{delimiter}H{delimiter}{}", &target[3..]);
+        assert!(verify_phpass_candidate("password", &phpbb_target).unwrap());
+
+        let words = vec!["wrong".to_string(), "password".to_string(), "later".to_string()];
+        let result = search_phpass_wordlist(&target, &words).unwrap();
+        assert_eq!(result.attempts, 2);
+        assert_eq!(result.total_candidates, 3);
+        assert_eq!(result.matches[0].candidate, "password");
+        assert_eq!(result.matches[0].candidate_index, 1);
+        assert!(result.unmatched.is_empty());
+    }
+
+    #[test]
+    fn phpass_rejects_malformed_targets_and_excessive_rounds() {
+        let delimiter = char::from(36);
+        let target = format!("{delimiter}P{delimiter}8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1");
+        let too_many_rounds = format!("{delimiter}P{delimiter}9{}", &target[4..]);
+        let malformed = [
+            "not-a-phpass-hash".to_string(),
+            format!("{delimiter}S{delimiter}{}", &target[3..]),
+            too_many_rounds,
+            format!("{delimiter}P{delimiter}8short{}", &target[12..]),
+            format!("{delimiter}P{delimiter}8ohUJ.1sd{}", &"!".repeat(22)),
+        ];
+        for value in malformed {
+            assert!(validate_phpass_target(&value).is_err(), "accepted {value}");
+        }
+    }
+
+    #[test]
+    fn phpass_search_rejects_candidate_budget_overrun() {
+        let delimiter = char::from(36);
+        let target = format!("{delimiter}P{delimiter}8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1");
+        let words = vec!["password".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
+        assert!(search_phpass_wordlist(&target, &words).is_err());
     }
 
     #[test]
