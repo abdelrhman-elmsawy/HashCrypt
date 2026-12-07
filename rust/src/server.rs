@@ -1214,6 +1214,7 @@ mod tests {
             total_candidates: 2,
             attempts: 1,
             candidate_fingerprint: candidate_fingerprint(&candidates).unwrap(),
+            found: false,
             matched: None,
         };
         let response = router().oneshot(
@@ -1248,6 +1249,35 @@ mod tests {
         assert_eq!(final_state["attempts"], 2);
         assert_eq!(final_state["matched"], true);
         assert_eq!(final_state["matched_candidate"], "password");
+    }
+
+    #[tokio::test]
+    async fn job_resume_rejects_persisted_match_without_candidate_plaintext() {
+        let candidates = vec!["password".to_string()];
+        let checkpoint = JobCheckpoint {
+            version: 1,
+            algorithm: "sha256".to_string(),
+            target: hashcrypt_rs::digest_hex("sha256", b"password").unwrap(),
+            salt: None,
+            next_index: 1,
+            total_candidates: 1,
+            attempts: 1,
+            candidate_fingerprint: candidate_fingerprint(&candidates).unwrap(),
+            found: true,
+            matched: None,
+        };
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/jobs/resume")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "checkpoint": checkpoint,
+                    "candidates": candidates
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
     }
 
     #[tokio::test]
