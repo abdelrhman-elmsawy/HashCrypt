@@ -1,44 +1,62 @@
 # HashCrypt feature parity review
 
-Reviewed on 2026-12-06 against [xismail606/Hash-Cracker](https://github.com/xismail606/Hash-Cracker).
+Reviewed on 2026-12-07 against [xismail606/Hash-Cracker](https://github.com/xismail606/Hash-Cracker), including its Python package, Astro/React frontend, Rust workspace, API contracts, and implementation specs.
 
-This is a capability comparison, not a directive to copy the reference implementation. HashCrypt keeps its existing Python package, Flask dashboard, SQLite store, CLI, and MIT license.
+This is a behavior-level comparison, not a directive to copy the reference architecture or its branding. HashCrypt retains its Python package, Flask dashboard, SQLite store, CLI, and MIT license. Features are counted as implemented only where the corresponding behavior exists in the target repository; a similarly named module or a catalog entry alone is not parity.
 
-## Already implemented in HashCrypt
+## Feature matrix
 
-- Hash identification and explicit algorithm selection for ambiguous digest shapes.
-- Dictionary and bounded brute-force audits.
-- MD5, MD4, NTLM, LM, SHA-1/SHA-2/SHA-3, BLAKE2, and RIPEMD-160 support.
-- Eight explicit salted fast-hash formats.
-- Bounded Passlib-backed bcrypt, sha512crypt, and phpass verification.
-- Mixed-algorithm multi-target hashlist audits with algorithm-qualified targets, shared candidate accounting, LM half-hash support, and per-target history records. Adaptive formats remain single-target; salted formats retain the legacy single-algorithm hashlist workflow.
-- Dictionary mutation rules with candidate limits.
-- Benchmark, progress rate, ETA, pause/resume, stop, and crash-safe dashboard checkpoints.
-- CSV/JSON history export, history filtering, aggregate statistics, and dashboard analytics.
-- Optional encrypted retention of recovered plaintext.
-- Dark/light dashboard themes and a Windows portable launcher.
-- CI coverage across Python 3.9–3.13 and Windows compatibility jobs.
+| Reference capability | HashCrypt Python / dashboard | HashCrypt Rust backend | Parity |
+|---|---|---|---|
+| Hash identification and explicit selection | Implemented, including ambiguity handling | Basic digest-shape identification and explicit digest selection | Python: yes; Rust: partial |
+| Fast digest algorithms (MD4, MD5, NTLM, SHA family, SHA-3, BLAKE2, RIPEMD-160) | Implemented | Implemented for the formats listed by `rust/src/lib.rs` | Yes for listed Rust formats |
+| LM | Implemented, including half-hash comparison | Not implemented | Python only |
+| Salted fast hashes (password+salt / salt+password) | Eight explicit formats plus manual salt handling | Not implemented | Python only |
+| Adaptive hashes (bcrypt, sha512crypt, phpass) | Optional Passlib-backed verification with work-factor and candidate limits | Not implemented | Python only |
+| Dictionary and brute-force search | Implemented | Implemented for digest formats | Python: yes; Rust: partial |
+| Mixed-algorithm multi-target hashlist | Implemented in Python CLI and dashboard | Implemented for Rust digest formats | Partial parity (format restrictions differ) |
+| Adaptive/salted formats in a hashlist | Intentionally restricted; adaptive remains single-target and salted hashlist uses its documented legacy flow | Not implemented | Not at parity |
+| Mutation rules | Implemented with deduplication and a 250,000-candidate ceiling | Not implemented in current Rust crate | Python only |
+| Candidate budgets | Implemented; default 1,000,000, hard maximum 10,000,000 | Implemented for Rust candidate search | Yes, with interface differences |
+| Progress, throughput, ETA, benchmark | CLI/dashboard progress and benchmark implemented | CLI search metrics exist; dedicated parity benchmark surface is incomplete | Partial |
+| Cancel / pause / resume | Dashboard supports cooperative cancel and pause/resume | No Rust audit-job lifecycle endpoints | Python only |
+| Crash-safe checkpoint and restart recovery | Dashboard checkpoint/restore implemented for supported Python jobs | No Rust checkpoint/recovery implementation | Python only |
+| SQLite audit history, filtering, stats, CSV/JSON export, clear-all | Implemented | Shared SQLite history, stats, export, and clear-history commands implemented | Broad parity; verify edge-case schema parity |
+| Encrypted retained plaintext | Optional AES-GCM in Python | HCPT v1 AES-GCM envelope compatibility implemented for Rust CLI storage | Broad parity; API unlock/session parity incomplete |
+| Optional password-protected remote dashboard | Supported by Python server configuration | Rust API binds loopback by default and has no remote authentication | Python only |
+| API formats catalog | Python server-authoritative catalog | Rust catalog endpoint exists, but describes only its limited digest formats | Partial |
+| Astro/React/Tailwind dashboard with reusable components | Flask server-rendered templates and static JS/CSS | No component frontend | Not at parity |
+| Component/browser-level frontend tests | Python/backend and inline JS checks | Rust unit/API tests exist for current narrow surface | Not at parity |
+| Packaging, setup, serve, uninstall scripts | Python and Rust scripts exist in target repository | Basic scripts exist; validate full portable/release parity separately | Partial |
 
-## Reference capabilities not yet at parity
+## Confirmed HashCrypt features
 
-| Reference capability | HashCrypt status | Recommended treatment |
-|---|---|---|
-| Mixed-algorithm hashlist in one candidate pass | Implemented in Python CLI and Flask dashboard; each target records its own algorithm | Add browser-level coverage and retain exact candidate-based accounting as formats evolve |
-| Adaptive hashes inside a hashlist | Not implemented | Keep excluded until a safe, explicit per-target candidate budget and runtime model are designed |
-| React/Astro component-based dashboard | Current dashboard is server-rendered Flask HTML with a large inline CSS/JS template | Consider a separately built frontend only after API contracts and packaging are stabilized |
-| Rust backend alongside Python | Not implemented | Treat as a separate major milestone; require Python/Rust parity tests before exposing backend selection |
-| Cross-backend shared audit database and encryption parity | Not applicable until a second backend exists | Design storage migrations and encrypted-value compatibility before implementation |
-| Dedicated frontend component/unit test suite | Current CI validates inline dashboard JavaScript syntax and backend self-tests | Add browser-level/component tests as part of any frontend extraction |
+The current Python product already includes:
+- Hash identification, dictionary search, bounded brute-force, and mixed-algorithm hashlist processing.
+- MD4, MD5, NTLM, LM, SHA-1/SHA-2/SHA-3, BLAKE2, and RIPEMD-160.
+- Eight explicit salted fast-hash formats and optional bounded bcrypt, sha512crypt, and phpass verification.
+- Mutation rules, candidate budgets, progress/ETA, benchmark, cancellation, pause/resume, and crash-safe dashboard checkpoints.
+- SQLite audit history, filtering, aggregate statistics, CSV/JSON export, clear-all, and optional AES-GCM encrypted plaintext retention.
+- Flask dashboard, manual light/dark theme, local uploads with size limits, optional password-protected remote mode, and Windows portable launcher.
 
-## Launcher behavior
+The current Rust crate is a useful second implementation, but it is not yet a full parity backend. It includes a digest engine, hashlist/dictionary/brute-force commands, SQLite history/export/clear commands, HCPT v1 encryption, and a small Axum API for health, format catalog, hashing, and identification. Its current catalog and API must not be presented as supporting adaptive or salted formats, LM, or resumable web jobs.
 
-`Start-HashCrypt.bat` is shipped in the Windows portable ZIP beside `hashcrypt.exe`. It checks the local health endpoint, reuses an already-running HashCrypt dashboard, otherwise starts the bundled executable and opens the browser after readiness.
+## Remaining implementation work (priority order)
 
-## Quality gates for the next implementation phases
+1. **Rust format parity:** add LM, explicit salted formats, bcrypt, sha512crypt, and phpass using bounded work factors and candidate budgets; add shared Python/Rust known-answer vectors for every format.
+2. **Rust job lifecycle:** add audit submission/status, cancel, pause/resume, persisted checkpoints, and restart recovery; verify candidate accounting and source-file integrity.
+3. **Rust API security:** add session/CSRF protection for state-changing endpoints and an explicit authenticated remote mode before allowing non-loopback binding. Keep loopback-only as the safe default.
+4. **Backend selection:** define one stable backend interface and configuration, and run the same contract tests against Python and Rust before exposing a user-facing switch.
+5. **Frontend architecture:** only then extract the dashboard into Astro/React/Tailwind, preserving the existing local/offline workflow, API behavior, accessibility, responsive layout, theme preference, and upload limits.
+6. **Release validation:** test Windows/Linux packages, setup/serve/uninstall flows, and release artifacts end-to-end.
 
-1. Mixed-algorithm hashlist: complete CI validation across supported Python and Windows versions, then add additional regression vectors for less-common formats.
-2. Dashboard architecture: preserve the existing API, keyboard accessibility, responsive layouts, theme preference, and offline/local operation.
-3. Rust backend: implement only after the Python behavior is frozen; require shared test vectors, storage migration tests, and cross-backend parity for every supported format.
-4. Release engineering: test Windows portable ZIP contents and launcher startup in CI; keep version metadata and workflow labels synchronized.
+## CI status at review time
 
-Only implement capabilities that can be validated end-to-end. Do not claim Rust or React/Astro support until those components actually exist in HashCrypt.
+The latest observed GitHub Actions CI run for `main` (commit `78eeb8e16d1b52f628684c39788d14a13e6f3743`, 2026-12-07) completed successfully. This confirms the configured CI suite passed for that commit; it does not establish feature parity for capabilities that are not implemented.
+
+## Rules for future parity claims
+
+- Do not infer support from a README bullet, format label, or dependency alone; require an end-to-end implementation and tests.
+- Keep the Python implementation usable while Rust parity is developed.
+- Do not expose a Rust backend selector until the same behavior and storage semantics are covered by parity tests.
+- Preserve authorized-use messaging, bounded candidate budgets, local-first operation, and plaintext-retention safeguards.
