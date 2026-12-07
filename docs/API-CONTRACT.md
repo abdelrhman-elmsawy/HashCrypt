@@ -23,8 +23,9 @@ This document records the API shapes currently implemented on `main` and defines
 | GET | `/api/v1/formats` | Read the server-authoritative format catalog through a versioned envelope | Response: `{api_version: 1, backend: string, formats: Format[]}`. The catalog entries preserve backend capability metadata; do not assume capability parity solely from matching names. |
 | POST | `/api/v1/hash` | Compute a raw or explicit pass/salt digest | Request: `{algorithm: string, value: string, salt?: string}`; response: `{api_version: 1, algorithm: string, digest: string}`. Both backends enforce 65,536-byte input and 1,024-byte salt bounds; adaptive/LM formats are not included in this endpoint. |
 | POST | `/api/v1/identify` | Identify a raw hexadecimal digest using a backend-neutral shape | Request: `{hash: string}`; response: `{input: string, candidates: string[], ambiguous: boolean}`. Both implementations reject empty, non-hexadecimal, or over-512-character input. Candidate lists contain only formats supported by the selected backend's raw-digest identifier. |
+| GET | `/api/v1/jobs` | Read normalized job history/status | Response: `{api_version: 1, backend: string, jobs: Job[]}`. Python reports its single live dashboard job with `id: null`; Rust reports durable job-history entries with IDs. Interrupted Rust jobs remain marked `interrupted` after process restart. |
 
-All v1 validation failures use the JSON envelope `{api_version: 1, error: string}` on both backends. The shipped v1 compatibility endpoints are listed above. Other normalized routes in this document remain a frontend-adapter proposal until implemented and tested on both backends.
+All v1 validation failures use the JSON envelope `{api_version: 1, error: string}` on both backends. The shipped v1 compatibility endpoints are listed above. Versioned job creation, per-job status, controls, and checkpoint operations remain native-backend routes until a safe cross-backend lifecycle contract is implemented.
 
 ### Shared routes
 
@@ -163,4 +164,4 @@ Update this document alongside any API change that alters a listed route, field,
 
 ## 7. Next compatibility milestone: jobs
 
-The next server-contract milestone is a read-only normalized job listing on `/api/v1/jobs`, followed by versioned create/status/control/checkpoint operations only after both implementations can preserve their native lifecycle guarantees. Rust currently supports multiple ID-addressed asynchronous jobs with durable metadata/checkpoints; Python currently exposes one in-process dashboard job and its separate checkpoint workflow. The Python adapter must report an unavailable ID as `null` and must not imply durable multi-job support. Until the read-only contract is implemented and tested against both backends, clients should continue using the documented native job routes.
+The read-only normalized job listing is now implemented on both backends. Rust returns its durable job history and marks queued/running records as `interrupted` after restart; Python exposes its single live dashboard job and reports `id: null` because it has no equivalent durable job ID. This endpoint intentionally does not claim lifecycle parity. Versioned creation, per-job status, controls, and checkpoint operations are the next compatibility milestone.
