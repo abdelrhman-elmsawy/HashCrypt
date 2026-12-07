@@ -3500,6 +3500,15 @@ def t_dashboard_formats_and_clear_history():
                   response.status_code == 200 and payload.get("backend") == "python"
                   and {"md5", "sha256_pass_salt", "bcrypt"}.issubset(names))
 
+            v1_response = client.get("/api/v1/formats", base_url="http://127.0.0.1")
+            v1_payload = v1_response.get_json() or {}
+            v1_names = {item.get("name") for item in v1_payload.get("formats", [])}
+            check("v1 formats API exposes versioned catalog envelope",
+                  v1_response.status_code == 200
+                  and v1_payload.get("api_version") == 1
+                  and v1_payload.get("backend") == "python"
+                  and {"md5", "sha256_pass_salt", "bcrypt"}.issubset(v1_names))
+
             webapp._job.clear()
             webapp._job.update({"state": "running"})
             headers = {"Origin": "http://127.0.0.1"}
