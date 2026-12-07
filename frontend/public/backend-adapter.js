@@ -229,7 +229,7 @@
           capabilities: payload.capabilities,
           jobs: Object.freeze(payload.jobs.map((job) => normalizeJob(job, payload.backend)))
         });
-      }
+      },
 
       async getHistory(filters, backend) {
         const selectedBackend = backend || (await readCapabilities()).backend;
