@@ -1,0 +1,151 @@
+# HashCrypt API Contract
+
+**Status:** compatibility baseline and migration specification  
+**Scope:** Python Flask dashboard and Rust Axum API  
+**Version:** 1 (proposed canonical contract; not yet exposed as a versioned route)
+
+This document records the API shapes currently implemented on `main` and defines the compatibility rules for the next frontend integration. It does not claim that both backends already expose identical endpoints.
+
+## 1. Backend selection and compatibility
+
+- The Python Flask dashboard is the feature-rich legacy dashboard API. Its routes are mostly unversioned and several write operations use form fields.
+- The Rust service exposes a JSON API under `/api`, including asynchronous jobs and durable job metadata.
+- Both services expose `GET /healthz` and `GET /api/formats`, but response fields are not identical.
+- Existing routes and payloads are compatibility surfaces. Do not silently rename fields, change content types, or change status semantics while adding a frontend.
+- A future frontend should use a backend adapter. It must not infer capabilities from a backend name alone; use the format catalog and explicit capability fields.
+
+## 2. Current route inventory
+
+### Shared routes
+
+| Method | Path | Python Flask | Rust Axum | Notes |
+|---|---|---|---|---|
+| GET | `/healthz` | Yes | Yes | Python returns `{status}`; Rust returns `{status, backend}`. |
+| GET | `/api/formats` | Yes | Yes | Both return a `formats` array; metadata differs. |
+
+### Python dashboard routes
+
+| Method | Path | Purpose | Current request/response notes |
+|---|---|---|---|
+| POST | `/identify` | Identify a supplied hash | Accepts JSON `hash` or form `hash`; returns length, charset, best, crackable and candidate confidence data. |
+| POST | `/estimate` | Estimate brute-force keyspace | Form fields; returns algorithms, keyspace, budget and warning metadata. |
+| POST | `/crack` | Start a dashboard search | Form-based legacy operation; returns `{state: "running"}` on acceptance. |
+| POST | `/hashlist` | Start hash-list search | Form-based legacy operation; returns running state and target metadata. |
+| GET | `/status` | Read current dashboard job | Returns a dashboard snapshot including state, progress, percent and ETA when available. |
+| POST | `/pause`, `/resume`, `/stop` | Control the current dashboard job | Single in-process dashboard job; pause/resume return state metadata, stop returns `{ok: true}`. |
+| GET | `/checkpoint` | Inspect checkpoint availability | Legacy checkpoint response. |
+| POST | `/resume-checkpoint`, `/discard-checkpoint` | Resume or discard saved dashboard checkpoint | Legacy checkpoint workflow. |
+| GET | `/history` | Read audit history | Returns `{history, limit}`. |
+| POST | `/history/clear` | Clear audit history | Returns `{ok: true, ...}` on success. |
+| GET | `/stats`, `/reports` | Audit statistics and reports | Dashboard-specific response shapes. |
+| POST | `/benchmark` | Run bounded benchmark | Returns results and summary metadata. |
+
+### Rust JSON API routes
+
+| Method | Path | Purpose | Request/response |
+|---|---|---|---|
+| POST | `/api/hash` | Compute a supported digest | JSON `{algorithm, value, salt?}`; returns `{algorithm, digest}`. |
+| POST | `/api/identify` | Identify a hash | JSON `{value}`; returns identification metadata. |
+| POST | `/api/crack/salted` | Search salted digest candidates | JSON `{algorithm, target, salt, candidates}`. |
+| POST | `/api/crack/bcrypt` | Search bcrypt candidates | JSON `{target, candidates}`. |
+| POST | `/api/crack/sha512crypt` | Search SHA-512crypt candidates | JSON `{target, candidates}`. |
+| POST | `/api/crack/phpass` | Search PHPass candidates | JSON `{target, candidates}`. |
+| POST | `/api/crack/lm` | Search LM candidates | JSON `{target, candidates}`. |
+| GET, POST | `/api/jobs` | List or create asynchronous jobs | Creation JSON `{algorithm, target, salt?, candidates}`; returns job ID, status and candidate total. |
+| GET | `/api/jobs/:id` | Read job state | Returns status, progress indexes, attempts, match flag and optional result/error. |
+| POST | `/api/jobs/:id/pause`, `resume`, `cancel` | Control an asynchronous job | Returns the updated job status. |
+| GET | `/api/jobs/:id/checkpoint` | Read a portable checkpoint | Returns versioned checkpoint metadata. |
+| POST | `/api/jobs/resume` | Resume from a checkpoint | Requires checkpoint plus the exact candidate list bound to its fingerprint. |
+
+Rust job creation is bounded (1–250,000 candidates; each candidate and total request size are limited). Adaptive formats use the smaller configured adaptive candidate cap. The API does not persist candidate-list plaintext in checkpoints.
+
+## 3. Current differences that the adapter must handle
+
+1. **Hash input naming:** Python dashboard identification uses `hash`; Rust identification uses `value`.
+2. **Content type:** Python legacy search/estimate operations use form data; Rust operations use JSON.
+3. **Job model:** Python dashboard exposes one in-process job through `/status`; Rust exposes ID-addressed asynchronous jobs through `/api/jobs`.
+4. **Control vocabulary:** Python uses `/stop`; Rust uses per-job `/cancel`.
+5. **Status vocabulary:** Python dashboard states include dashboard-specific values such as `idle`, `starting`, `running`, `paused`, `stopping`, `done` and `aborted`. Rust job states are `queued`, `running`, `paused`, `completed`, `cancelled` and `failed`. These must not be conflated without an explicit mapping.
+6. **Format catalog:** Python includes a package `version` and per-format `base_algorithm` / `salt_position` where relevant. Rust includes `digest_length` and `supports_hashing`; it identifies the backend as Rust.
+7. **Error responses:** Python generally returns JSON `{error: string}` with an HTTP status. Rust handlers currently return framework responses for errors, commonly a status plus a string body. A normalized error envelope is not yet implemented.
+
+## 4. Canonical v1 contract for new frontend integration
+
+The frontend adapter should normalize both backends to these client-side shapes. This is an adapter contract, not a claim that the servers already return these exact envelopes.
+
+### Capabilities
+
+```json
+{
+  "backend": "python",
+  "version": "string-or-null",
+  "formats": [
+    {
+      "name": "sha256",
+      "label": "SHA-256",
+      "family": "sha2",
+      "mode": "digest",
+      "candidate_search": true,
+      "supports_hashing": true,
+      "supports_hashlist": true,
+      "candidate_limit": null,
+      "base_algorithm": null,
+      "salt_position": null
+    }
+  ]
+}
+```
+
+Optional values should be represented as `null` or omitted consistently by the adapter. Capability flags must come from the selected backend's catalog; do not manufacture support.
+
+### Normalized job
+
+```json
+{
+  "id": "backend-job-id",
+  "backend": "rust",
+  "status": "queued",
+  "algorithm": "sha256",
+  "progress": {
+    "completed": 0,
+    "total": 10,
+    "percent": 0
+  },
+  "attempts": 0,
+  "matched": false,
+  "error": null
+}
+```
+
+The adapter maps Python's single dashboard job to the same client-side shape only where the underlying fields are available. An unavailable job ID remains `null`; do not fabricate one.
+
+### Normalized error
+
+```json
+{
+  "error": {
+    "code": "request_failed",
+    "message": "Human-readable explanation"
+  }
+}
+```
+
+The adapter may translate existing `{error: "..."}` payloads and plain-text Rust error bodies into this client-side shape while preserving the original HTTP status. Stable machine-readable server error codes are a later server-side enhancement.
+
+## 5. Migration rules
+
+- Keep legacy Python routes operational until the new frontend has been integrated and exercised against both backends.
+- Introduce versioned routes only after request and response schemas are implemented and covered by tests; do not relabel existing routes as v1 prematurely.
+- Keep the Rust job lifecycle as the preferred multi-job interface. Do not emulate durable multi-job semantics in the Python single-job dashboard.
+- Never expose candidate plaintext in persisted checkpoints or audit metadata.
+- Keep candidate limits, request-size limits, local-host checks, same-origin protections and configured authentication in force.
+- Frontend code must handle unavailable features explicitly and must not silently fall back to a weaker or unbounded search mode.
+
+## 6. Source of truth
+
+The implementation remains authoritative:
+- `hashcrypt/webapp.py` — Python dashboard routes and response shapes.
+- `rust/src/server.rs` — Rust JSON routes, job lifecycle and format catalog.
+- `rust/src/db.rs` — durable Rust job metadata and checkpoint persistence.
+
+Update this document alongside any API change that alters a listed route, field, status or security requirement.
