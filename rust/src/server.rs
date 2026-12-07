@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Json, Path},
+    extract::{DefaultBodyLimit, Json, Path},
     http::StatusCode,
     routing::{get, post},
     Router,
@@ -732,6 +732,7 @@ pub fn router() -> Router {
         .route("/api/jobs/:id/:action", post(control_job))
         .route("/api/jobs/:id/checkpoint", get(job_checkpoint))
         .route("/api/jobs/resume", post(resume_job))
+        .layer(DefaultBodyLimit::max(72 * 1024 * 1024))
 }
 
 #[cfg(test)]
