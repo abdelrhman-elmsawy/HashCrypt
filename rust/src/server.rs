@@ -115,9 +115,9 @@ async fn formats() -> Json<FormatResponse> {
                 family: format_family(name),
                 mode: if salted { "salted" } else { "digest" },
                 digest_length: expected_hex_len(name).expect("registered formats have known lengths"),
-                candidate_search: !salted,
+                candidate_search: true,
                 supports_hashlist: !salted,
-                candidate_limit: None,
+                candidate_limit: if salted { Some(250_000) } else { None },
             }
         }).collect(),
     })
@@ -212,6 +212,11 @@ mod tests {
         let sha512_224 = formats.iter().find(|item| item["name"] == "sha512_224").unwrap();
         assert_eq!(sha512_224["label"], "SHA-512/224");
         assert_eq!(sha512_224["digest_length"], 56);
+        let salted = formats.iter().find(|item| item["name"] == "sha256_pass_salt").unwrap();
+        assert_eq!(salted["mode"], "salted");
+        assert_eq!(salted["candidate_search"], true);
+        assert_eq!(salted["supports_hashlist"], false);
+        assert_eq!(salted["candidate_limit"], 250_000);
     }
 
     #[tokio::test]
