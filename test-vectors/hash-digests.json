@@ -148,6 +148,16 @@
       "algorithm": "phpass",
       "password": "password",
       "target": "$P$8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1"
+    },
+    {
+      "algorithm": "bcrypt",
+      "password": "U*U",
+      "target": "$2a$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW"
+    },
+    {
+      "algorithm": "sha512crypt",
+      "password": "Hello world!",
+      "target": "$6$saltstring$svn8UoSVapNtMuq1ukKS4tPQd8iKwSMHWjl/O817G3uBnIFNjnQJuesI68u4OTLiBFdcbYEdFCoEOfaS35inz1"
     }
   ]
 }
