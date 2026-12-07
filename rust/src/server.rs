@@ -1538,6 +1538,39 @@ mod tests {
     use axum::{body::{to_bytes, Body}, http::Request};
     use tower::ServiceExt;
 
+    #[test]
+    fn wordlist_library_stores_lists_with_safe_names_and_deletes_by_opaque_id() {
+        let directory = tempfile::tempdir().unwrap();
+        let record = store_wordlist(directory.path(), "../../team list.txt", "# test\nalpha\nbeta\n\n").unwrap();
+        assert_eq!(record.name, "team-list.txt");
+        assert_eq!(record.entries, 2);
+        let listed = list_wordlists(directory.path()).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, record.id);
+        assert_eq!(listed[0].bytes, record.bytes);
+        delete_wordlist(directory.path(), &record.id).unwrap();
+        assert!(list_wordlists(directory.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn wordlist_library_rejects_invalid_or_oversized_content() {
+        let directory = tempfile::tempdir().unwrap();
+        assert!(store_wordlist(directory.path(), "empty.txt", "  \n# comment\n").is_err());
+        assert!(store_wordlist(directory.path(), "binary.txt", "alpha\0beta").is_err());
+        assert!(store_wordlist(directory.path(), "long.txt", &format!("{}\n", "x".repeat(4097))).is_err());
+        assert!(delete_wordlist(directory.path(), "../escape").is_err());
+        assert!(list_wordlists(directory.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn wordlist_library_does_not_follow_symlink_entries() {
+        let directory = tempfile::tempdir().unwrap();
+        let outside = tempfile::NamedTempFile::new().unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.path(), directory.path().join("wordlist-0123456789abcdef0123456789abcdef-link.txt")).unwrap();
+        assert!(list_wordlists(directory.path()).unwrap().is_empty());
+    }
+
     #[tokio::test]
     async fn v1_history_rejects_invalid_filters_with_versioned_errors() {
         let response = router().oneshot(
