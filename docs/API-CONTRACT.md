@@ -40,6 +40,8 @@ The dashboard currently uses the adapter for its server-authoritative format cat
 | POST | `/api/v1/jobs/:id/:action` | Control one Rust job | Actions: `pause`, `resume`, `cancel`; returns the updated job status. |
 | GET | `/api/v1/jobs/:id/checkpoint` | Read a Rust job checkpoint | Returns versioned checkpoint metadata; candidate plaintext is not embedded. |
 | POST | `/api/v1/jobs/resume` | Resume a Rust job from a validated checkpoint | Request: `{checkpoint: JobCheckpoint, candidates: string[]}`; response: `{id, status, total_candidates}`.
+| GET | `/api/v1/history` | Read filtered audit history | Returns `api_version`, `backend`, `limit`, aggregate stats, and safe history rows. |
+| GET | `/api/v1/history/export` | Export filtered audit history | Both backends return a versioned JSON envelope with up to 1,000 safe rows; sensitive fields are omitted server-side. |
 
 All v1 validation failures use the JSON envelope `{api_version: 1, error: string}` on both backends. The shipped v1 endpoints are listed above. `/api/v1/mutate` is currently Rust-only and must be capability-gated by clients. Rust exposes its existing job lifecycle handlers through the versioned `/api/v1/jobs...` routes while retaining the original `/api/jobs...` aliases for compatibility. Python advertises list-only job reads (`read_detail: false`); its dashboard-specific controls remain available only through the legacy dashboard routes. Clients must gate each operation using the explicit capability flags and must not assume lifecycle parity.
 
