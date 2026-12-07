@@ -91,6 +91,11 @@ enum Command {
         #[arg(long)]
         db: Option<PathBuf>,
     },
+    /// Delete all audit sessions and cached wordlist metadata.
+    ClearHistory {
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
     /// Export shared audit history to CSV or JSON.
     Export {
         #[arg(long, value_enum, default_value_t = ExportFormat::Csv)]
@@ -455,6 +460,11 @@ async fn run() -> Result<()> {
         Command::Stats { db: db_path } => {
             let connection = open_audit(db_path.as_deref())?;
             println!("{}", serde_json::to_string_pretty(&db::stats(&connection)?)?);
+        }
+        Command::ClearHistory { db: db_path } => {
+            let connection = open_audit(db_path.as_deref())?;
+            let (sessions, wordlists) = db::clear_history(&connection)?;
+            println!("Deleted {sessions} audit session(s) and {wordlists} wordlist record(s).");
         }
         Command::Export {
             format, output, limit, db: db_path, include_plaintext, decrypt_plaintext,
