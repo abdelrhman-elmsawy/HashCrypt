@@ -187,9 +187,9 @@ The normalized job listing now includes a required `capabilities` object with bo
 
 ## 8. Audit history read contract
 
-Rust exposes `GET /api/v1/history` with optional query parameters `algo`, `status` (`all`, `recovered`, `failed`), `q`, `from`, `to`, and `limit` (1–100). The response contains `api_version`, `backend`, `limit`, aggregate `stats`, and a newest-first `history` array. The v1 response deliberately omits plaintext values, encrypted payloads, local wordlist paths, salts, and user notes.
+Rust exposes `GET /api/v1/history` with optional query parameters `algo`, `status` (`all`, `recovered`, `failed`), `q`, `from`, `to`, and `limit` (1–100). The response contains `api_version`, `backend`, `limit`, aggregate `stats`, and a newest-first `history` array. The v1 response deliberately omits plaintext values, encrypted payloads, local wordlist paths, salts, and user notes. Both Rust and Python expose `GET /api/v1/history/export` with the same filters and a bounded `limit` (1–1,000). Its versioned JSON envelope contains export time, normalized filters, count, and safe history rows only; sensitive columns are excluded on the server before serialization.
 
-The frontend adapter normalizes the Rust v1 response and the existing Python `GET /history` response to the same safe history-row shape. Python history remains on its existing route during migration; its existing filter names are retained. The new frontend displays filters and read-only audit metadata and does not expose destructive history deletion or plaintext recovery.
+The frontend adapter normalizes the Rust v1 response and the existing Python `GET /history` response to the same safe history-row shape. The frontend supports filtered JSON export through the versioned export route. The export is capped at 1,000 rows and excludes plaintext, encrypted payloads, wordlist paths, salts, and user notes. History clearing remains a separate migration item.
 
 
 ## 9. Persistent wordlist library
