@@ -800,6 +800,38 @@ else:
             return jsonify(api_version=1, error="wordlist could not be stored safely"), 503
 
 
+    @app.route("/api/v1/wordlists/<wordlist_id>", methods=["GET"])
+    def api_v1_get_wordlist(wordlist_id):
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", wordlist_id):
+            return jsonify(api_version=1, error="invalid wordlist id"), 400
+        root = _dashboard_upload_root()
+        try:
+            if root.is_symlink():
+                return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
+            canonical_root = root.resolve(strict=True)
+            prefix = f"wordlist-{wordlist_id.lower()}-"
+            with os.scandir(canonical_root) as entries:
+                for entry in entries:
+                    if not entry.name.startswith(prefix) or not entry.is_file(follow_symlinks=False):
+                        continue
+                    info = entry.stat(follow_symlinks=False)
+                    if info.st_size > MAX_DASHBOARD_UPLOAD_BYTES:
+                        return jsonify(api_version=1, error="wordlist exceeds the 10 MiB size limit"), 413
+                    with open(entry.path, "r", encoding="utf-8") as stream:
+                        content = stream.read(MAX_DASHBOARD_UPLOAD_BYTES + 1)
+                    try:
+                        usable = _wordlist_library_entries(content)
+                    except ValueError:
+                        return jsonify(api_version=1, error="stored wordlist failed validation"), 503
+                    return jsonify(api_version=1, id=wordlist_id.lower(),
+                                   name=entry.name[len(prefix):], bytes=info.st_size,
+                                   entries=len(usable), content=content)
+            return jsonify(api_version=1, error="wordlist was not found"), 404
+        except (OSError, RuntimeError):
+            app.logger.exception("Wordlist library read failed")
+            return jsonify(api_version=1, error="wordlist could not be read safely"), 503
+
+
     @app.route("/api/v1/wordlists/<wordlist_id>", methods=["DELETE"])
     def api_v1_delete_wordlist(wordlist_id):
         if not re.fullmatch(r"[0-9a-fA-F]{32}", wordlist_id):
