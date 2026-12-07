@@ -1384,7 +1384,12 @@ def t_webapp():
     check("v1 jobs returns an empty normalized list when Python dashboard is idle",
           v1_jobs_idle.status_code == 200
           and v1_jobs_idle.get_json() == {
-              "api_version": 1, "backend": "python", "jobs": [],
+              "api_version": 1, "backend": "python",
+              "capabilities": {
+                  "read": True, "create": False, "pause": False,
+                  "resume": False, "cancel": False, "checkpoint": False,
+              },
+              "jobs": [],
           })
     webapp._job.clear()
     webapp._job.update({
@@ -1398,6 +1403,9 @@ def t_webapp():
           v1_jobs_running.status_code == 200
           and v1_jobs_payload.get("api_version") == 1
           and v1_jobs_payload.get("backend") == "python"
+          and v1_jobs_payload.get("capabilities", {}).get("read") is True
+          and v1_jobs_payload.get("capabilities", {}).get("create") is False
+          and v1_jobs_payload.get("capabilities", {}).get("pause") is False
           and len(v1_jobs) == 1
           and v1_jobs[0].get("id") is None
           and v1_jobs[0].get("status") == "running"
