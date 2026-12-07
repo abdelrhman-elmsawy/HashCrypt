@@ -60,9 +60,13 @@ test("adapter attaches an in-memory bearer token and uses configured origin", as
   const adapter = createBackendAdapter({
     baseUrl: "https://hashcrypt.example",
     token: "test-token",
-    fetchImpl: fakeFetch({ api_version: 1, backend: "python", jobs: [] }, 200, capture)
+    fetchImpl: fakeFetch({ api_version: 1, backend: "python", capabilities: {
+      read: true, create: false, pause: false, resume: false, cancel: false, checkpoint: false
+    }, jobs: [] }, 200, capture)
   });
-  await adapter.getJobs();
+  const jobs = await adapter.getJobs();
+  assert.equal(jobs.capabilities.read, true);
+  assert.equal(jobs.capabilities.create, false);
   assert.equal(capture.url, "https://hashcrypt.example/api/v1/jobs");
   assert.equal(capture.init.headers.Authorization, "Bearer test-token");
 });
@@ -88,4 +92,9 @@ test("invalid API envelopes and malformed identify responses are rejected", asyn
     fetchImpl: fakeFetch({ input: "abc", candidates: [42], ambiguous: false })
   });
   await assert.rejects(malformedIdentify.identify("abc"), /invalid shape/);
+
+  const missingCapabilities = createBackendAdapter({
+    fetchImpl: fakeFetch({ api_version: 1, backend: "python", jobs: [] })
+  });
+  await assert.rejects(missingCapabilities.getJobs(), /explicit lifecycle capabilities/);
 });
