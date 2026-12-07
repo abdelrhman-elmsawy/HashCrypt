@@ -1380,6 +1380,21 @@ def t_webapp():
     client = webapp.app.test_client()
     webapp._job.clear()
     webapp._job.update({"state": "idle"})
+    v1_digest = hashlib.sha256(b"contract-test").hexdigest()
+    v1_response = client.post("/api/v1/identify", json={"hash": v1_digest})
+    v1_payload = v1_response.get_json(silent=True) or {}
+    check("v1 identify returns the shared backend-neutral response shape",
+          v1_response.status_code == 200
+          and v1_payload.get("input") == v1_digest
+          and v1_payload.get("candidates", [None])[0] == "sha256"
+          and v1_payload.get("ambiguous") is True
+          and set(v1_payload) == {"input", "candidates", "ambiguous"})
+    invalid_v1_response = client.post("/api/v1/identify", json={"hash": "not-a-digest"})
+    check("v1 identify rejects non-hexadecimal input",
+          invalid_v1_response.status_code == 400)
+    malformed_v1_response = client.post("/api/v1/identify", json={"value": v1_digest})
+    check("v1 identify requires the canonical hash request field",
+          malformed_v1_response.status_code == 400)
     response = client.get("/")
     dashboard_html = response.get_data(as_text=True)
     health_response = client.get("/healthz")
