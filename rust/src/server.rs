@@ -2418,6 +2418,56 @@ mod tests {
         assert!(validate_checkpoint(&checkpoint, &candidates).is_ok());
     }
 
+    #[test]
+    fn checkpoint_validation_rejects_reordered_candidate_lists() {
+        let original = vec!["first".to_string(), "second".to_string(), "third".to_string()];
+        let reordered = vec!["second".to_string(), "first".to_string(), "third".to_string()];
+        let checkpoint = JobCheckpoint {
+            version: JOB_CHECKPOINT_VERSION,
+            algorithm: "sha256".to_string(),
+            target: "00".repeat(32),
+            salt: None,
+            next_index: 1,
+            total_candidates: original.len(),
+            attempts: 1,
+            candidate_fingerprint: candidate_fingerprint(&original).unwrap(),
+            found: false,
+            matched: None,
+        };
+
+        let error = validate_checkpoint(&checkpoint, &reordered).unwrap_err();
+        assert_eq!(error.0, StatusCode::BAD_REQUEST);
+        assert!(error.1.contains("ordered candidate list"));
+    }
+
+    #[test]
+    fn checkpoint_validation_rejects_tampered_progress_metadata() {
+        let candidates = vec!["first".to_string(), "second".to_string()];
+        let mut checkpoint = JobCheckpoint {
+            version: JOB_CHECKPOINT_VERSION,
+            algorithm: "sha256".to_string(),
+            target: "00".repeat(32),
+            salt: None,
+            next_index: 1,
+            total_candidates: candidates.len(),
+            attempts: 1,
+            candidate_fingerprint: candidate_fingerprint(&candidates).unwrap(),
+            found: false,
+            matched: None,
+        };
+
+        checkpoint.attempts = 0;
+        let error = validate_checkpoint(&checkpoint, &candidates).unwrap_err();
+        assert_eq!(error.0, StatusCode::BAD_REQUEST);
+        assert!(error.1.contains("progress metadata"));
+
+        checkpoint.attempts = 1;
+        checkpoint.next_index = checkpoint.total_candidates + 1;
+        let error = validate_checkpoint(&checkpoint, &candidates).unwrap_err();
+        assert_eq!(error.0, StatusCode::BAD_REQUEST);
+        assert!(error.1.contains("progress metadata"));
+    }
+
     #[tokio::test]
     async fn v1_formats_exposes_versioned_catalog_envelope() {
         let response = router().oneshot(
