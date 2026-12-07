@@ -94,10 +94,15 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
     return { ok: true, status: 200, json: async () => body };
   };
   const adapter = createBackendAdapter({ fetchImpl });
-  assert.equal((await adapter.createJob({
+  const created = await adapter.createJob({
     algorithm: "sha256", target: "abc", candidates: ["one", "two"]
-  })).id, "job-1");
-  assert.equal((await adapter.getJob("job-1")).status, "running");
+  });
+  assert.equal(created.id, "job-1");
+  assert.deepEqual(created.progress, { completed: 0, total: 2, percent: 0 });
+  assert.equal(created.backend, "rust");
+  const detail = await adapter.getJob("job-1");
+  assert.equal(detail.status, "running");
+  assert.deepEqual(detail.progress, { completed: 1, total: 2, percent: 50 });
   assert.equal((await adapter.controlJob("job-1", "pause")).status, "paused");
   assert.equal((await adapter.getJobCheckpoint("job-1")).version, 1);
   assert.equal((await adapter.resumeJob({ version: 1 }, ["one", "two"])).id, "job-2");
@@ -141,4 +146,47 @@ test("invalid API envelopes and malformed identify responses are rejected", asyn
     fetchImpl: fakeFetch({ api_version: 1, backend: "python", jobs: [] })
   });
   await assert.rejects(missingCapabilities.getJobs(), /explicit lifecycle capabilities/);
+});
+
+
+test("job lists normalize Python single-job and Rust persisted-job snapshots", async () => {
+  const pythonAdapter = createBackendAdapter({
+    fetchImpl: fakeFetch({
+      api_version: 1, backend: "python",
+      capabilities: {
+        read: true, read_detail: false, create: false, pause: false,
+        resume: false, cancel: false, checkpoint: false
+      },
+      jobs: [{
+        id: null, status: "running", algorithm: "sha256",
+        progress: { completed: 3, total: 10, percent: 30 },
+        attempts: 3, matched: false, error: null
+      }]
+    })
+  });
+  const pythonJobs = await pythonAdapter.getJobs();
+  assert.equal(pythonJobs.jobs[0].id, null);
+  assert.equal(pythonJobs.jobs[0].backend, "python");
+  assert.deepEqual(pythonJobs.jobs[0].progress, {
+    completed: 3, total: 10, percent: 30
+  });
+
+  const rustAdapter = createBackendAdapter({
+    fetchImpl: fakeFetch({
+      api_version: 1, backend: "rust",
+      capabilities: {
+        read: true, read_detail: true, create: true, pause: true,
+        resume: true, cancel: true, checkpoint: true
+      },
+      jobs: [{
+        id: "job-rust", status: "completed", algorithm: "sha256",
+        progress: { completed: 4, total: 4, percent: 100 },
+        attempts: 4, matched: true, error: null
+      }]
+    })
+  });
+  const rustJobs = await rustAdapter.getJobs();
+  assert.equal(rustJobs.jobs[0].id, "job-rust");
+  assert.equal(rustJobs.jobs[0].matched, true);
+  assert.equal(rustJobs.jobs[0].progress.percent, 100);
 });
