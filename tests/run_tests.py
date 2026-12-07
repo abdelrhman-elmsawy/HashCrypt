@@ -4147,8 +4147,16 @@ def t_shared_digest_parity_vectors():
             check(f"shared salted digest vector: {algorithm}",
                   actual == vector["digest"],
                   f"expected={vector['digest']} actual={actual}")
+        adaptive_vectors = fixture.get("adaptive", [])
+        for vector in adaptive_vectors:
+            algorithm = vector["algorithm"]
+            actual = cracker.verify_candidate(
+                vector["password"], vector["target"], algorithm)
+            check(f"shared adaptive known-answer vector: {algorithm}",
+                  actual, f"target={vector['target']}")
         check("shared digest fixture schema and vector coverage",
-              valid and len(raw_vectors) >= 16 and len(salted_vectors) == 8)
+              valid and len(raw_vectors) >= 16 and len(salted_vectors) == 8
+              and len(adaptive_vectors) == 2)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         check("shared digest fixture loads and validates", False, repr(exc))
 
