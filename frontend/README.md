@@ -45,3 +45,14 @@ The browser suite covers the desktop navigation, overview rendering, and mobile 
 - The shared backend adapter remains the contract boundary for Python and Rust APIs.
 - The next integration step is read-only format/job data, followed by capability-gated lifecycle controls.
 - The existing Flask dashboard remains the supported application until the new frontend has complete API parity, browser coverage, packaging, and release validation.
+
+
+## Backend connection
+
+The dashboard uses the same adapter source as the existing Flask dashboard. The CI suite checks that the public frontend copy remains byte-for-byte identical to `hashcrypt/static/backend-adapter.js`.
+
+- By default, API requests use the same origin as the frontend.
+- During local development, Astro proxies `/api/*` to the Rust service at `127.0.0.1:5001`.
+- To point the built frontend at another v1 API origin, set `PUBLIC_HASHCRYPT_API_URL` at build time (for example, `https://127.0.0.1:5001`).
+- The UI currently reads `GET /api/v1/formats` and `GET /api/v1/jobs` only. It displays the backend's explicit capabilities but does not create, pause, resume, cancel, or checkpoint jobs.
+- Do not put bearer tokens in `PUBLIC_*` environment variables or static build output. Authenticated deployment needs a server-side session/proxy design before enabling credentials.
