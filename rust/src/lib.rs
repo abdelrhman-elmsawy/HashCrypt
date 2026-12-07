@@ -190,6 +190,115 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
     })
 }
 
+pub const DEFAULT_CANDIDATE_BUDGET: usize = 1_000_000;
+pub const MAX_CANDIDATE_BUDGET: usize = 10_000_000;
+
+pub fn brute_force_keyspace_size(charset_size: usize, min_length: usize, max_length: usize) -> Result<usize> {
+    if charset_size == 0 || charset_size > 32 {
+        return Err(anyhow!("charset must contain between 1 and 32 characters"));
+    }
+    if min_length == 0 || min_length > max_length || max_length > 8 {
+        return Err(anyhow!("candidate lengths must satisfy 1 <= min <= max <= 8"));
+    }
+    let mut total = 0usize;
+    for length in min_length..=max_length {
+        let count = charset_size.checked_pow(length as u32)
+            .ok_or_else(|| anyhow!("candidate keyspace overflows this platform"))?;
+        total = total.checked_add(count)
+            .ok_or_else(|| anyhow!("candidate keyspace overflows this platform"))?;
+    }
+    Ok(total)
+}
+
+fn brute_force_candidate_at(
+    mut offset: usize,
+    charset: &[char],
+    min_length: usize,
+    max_length: usize,
+) -> Result<String> {
+    let radix = charset.len();
+    for length in min_length..=max_length {
+        let count = radix.checked_pow(length as u32)
+            .ok_or_else(|| anyhow!("candidate keyspace overflows this platform"))?;
+        if offset >= count {
+            offset -= count;
+            continue;
+        }
+        let mut candidate = vec![charset[0]; length];
+        for position in (0..length).rev() {
+            candidate[position] = charset[offset % radix];
+            offset /= radix;
+        }
+        return Ok(candidate.into_iter().collect());
+    }
+    Err(anyhow!("candidate offset is outside the configured keyspace"))
+}
+
+pub fn search_bruteforce(
+    algorithm: &str,
+    target: &str,
+    charset: &str,
+    min_length: usize,
+    max_length: usize,
+    candidate_budget: usize,
+) -> Result<SearchResult> {
+    if candidate_budget == 0 || candidate_budget > MAX_CANDIDATE_BUDGET {
+        return Err(anyhow!("candidate budget must be between 1 and 10,000,000"));
+    }
+    let algorithm = normalize_algorithm(algorithm)?;
+    let characters: Vec<char> = charset.chars().collect();
+    if characters.is_empty() || characters.len() > 32 {
+        return Err(anyhow!("charset must contain between 1 and 32 characters"));
+    }
+    let unique: HashSet<char> = characters.iter().copied().collect();
+    if unique.len() != characters.len() {
+        return Err(anyhow!("charset must not contain duplicate characters"));
+    }
+    let total = brute_force_keyspace_size(characters.len(), min_length, max_length)?;
+    if total > candidate_budget {
+        return Err(anyhow!(
+            "planned search exceeds the candidate budget ({total} > {candidate_budget})"
+        ));
+    }
+    let parsed = parse_hashlist(&format!("{algorithm}:{target}"), None)?;
+    let target = &parsed[0].target;
+    let started = Instant::now();
+    let mut attempts = 0usize;
+    let mut matches = Vec::new();
+    for index in 0..total {
+        let candidate = brute_force_candidate_at(index, &characters, min_length, max_length)?;
+        attempts += 1;
+        if digest_hex(algorithm, candidate.as_bytes())? == *target {
+            matches.push(HashMatch {
+                algorithm: algorithm.to_string(),
+                target: target.clone(),
+                candidate,
+                candidate_index: index,
+            });
+            break;
+        }
+    }
+    let elapsed = started.elapsed();
+    let rate_hps = if elapsed.as_secs_f64() > 0.0 {
+        attempts as f64 / elapsed.as_secs_f64()
+    } else {
+        0.0
+    };
+    let unmatched = if matches.is_empty() {
+        vec![parsed[0].clone()]
+    } else {
+        Vec::new()
+    };
+    Ok(SearchResult {
+        matches,
+        unmatched,
+        attempts,
+        total_candidates: total,
+        elapsed_ms: elapsed.as_millis(),
+        rate_hps,
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Identification {
     pub input: String,
@@ -231,6 +340,23 @@ mod tests {
         assert_eq!(normalize_algorithm("SHA-512/224").unwrap(), "sha512_224");
         assert_eq!(expected_hex_len("sha3-256").unwrap(), 64);
         assert!(normalize_algorithm("unknown").is_err());
+    }
+
+    #[test]
+    fn brute_force_search_is_bounded_and_finds_candidates() {
+        let target = digest_hex("md5", b"cab").unwrap();
+        let result = search_bruteforce("md5", &target, "abc", 1, 3, 39).unwrap();
+        assert_eq!(result.matches[0].candidate, "cab");
+        assert!(result.attempts <= result.total_candidates);
+        assert!(result.unmatched.is_empty());
+    }
+
+    #[test]
+    fn brute_force_rejects_duplicate_charsets_and_budget_overruns() {
+        let target = digest_hex("md5", b"a").unwrap();
+        assert!(search_bruteforce("md5", &target, "aab", 1, 2, 20).is_err());
+        assert!(search_bruteforce("md5", &target, "ab", 1, 3, 10).is_err());
+        assert!(brute_force_keyspace_size(33, 1, 2).is_err());
     }
 
     #[test]
