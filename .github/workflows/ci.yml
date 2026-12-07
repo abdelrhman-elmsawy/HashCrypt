@@ -163,6 +163,7 @@ jobs:
           print("Python/Rust SQLite and HCPT AES-GCM interoperability passed")
           PY
           brute_target="$(python -c "import hashlib; print(hashlib.md5(b'cab').hexdigest())")"
+          export HASHCRYPT_BRUTE_TARGET="$brute_target"
           cargo run --quiet --manifest-path rust/Cargo.toml -- crack "$brute_target" --algo md5 --brute abc --lengths 3 3 --max-candidates 27 --db "$db" > "$tmp/brute.txt"
           grep -q -- '-> cab' "$tmp/brute.txt"
           python - <<'PY'
@@ -181,6 +182,19 @@ jobs:
           assert brute_row["found"] == 1
           assert brute_row["method"] == "bruteforce"
           print("Rust bounded brute-force CLI smoke test passed")
+          PY
+          today="$(date -u +%F)"
+          export HASHCRYPT_FILTERED_EXPORT="$tmp/filtered-export.json"
+          cargo run --quiet --manifest-path rust/Cargo.toml -- export --format json --output "$HASHCRYPT_FILTERED_EXPORT" --algo md5 --status recovered --query "$brute_target" --from-date "$today" --to-date "$today" --db "$db"
+          python - <<'PY'
+          import json
+          import os
+          with open(os.environ["HASHCRYPT_FILTERED_EXPORT"], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          assert len(payload) == 1
+          assert payload[0]["hash_algo"] == "md5"
+          assert payload[0]["target_hash"] == os.environ.get("HASHCRYPT_BRUTE_TARGET")
+          print("Rust filtered CSV/JSON history export smoke test passed")
           PY
 
   distributions:
