@@ -231,7 +231,10 @@ fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
 }
 
 async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> {
-    let checkpoint = checkpoint_for_job(&job)?;
+    let mut checkpoint = checkpoint_for_job(&job)?;
+    // Never persist a recovered candidate in the job database. The live API
+    // can still return it to the local caller while the process is running.
+    checkpoint.matched = None;
     let checkpoint_json = serde_json::to_string(&checkpoint).map_err(|error| error.to_string())?;
     let status = match job.status {
         JobStatus::Queued => "queued",
@@ -245,7 +248,7 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
         crate::db::save_job_snapshot(
             &connection, &id, status, &job.algorithm, &job.target,
-            job.candidates.len(), job.next_index, job.attempts,
+            job.candidates.len(), job.next_index, job.attempts, job.matched.is_some(),
             &checkpoint_json, job.error.as_deref(),
         ).map_err(|error| error.to_string())
     }).await.map_err(|error| error.to_string())?
@@ -442,7 +445,7 @@ async fn run_job(id: String) {
                 }
                 let finished = matches!(job.status, JobStatus::Completed | JobStatus::Failed);
                 let snapshot = job.clone();
-                let should_persist = finished || snapshot.attempts % 16 == 0;
+                let should_persist = finished || snapshot.status == JobStatus::Paused || snapshot.attempts % 16 == 0;
                 (snapshot, should_persist, finished)
             }
         };
