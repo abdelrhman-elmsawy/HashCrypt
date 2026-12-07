@@ -68,6 +68,6 @@ The new Audit Jobs workspace can create a job, inspect its live detail, and paus
 The new history view supports algorithm, result, hash-text, date-range, and row-count filters. It displays session metadata and Rust aggregate statistics where available. Plaintext values, encrypted payloads, and local paths are excluded from the new UI. History deletion and export remain in the legacy dashboard pending a separate safe API migration.
 
 
-## Wordlist import
+## Wordlist library
 
-The new frontend can import a local UTF-8 text wordlist (10 MiB / 250,000 entries / 4 KiB per entry), ignore blank/comment lines, preview entries, and populate the Audit Job candidate form. The file stays in browser memory and is sent only when the operator explicitly creates a job; this is not yet a persistent server-side wordlist library.
+The new frontend can import a local UTF-8 text wordlist (10 MiB / 250,000 entries / 4 KiB per entry), ignore blank/comment lines, preview entries, and populate the Audit Job candidate form. An explicit **Save to server library** action stores it in the configured backend application-data directory. Saved lists can be listed, loaded into the audit form, and deleted by opaque ID. The Rust and Python v1 APIs share the same contract and storage-directory convention; local imports remain in browser memory until saved or submitted with an audit job.
