@@ -1,5 +1,5 @@
 use axum::{
-    extract::{DefaultBodyLimit, Json, Path, Request, State},
+    extract::{DefaultBodyLimit, Json, Path, Query, Request, State},
     http::{header::{AUTHORIZATION, HOST, ORIGIN}, Method, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -316,6 +316,41 @@ struct V1JobsResponse {
     backend: &'static str,
     capabilities: V1JobCapabilities,
     jobs: Vec<V1Job>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct V1HistoryQuery {
+    algo: Option<String>,
+    status: Option<String>,
+    q: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    limit: Option<usize>,
+}
+
+#[derive(Serialize)]
+struct V1AuditHistoryRow {
+    id: i64,
+    ts_utc: String,
+    hash_algo: String,
+    target_hash: String,
+    method: String,
+    found: bool,
+    attempts: i64,
+    total_candidates: i64,
+    elapsed_sec: f64,
+    rate_hps: f64,
+    workers: i64,
+    engine: String,
+}
+
+#[derive(Serialize)]
+struct V1HistoryResponse {
+    api_version: u8,
+    backend: &'static str,
+    limit: usize,
+    stats: crate::db::AuditStats,
+    history: Vec<V1AuditHistoryRow>,
 }
 
 fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
@@ -894,6 +929,63 @@ async fn api_v1_list_jobs() -> Result<Json<V1JobsResponse>, (StatusCode, Json<Ap
     list_persisted_jobs_v1().await.map_err(versioned_job_error)
 }
 
+async fn api_v1_history(
+    Query(query): Query<V1HistoryQuery>,
+) -> Result<Json<V1HistoryResponse>, (StatusCode, Json<ApiV1Error>)> {
+    let limit = query.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "history limit must be between 1 and 100"));
+    }
+    if query.q.as_ref().is_some_and(|value| value.len() > 128) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "hash search must be 128 characters or fewer"));
+    }
+    if query.algo.as_ref().is_some_and(|value| value.len() > 64) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "algorithm filter is too long"));
+    }
+    if query.status.as_deref().is_some_and(|value| !matches!(value, "all" | "recovered" | "failed")) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "status must be all, recovered, or failed"));
+    }
+
+    let result = tokio::task::spawn_blocking(move || {
+        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
+        let rows = crate::db::history_filtered(
+            &connection,
+            Some(limit),
+            crate::db::HistoryFilters {
+                algorithm: query.algo.as_deref().filter(|value| !value.eq_ignore_ascii_case("all")),
+                status: query.status.as_deref(),
+                query: query.q.as_deref(),
+                date_from: query.from.as_deref(),
+                date_to: query.to.as_deref(),
+            },
+        ).map_err(|error| error.to_string())?;
+        let stats = crate::db::stats(&connection).map_err(|error| error.to_string())?;
+        let history = rows.into_iter().map(|row| V1AuditHistoryRow {
+            id: row.id,
+            ts_utc: row.ts_utc,
+            hash_algo: row.hash_algo,
+            target_hash: row.target_hash,
+            method: row.method,
+            found: row.found,
+            attempts: row.attempts,
+            total_candidates: row.total_candidates,
+            elapsed_sec: row.elapsed_sec,
+            rate_hps: row.rate_hps,
+            workers: row.workers,
+            engine: row.engine,
+        }).collect();
+        Ok::<_, String>((history, stats))
+    }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    let (history, stats) = result.map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error))?;
+    Ok(Json(V1HistoryResponse {
+        api_version: 1,
+        backend: "rust",
+        limit,
+        stats,
+        history,
+    }))
+}
+
 async fn api_v1_create_job(
     Json(request): Json<JobSearchRequest>,
 ) -> Result<Json<JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
@@ -1224,6 +1316,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/v1/jobs/:id/:action", post(api_v1_control_job))
         .route("/api/v1/jobs/:id/checkpoint", get(api_v1_job_checkpoint))
         .route("/api/v1/jobs/resume", post(api_v1_resume_job))
+        .route("/api/v1/history", get(api_v1_history))
         // Preserve the original unversioned routes for existing clients.
         .route("/api/jobs", get(list_persisted_jobs).post(create_job))
         .route("/api/jobs/:id", get(job_status))
