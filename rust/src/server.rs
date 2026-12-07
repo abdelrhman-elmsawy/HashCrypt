@@ -11,7 +11,7 @@ use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
     io::Write,
-    path::{Path, PathBuf},
+    path::{Path as FsPath, PathBuf},
     sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering}},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -1367,7 +1367,7 @@ fn wordlist_entries(content: &str) -> Result<usize, String> {
 }
 
 fn safe_wordlist_name(input: &str) -> String {
-    let basename = Path::new(input).file_name().and_then(|name| name.to_str()).unwrap_or("");
+    let basename = FsPath::new(input).file_name().and_then(|name| name.to_str()).unwrap_or("");
     let mut safe: String = basename.chars().take(100).map(|ch| {
         if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-') { ch } else { '-' }
     }).collect();
@@ -1399,7 +1399,7 @@ fn wordlist_root() -> Result<PathBuf, String> {
     Ok(canonical_root)
 }
 
-fn store_wordlist(root: &Path, name: &str, content: &str) -> Result<V1WordlistRecord, (StatusCode, String)> {
+fn store_wordlist(root: &FsPath, name: &str, content: &str) -> Result<V1WordlistRecord, (StatusCode, String)> {
     let entries = wordlist_entries(content).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
     let safe_name = safe_wordlist_name(name);
     let bytes = content.as_bytes().len() as u64;
@@ -1435,7 +1435,7 @@ fn store_wordlist(root: &Path, name: &str, content: &str) -> Result<V1WordlistRe
     Ok(V1WordlistRecord { id, name: safe_name, bytes, entries })
 }
 
-fn list_wordlists(root: &Path) -> Result<Vec<V1WordlistRecord>, String> {
+fn list_wordlists(root: &FsPath) -> Result<Vec<V1WordlistRecord>, String> {
     let entries = fs::read_dir(root).map_err(|_| "wordlist storage is unavailable".to_string())?;
     let mut records = Vec::new();
     for entry in entries.flatten() {
@@ -1454,7 +1454,7 @@ fn list_wordlists(root: &Path) -> Result<Vec<V1WordlistRecord>, String> {
     Ok(records)
 }
 
-fn delete_wordlist(root: &Path, id: &str) -> Result<(), (StatusCode, String)> {
+fn delete_wordlist(root: &FsPath, id: &str) -> Result<(), (StatusCode, String)> {
     if !valid_wordlist_id(id) {
         return Err((StatusCode::BAD_REQUEST, "invalid wordlist id".into()));
     }
