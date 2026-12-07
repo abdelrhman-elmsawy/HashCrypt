@@ -27,7 +27,7 @@ test("renders live backend metrics and recent jobs", async ({ page }) => {
   await expect(page).toHaveTitle(/HashCrypt/);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByText("Connected · rust")).toBeVisible();
-  await expect(page.getByText("job-demo-001")).toBeVisible();
+  await expect(page.getByText("sha256 · job-dem", { exact: true })).toBeVisible();
   await expect(page.getByText("2", { exact: true }).first()).toBeVisible();
 });
 
@@ -52,7 +52,7 @@ test("keeps the dashboard usable on a mobile viewport", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".mobile-brand")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  await expect(page.getByText("Backend capabilities")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backend capabilities" })).toBeVisible();
 });
 
 
