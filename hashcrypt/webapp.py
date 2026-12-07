@@ -846,6 +846,41 @@ else:
                        candidates=[{"name": n, "confidence": c}
                                    for n, c in analysis.candidates])
 
+    @app.route("/api/v1/identify", methods=["POST"])
+    def api_v1_identify():
+        """Return the versioned, backend-neutral raw-digest identification shape."""
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify(error="JSON object required"), 400
+        value = payload.get("hash")
+        if not isinstance(value, str):
+            return jsonify(error="hash must be a string"), 400
+        value = value.strip()
+        if not value or len(value) > 512 or not value.isprintable():
+            return jsonify(error="hash must be printable and contain 1 to 512 characters"), 400
+        if not re.fullmatch(r"[0-9a-fA-F]+", value):
+            return jsonify(error="v1 identification currently accepts raw hexadecimal digests only"), 400
+        analysis = identifier.analyze_hash(value)
+        supported = {
+            entry["name"]: entry["algorithm"]
+            for entry in identifier.HASH_TABLE if entry.get("algorithm")
+        }
+        structural = {
+            "bcrypt": "bcrypt",
+            "phpass": "phpass",
+            "SHA-512 crypt (Unix $6$)": "sha512crypt",
+        }
+        candidates = []
+        for name, _confidence in analysis.candidates:
+            algorithm = structural.get(name) or supported.get(name)
+            if algorithm and algorithm not in candidates:
+                candidates.append(algorithm)
+        return jsonify(
+            input=value,
+            candidates=candidates,
+            ambiguous=len(candidates) > 1,
+        )
+
 
     def _start_crack(form, resume_payload=None):
         h = (form.get("hash") or "").strip()
