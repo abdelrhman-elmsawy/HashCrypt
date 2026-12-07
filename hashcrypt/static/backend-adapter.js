@@ -114,8 +114,16 @@
         if (typeof payload.backend !== "string") {
           throw new Error("HashCrypt jobs response is missing backend metadata");
         }
+        const capabilityNames = ["read", "create", "pause", "resume", "cancel", "checkpoint"];
+        if (!payload.capabilities ||
+            !capabilityNames.every((name) => typeof payload.capabilities[name] === "boolean")) {
+          throw new Error("HashCrypt jobs response is missing explicit lifecycle capabilities");
+        }
         return Object.freeze({
           backend: payload.backend,
+          capabilities: Object.freeze(Object.fromEntries(
+            capabilityNames.map((name) => [name, payload.capabilities[name]])
+          )),
           jobs: Object.freeze(payload.jobs.slice())
         });
       }
