@@ -25,6 +25,7 @@ hashcrypt-rs crack <HASH> --algo sha256 --brute abc --lengths 1 5 --max-candidat
 hashcrypt-rs hashlist --file targets.txt --wordlist words.txt
 hashcrypt-rs history
 hashcrypt-rs stats
+hashcrypt-rs clear-history
 hashcrypt-rs export --format json --output audit.json
 hashcrypt-rs export --format csv --algo md5 --status recovered --query deadbeef --from-date 2026-12-01 --to-date 2026-12-07 --output md5-recovered.csv
 hashcrypt-rs history --decrypt-plaintext
