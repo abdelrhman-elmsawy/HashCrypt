@@ -369,7 +369,7 @@ pub fn compute_lm_hash(password: &str) -> Result<String> {
     let uppercase = password.to_uppercase();
     let encoded = oem_cp::encode_string_checked(
         &uppercase,
-        &*oem_cp::code_table::ENCODING_TABLE_CP437,
+        &oem_cp::code_table::ENCODING_TABLE_CP437,
     )
     .ok_or_else(|| anyhow!("LM password contains characters not representable in CP437"))?;
 
