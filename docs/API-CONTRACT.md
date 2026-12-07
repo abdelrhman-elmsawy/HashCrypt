@@ -152,6 +152,7 @@ The adapter may translate existing `{error: "..."}` payloads and plain-text Rust
 - Keep the Rust job lifecycle as the preferred multi-job interface. Do not emulate durable multi-job semantics in the Python single-job dashboard.
 - Never expose candidate plaintext in persisted checkpoints or audit metadata.
 - Rust checkpoint resume validates the checkpoint version, progress counters, ordered-candidate fingerprint, and match-state consistency; a persisted matched checkpoint cannot be resumed because the recovered candidate is intentionally not stored.
+- Rust terminal async-job snapshots and their audit-history rows are committed atomically. An `async_job_audit_events` primary key makes retries idempotent; audit rows never contain recovered candidate plaintext.
 - Keep candidate limits, request-size limits, local-host checks, same-origin protections and configured authentication in force.
 - Frontend code must handle unavailable features explicitly and must not silently fall back to a weaker or unbounded search mode.
 
