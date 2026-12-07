@@ -229,6 +229,56 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
     })
 }
 
+/// Search a bounded candidate slice against one salted target.
+pub fn search_salted_wordlist(
+    algorithm: &str,
+    target: &str,
+    salt: &str,
+    words: &[String],
+) -> Result<SearchResult> {
+    let canonical = normalize_algorithm(algorithm)?;
+    if !(canonical.ends_with("_pass_salt") || canonical.ends_with("_salt_pass")) {
+        return Err(anyhow!("{canonical} is not a salted hash format"));
+    }
+    let normalized_target = target.trim().to_ascii_lowercase();
+    if normalized_target.len() != expected_hex_len(canonical)?
+        || !normalized_target.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(anyhow!("target is not a valid {canonical} digest"));
+    }
+    if salt.is_empty() {
+        return Err(anyhow!("salt must not be empty"));
+    }
+    let started = Instant::now();
+    let mut matched = None;
+    let mut attempts = 0usize;
+    for (index, candidate) in words.iter().enumerate() {
+        attempts += 1;
+        if salted_digest_hex(canonical, candidate, salt)? == normalized_target {
+            matched = Some(HashMatch {
+                algorithm: canonical.to_string(),
+                target: normalized_target.clone(),
+                candidate: candidate.clone(),
+                candidate_index: index,
+            });
+            break;
+        }
+    }
+    let elapsed = started.elapsed();
+    let rate_hps = if elapsed.as_secs_f64() > 0.0 { attempts as f64 / elapsed.as_secs_f64() } else { 0.0 };
+    let unmatched = if matched.is_some() { Vec::new() } else {
+        vec![HashTarget { algorithm: canonical.to_string(), target: normalized_target }]
+    };
+    Ok(SearchResult {
+        matches: matched.into_iter().collect(),
+        unmatched,
+        attempts,
+        total_candidates: words.len(),
+        elapsed_ms: elapsed.as_millis(),
+        rate_hps,
+    })
+}
+
 pub const DEFAULT_CANDIDATE_BUDGET: usize = 1_000_000;
 pub const MAX_CANDIDATE_BUDGET: usize = 10_000_000;
 
@@ -393,6 +443,27 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn salted_wordlist_search_finds_candidate_and_reports_attempts() {
+        let words = vec!["wrong".to_string(), "hashcrypt".to_string(), "later".to_string()];
+        let target = salted_digest_hex("sha256_pass_salt", "hashcrypt", "pepper").unwrap();
+        let result = search_salted_wordlist("sha256_pass_salt", &target, "pepper", &words).unwrap();
+        assert_eq!(result.attempts, 2);
+        assert_eq!(result.total_candidates, 3);
+        assert_eq!(result.matches.len(), 1);
+        assert_eq!(result.matches[0].candidate, "hashcrypt");
+        assert_eq!(result.matches[0].candidate_index, 1);
+        assert!(result.unmatched.is_empty());
+    }
+
+    #[test]
+    fn salted_wordlist_search_validates_format_salt_and_target() {
+        let words = vec!["candidate".to_string()];
+        assert!(search_salted_wordlist("md5", "0cc175b9c0f1b6a831c399e269772661", "salt", &words).is_err());
+        assert!(search_salted_wordlist("md5_pass_salt", "bad", "salt", &words).is_err());
+        assert!(search_salted_wordlist("md5_pass_salt", "0cc175b9c0f1b6a831c399e269772661", "", &words).is_err());
+    }
+
     fn salted_formats_are_normalized_and_report_base_digest_lengths() {
         assert_eq!(normalize_algorithm("MD5-PASS-SALT").unwrap(), "md5_pass_salt");
         assert_eq!(normalize_algorithm("sha1_salt_pass").unwrap(), "sha1_salt_pass");
