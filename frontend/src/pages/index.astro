@@ -1,8 +1,8 @@
 ---
 import DashboardShell from "../components/DashboardShell.jsx";
 import "../styles/global.css";
+const apiBaseUrl = import.meta.env.PUBLIC_HASHCRYPT_API_URL || "";
 ---
-
 <!doctype html>
 <html lang="en">
   <head>
@@ -12,7 +12,8 @@ import "../styles/global.css";
     <meta name="description" content="HashCrypt security auditing workspace." />
     <title>HashCrypt — Security Operations</title>
   </head>
-  <body>
+  <body data-api-base-url={apiBaseUrl}>
+    <script is:inline src="/backend-adapter.js"></script>
     <DashboardShell client:load />
   </body>
 </html>
