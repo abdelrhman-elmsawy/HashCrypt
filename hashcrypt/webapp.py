@@ -23,6 +23,7 @@ from typing import Any
 
 try:
     from flask import Flask, jsonify, render_template, request
+    from werkzeug.exceptions import RequestEntityTooLarge
 except ImportError:  # Flask is optional — CLI works without it
     Flask = None
 
@@ -35,6 +36,16 @@ else:
     from . import checkpoint, cracker, hashlist, identifier, mutations, storage
 
     app = Flask(__name__)
+    # Bound request parsing before JSON or multipart bodies are buffered.
+    # This leaves room for JSON-escaped 10 MiB wordlists and multipart overhead.
+    app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
+
+    @app.errorhandler(RequestEntityTooLarge)
+    def _request_too_large(_error):
+        message = "request body exceeds the 32 MiB limit"
+        if request.path.startswith("/api/v1/"):
+            return jsonify(api_version=1, error=message), 413
+        return jsonify(error=message), 413
 
     # ---- in-memory job state (single job at a time keeps the demo simple) ----
     _job_lock = threading.Lock()
