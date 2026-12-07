@@ -1,9 +1,19 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2 } from "lucide-react";
-const navigation = [{ label: "Overview", icon: Gauge, active: true }, { label: "Hash analysis", icon: Fingerprint }, { label: "Audit jobs", icon: Activity }, { label: "Wordlists", icon: Boxes }, { label: "Audit history", icon: History }];
+const navigation = [{ label: "Overview", icon: Gauge, active: true, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }];
 export default function DashboardShell() {
   const [data, setData] = useState({ loading: true, error: "", backend: "", formats: [], jobs: [], capabilities: null });
   const [refreshing, setRefreshing] = useState(false);
+  const [identifyInput, setIdentifyInput] = useState("");
+  const [identifyResult, setIdentifyResult] = useState(null);
+  const [identifyError, setIdentifyError] = useState("");
+  const [identifyLoading, setIdentifyLoading] = useState(false);
+  const [hashAlgorithm, setHashAlgorithm] = useState("");
+  const [hashValue, setHashValue] = useState("");
+  const [hashSalt, setHashSalt] = useState("");
+  const [hashResult, setHashResult] = useState(null);
+  const [hashError, setHashError] = useState("");
+  const [hashLoading, setHashLoading] = useState(false);
   const apiBaseUrl = typeof document !== "undefined" ? document.body.dataset.apiBaseUrl || "" : "";
   const adapter = useMemo(() => typeof window !== "undefined" && window.HashCryptBackend ? window.HashCryptBackend.createBackendAdapter({ baseUrl: apiBaseUrl }) : null, [apiBaseUrl]);
   const load = async () => {
@@ -27,10 +37,28 @@ export default function DashboardShell() {
     return () => { active = false; };
   }, [adapter]);
   const activeJobs = data.jobs.filter((job) => ["queued", "running", "paused"].includes(job.status)).length;
+  const hashableFormats = data.formats.filter((format) => format.supports_hashing);
+  const runIdentify = async (event) => {
+    event.preventDefault();
+    setIdentifyLoading(true); setIdentifyError(""); setIdentifyResult(null);
+    try { setIdentifyResult(await adapter.identify(identifyInput)); }
+    catch (error) { setIdentifyError(error instanceof Error ? error.message : "Hash identification failed."); }
+    finally { setIdentifyLoading(false); }
+  };
+  const runHash = async (event) => {
+    event.preventDefault();
+    setHashLoading(true); setHashError(""); setHashResult(null);
+    try {
+      const algorithm = hashAlgorithm || hashableFormats[0]?.name;
+      if (!algorithm) throw new Error("No hashing algorithms are available from this backend.");
+      setHashResult(await adapter.hash(algorithm, hashValue, hashSalt || undefined));
+    } catch (error) { setHashError(error instanceof Error ? error.message : "Digest calculation failed."); }
+    finally { setHashLoading(false); }
+  };
   return <div className="app-shell">
     <aside className="sidebar">
       <a className="brand" href="/" aria-label="HashCrypt home"><span className="brand-mark">H</span><span className="brand-name">HashCrypt</span></a>
-      <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (item.active ? " active" : "")} href="#overview" key={item.label} aria-current={item.active ? "page" : undefined}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
+      <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (item.active ? " active" : "")} href={item.href} key={item.label} aria-current={item.active ? "page" : undefined}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
       <div><div className="nav-label">Security</div><nav className="nav-list"><a className="nav-link" href="#security"><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
       <div className="sidebar-footer"><strong style={{ color: "#dce7ef" }}>Local-first workspace</strong><br />Audit data stays in your configured environment.</div>
     </aside>
@@ -38,10 +66,37 @@ export default function DashboardShell() {
       <section className="content"><div className="page-heading"><div><div className="eyebrow" style={{ marginBottom: 9 }}>SECURITY OPERATIONS</div><h1>Overview</h1><p>Your hash auditing workspace at a glance.</p></div><button className="refresh-button" type="button" onClick={load} disabled={refreshing || data.loading}><RefreshCw size={14} className={refreshing ? "spin" : ""} /> Refresh data</button></div>
         {data.error && <div className="error-banner" role="alert"><AlertCircle size={17} /><span>{data.error} Check that the selected HashCrypt v1 API is reachable.</span></div>}
         <div className="metric-grid" aria-label="Workspace summary"><article className="panel metric"><div className="metric-label">Active audit jobs</div><div className="metric-value">{data.loading ? "…" : data.error ? "—" : activeJobs}</div><div className="metric-note">Queued, running or paused jobs</div></article><article className="panel metric"><div className="metric-label">Supported formats</div><div className="metric-value">{data.loading ? "…" : data.error ? "—" : data.formats.length}</div><div className="metric-note">Reported by the selected backend</div></article><article className="panel metric"><div className="metric-label">Jobs in history</div><div className="metric-value">{data.loading ? "…" : data.error ? "—" : data.jobs.length}</div><div className="metric-note">Available v1 job snapshots</div></article></div>
-        <div className="workspace-grid"><section className="panel" aria-labelledby="activity-heading"><div className="panel-head"><h2 id="activity-heading">Recent audit jobs</h2><span className="tag">{data.loading ? "Loading" : data.error ? "Unavailable" : data.jobs.length + " records"}</span></div><div className="panel-body">
+        <div className="workspace-grid"><section className="panel" id="audit-jobs" aria-labelledby="activity-heading"><div className="panel-head"><h2 id="activity-heading">Recent audit jobs</h2><span className="tag">{data.loading ? "Loading" : data.error ? "Unavailable" : data.jobs.length + " records"}</span></div><div className="panel-body">
           {data.loading ? <p className="empty-state">Loading job history…</p> : data.error ? <p className="empty-state">Job history is unavailable until the backend connection is restored.</p> : data.jobs.length === 0 ? <p className="empty-state">No audit jobs have been reported by this backend yet.</p> : <div className="activity-list">{data.jobs.slice(0, 5).map((job, index) => <div className="activity-row" key={job.id || job.backend + "-job-" + index}><div><div className="activity-title">{job.algorithm || "Audit job"}{job.id ? " · " + job.id.slice(0, 8) : ""}</div><div className="activity-meta">{job.progress.completed ?? "—"} / {job.progress.total ?? "—"} candidates · {job.attempts ?? "—"} attempts</div></div><span className={job.status === "completed" ? "tag success" : "tag"}>{String(job.status).replaceAll("_", " ")}</span></div>)}</div>}
         </div></section><section className="panel" aria-labelledby="integration-heading"><div className="panel-head"><h2 id="integration-heading">Backend capabilities</h2><span className="tag">{data.backend || "—"}</span></div><div className="panel-body">
           {data.loading ? <p className="empty-state">Reading backend capabilities…</p> : data.error || !data.capabilities ? <p className="empty-state">Capabilities will appear when the API is connected.</p> : <div className="capability-list">{Object.entries(data.capabilities).map(([name, enabled]) => <div className="capability-row" key={name}><span>{name.replaceAll("_", " ")}</span>{enabled ? <CheckCircle2 size={16} className="capability-on" /> : <span className="capability-off">Not supported</span>}</div>)}</div>}
           <div className="quick-card"><h3>Read-only integration</h3><p>This milestone reads the server-authoritative format catalog and job snapshots. No job actions are triggered from this screen.</p></div>
-        </div></section></div></section></main></div>;
+        </div></section></div>
+        <section className="analysis-section" id="hash-analysis" aria-labelledby="analysis-heading">
+          <div className="section-heading"><div><div className="eyebrow">TOOLS</div><h2 id="analysis-heading">Hash analysis</h2><p>Identify a digest format or calculate a digest using the connected backend.</p></div></div>
+          <div className="analysis-grid">
+            <section className="panel" aria-labelledby="identify-heading"><div className="panel-head"><h2 id="identify-heading">Identify a hash</h2><span className="tag">Read-only</span></div><div className="panel-body">
+              <form className="tool-form" onSubmit={runIdentify}>
+                <label htmlFor="identify-hash">Hash value</label><textarea id="identify-hash" rows="3" value={identifyInput} onChange={(event) => setIdentifyInput(event.target.value)} placeholder="Paste a hexadecimal digest" required maxLength={512} />
+                <button className="refresh-button" type="submit" disabled={!adapter || data.loading || !!data.error || identifyLoading || !identifyInput.trim()}>{identifyLoading ? "Identifying…" : "Identify format"}</button>
+              </form>
+              {identifyError && <p className="form-error" role="alert">{identifyError}</p>}
+              {identifyResult && <div className="result-card" aria-live="polite"><strong>{identifyResult.candidates.length ? "Possible formats" : "No matching format found"}</strong>{identifyResult.ambiguous && <span className="tag">Ambiguous</span>}{identifyResult.candidates.length > 0 && <ul>{identifyResult.candidates.map((candidate) => <li key={candidate}>{candidate}</li>)}</ul>}</div>}
+            </div></section>
+            <section className="panel" aria-labelledby="digest-heading"><div className="panel-head"><h2 id="digest-heading">Calculate a digest</h2><span className="tag">{hashableFormats.length} available</span></div><div className="panel-body">
+              <form className="tool-form" onSubmit={runHash}>
+                <label htmlFor="hash-algorithm">Algorithm</label><select id="hash-algorithm" value={hashAlgorithm || hashableFormats[0]?.name || ""} onChange={(event) => setHashAlgorithm(event.target.value)} required disabled={hashableFormats.length === 0}>{hashableFormats.map((format) => <option value={format.name} key={format.name}>{format.label}</option>)}</select>
+                <label htmlFor="hash-value">Input value</label><textarea id="hash-value" rows="2" value={hashValue} onChange={(event) => setHashValue(event.target.value)} placeholder="Enter text to hash" required maxLength={65536} />
+                <label htmlFor="hash-salt">Salt <span className="optional-label">Optional</span></label><input id="hash-salt" value={hashSalt} onChange={(event) => setHashSalt(event.target.value)} maxLength={1024} placeholder="Optional salt" />
+                <button className="refresh-button" type="submit" disabled={!adapter || data.loading || !!data.error || hashLoading || !hashValue.length || hashableFormats.length === 0}>{hashLoading ? "Calculating…" : "Calculate digest"}</button>
+              </form>
+              {hashError && <p className="form-error" role="alert">{hashError}</p>}
+              {hashResult && <div className="result-card" aria-live="polite"><strong>{hashResult.algorithm}</strong><code>{hashResult.digest}</code><button type="button" className="copy-button" onClick={() => navigator.clipboard?.writeText(hashResult.digest)}>Copy digest</button></div>}
+            </div></section>
+          </div>
+          <p className="tool-disclaimer">These tools analyze supplied values only. They do not attempt password recovery or start audit jobs.</p>
+        </section>
+        <section className="panel placeholder-panel" id="wordlists"><div className="panel-head"><h2>Wordlists</h2><span className="tag">Not integrated</span></div><div className="panel-body"><p className="empty-state">Wordlist management remains in the existing Flask dashboard until its API contract is migrated.</p></div></section>
+        <section className="panel placeholder-panel" id="audit-history"><div className="panel-head"><h2>Audit history</h2><span className="tag">Not integrated</span></div><div className="panel-body"><p className="empty-state">Audit history views will be connected after the backend-specific history APIs are normalized.</p></div></section>
+      </section></main></div>;
 }
