@@ -2815,6 +2815,26 @@ def t_webapp_history_filters_and_export():
             check("JSON export reports normalized active filters",
                   json_export.get("filters", {}).get("algorithm") == "md5"
                   and json_export.get("filters", {}).get("status") == "recovered")
+
+            response = client.get("/api/v1/history/export?algo=md5&status=recovered&limit=1000")
+            safe_export = response.get_json()
+            safe_row = next(
+                (row for row in safe_export.get("history", []) if row["id"] == 1), {})
+            check("versioned JSON export is bounded and uses a safe field allowlist",
+                  response.status_code == 200
+                  and safe_export.get("api_version") == 1
+                  and safe_export.get("backend") == "python"
+                  and safe_export.get("count") == 27
+                  and safe_row.get("target_hash") == "0" * 32
+                  and "plaintext" not in safe_row
+                  and "plaintext_encrypted" not in safe_row
+                  and "wordlist" not in safe_row
+                  and "salt_used" not in safe_row
+                  and "user_note" not in safe_row)
+            response = client.get("/api/v1/history/export?limit=1001")
+            check("versioned JSON export rejects a limit above 1,000",
+                  response.status_code == 400
+                  and response.get_json().get("api_version") == 1)
             check("JSON export is marked private and served without MIME sniffing",
                   response.headers.get("Cache-Control", "").find("no-store") >= 0
                   and response.headers.get("X-Content-Type-Options") == "nosniff")
