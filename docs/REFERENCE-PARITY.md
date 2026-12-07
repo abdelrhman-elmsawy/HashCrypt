@@ -52,7 +52,7 @@ The current Rust crate is a useful second implementation, but it is not yet a fu
 
 ## CI status at review time
 
-The latest observed GitHub Actions CI run at the time of this review completed successfully for commit `4460c6d273a8dd132e2081c752c7a1b3da4e5f54` (2026-12-07). Subsequent feature commits are validated by their own CI runs. This confirms the configured CI suite passed for that commit; it does not establish feature parity for capabilities that are not implemented.
+The GitHub Actions CI run `47734270749` completed successfully for commit `358f60a2d485d665c256c4f938927e639b6877db` (2026-12-07), including Rust tests on Ubuntu and Windows, Python compatibility tests, SQLite interoperability, and release distribution builds. Later commits are validated by their own CI runs. A passing configured CI suite does not establish feature parity for capabilities that remain unimplemented.
 
 ## Rules for future parity claims
 
