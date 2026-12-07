@@ -2,32 +2,152 @@
   "schema_version": 1,
   "description": "Shared known-answer vectors for raw UTF-8 digest and explicit pass/salt concatenation formats. Passwords are synthetic test values.",
   "raw": [
-    {"algorithm":"md4","password":"password","digest":"8a9d093f14f8701df17732b2bb182c74"},
-    {"algorithm":"md5","password":"password","digest":"5f4dcc3b5aa765d61d8327deb882cf99"},
-    {"algorithm":"sha1","password":"password","digest":"5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8"},
-    {"algorithm":"sha224","password":"password","digest":"d63dc919e201d7bc4c825630d2cf25fdc93d4b2f0d46706d29038d01"},
-    {"algorithm":"sha256","password":"password","digest":"5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"},
-    {"algorithm":"sha384","password":"password","digest":"a8b64babd0aca91a59bdbb7761b421d4f2bb38280d3a75ba0f21f2bebc45583d446c598660c94ce680c47d19c30783a7"},
-    {"algorithm":"sha512","password":"password","digest":"b109f3bbbc244eb82441917ed06d618b9008dd09b3befd1b5e07394c706a8bb980b1d7785e5976ec049b46df5f1326af5a2ea6d103fd07c95385ffab0cacbc86"},
-    {"algorithm":"sha512_224","password":"password","digest":"f2356967afbae0c00f7a58d28a126fe034d555397d0d0772d1427c98"},
-    {"algorithm":"sha512_256","password":"password","digest":"f3f22d82ccf54a92cfc584d9f1531cbf29b11b513f7f68a20a2fa707f3450220"},
-    {"algorithm":"sha3_224","password":"password","digest":"c3f847612c3780385a859a1993dfd9fe7c4e6d7f477148e527e9374c"},
-    {"algorithm":"sha3_256","password":"password","digest":"c0067d4af4e87f00dbac63b6156828237059172d1bbeac67427345d6a9fda484"},
-    {"algorithm":"sha3_384","password":"password","digest":"9c1565e99afa2ce7800e96a73c125363c06697c5674d59f227b3368fd00b85ead506eefa90702673d873cb2c9357eafc"},
-    {"algorithm":"sha3_512","password":"password","digest":"e9a75486736a550af4fea861e2378305c4a555a05094dee1dca2f68afea49cc3a50e8de6ea131ea521311f4d6fb054a146e8282f8e35ff2e6368c1a62e909716"},
-    {"algorithm":"ripemd160","password":"password","digest":"2c08e8f5884750a7b99f6f2f342fc638db25ff31"},
-    {"algorithm":"blake2b","password":"password","digest":"7c863950ac93c93692995e4732ce1e1466ad74a775352ffbaaf2a4a4ce9b549d0b414a1f3150452be6c7c72c694a7cb46f76452917298d33e67611f0a42addb8"},
-    {"algorithm":"blake2s","password":"password","digest":"4c81099df884bd6e14a639d648bccd808512e48af211ae4f44d545ea6d5e5f2b"},
-    {"algorithm":"ntlm","password":"password","digest":"8846f7eaee8fb117ad06bdd830b7586c"}
+    {
+      "algorithm": "md4",
+      "password": "password",
+      "digest": "8a9d093f14f8701df17732b2bb182c74"
+    },
+    {
+      "algorithm": "md5",
+      "password": "password",
+      "digest": "5f4dcc3b5aa765d61d8327deb882cf99"
+    },
+    {
+      "algorithm": "sha1",
+      "password": "password",
+      "digest": "5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8"
+    },
+    {
+      "algorithm": "sha224",
+      "password": "password",
+      "digest": "d63dc919e201d7bc4c825630d2cf25fdc93d4b2f0d46706d29038d01"
+    },
+    {
+      "algorithm": "sha256",
+      "password": "password",
+      "digest": "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"
+    },
+    {
+      "algorithm": "sha384",
+      "password": "password",
+      "digest": "a8b64babd0aca91a59bdbb7761b421d4f2bb38280d3a75ba0f21f2bebc45583d446c598660c94ce680c47d19c30783a7"
+    },
+    {
+      "algorithm": "sha512",
+      "password": "password",
+      "digest": "b109f3bbbc244eb82441917ed06d618b9008dd09b3befd1b5e07394c706a8bb980b1d7785e5976ec049b46df5f1326af5a2ea6d103fd07c95385ffab0cacbc86"
+    },
+    {
+      "algorithm": "sha512_224",
+      "password": "password",
+      "digest": "f2356967afbae0c00f7a58d28a126fe034d555397d0d0772d1427c98"
+    },
+    {
+      "algorithm": "sha512_256",
+      "password": "password",
+      "digest": "f3f22d82ccf54a92cfc584d9f1531cbf29b11b513f7f68a20a2fa707f3450220"
+    },
+    {
+      "algorithm": "sha3_224",
+      "password": "password",
+      "digest": "c3f847612c3780385a859a1993dfd9fe7c4e6d7f477148e527e9374c"
+    },
+    {
+      "algorithm": "sha3_256",
+      "password": "password",
+      "digest": "c0067d4af4e87f00dbac63b6156828237059172d1bbeac67427345d6a9fda484"
+    },
+    {
+      "algorithm": "sha3_384",
+      "password": "password",
+      "digest": "9c1565e99afa2ce7800e96a73c125363c06697c5674d59f227b3368fd00b85ead506eefa90702673d873cb2c9357eafc"
+    },
+    {
+      "algorithm": "sha3_512",
+      "password": "password",
+      "digest": "e9a75486736a550af4fea861e2378305c4a555a05094dee1dca2f68afea49cc3a50e8de6ea131ea521311f4d6fb054a146e8282f8e35ff2e6368c1a62e909716"
+    },
+    {
+      "algorithm": "ripemd160",
+      "password": "password",
+      "digest": "2c08e8f5884750a7b99f6f2f342fc638db25ff31"
+    },
+    {
+      "algorithm": "blake2b",
+      "password": "password",
+      "digest": "7c863950ac93c93692995e4732ce1e1466ad74a775352ffbaaf2a4a4ce9b549d0b414a1f3150452be6c7c72c694a7cb46f76452917298d33e67611f0a42addb8"
+    },
+    {
+      "algorithm": "blake2s",
+      "password": "password",
+      "digest": "4c81099df884bd6e14a639d648bccd808512e48af211ae4f44d545ea6d5e5f2b"
+    },
+    {
+      "algorithm": "ntlm",
+      "password": "password",
+      "digest": "8846f7eaee8fb117ad06bdd830b7586c"
+    }
   ],
   "salted": [
-    {"algorithm":"md5_pass_salt","password":"hashcrypt","salt":"pepper","digest":"713db9bd41b83ff541be83e116be089f"},
-    {"algorithm":"md5_salt_pass","password":"hashcrypt","salt":"pepper","digest":"969e5689058959fcc1a53d41aafe015c"},
-    {"algorithm":"sha1_pass_salt","password":"hashcrypt","salt":"pepper","digest":"2ef49fe2208a5939f0e9c6e58ea004bca4646920"},
-    {"algorithm":"sha1_salt_pass","password":"hashcrypt","salt":"pepper","digest":"7808575f5bd36df54b5e7c4775dd202d68d17d34"},
-    {"algorithm":"sha256_pass_salt","password":"hashcrypt","salt":"pepper","digest":"093244db39b2dbc9b6f79fbacb803243d6a68662d9fe09d39af8d16a55fe56eb"},
-    {"algorithm":"sha256_salt_pass","password":"hashcrypt","salt":"pepper","digest":"c05da413ae710eb27c663b37c16a524da5b5bc91d68db764e27d12c2acb85555"},
-    {"algorithm":"sha512_pass_salt","password":"hashcrypt","salt":"pepper","digest":"185e50975036472436c72e7ae12bc46176cd86990e3b34c51cd3bd0d390773aa5c862c9b45bcc257c30cf57a5f7f0d1f7e2df679394008f009d54e93803b45c3"},
-    {"algorithm":"sha512_salt_pass","password":"hashcrypt","salt":"pepper","digest":"203a8b3d7bab07ad890e4d2e12063aba00849e81cebdce2d9ae5d617bf0940b260b81ad7efd237b72b3e6be7949e3608d7de63c57e5bee7f57cbd7642e14ee08"}
+    {
+      "algorithm": "md5_pass_salt",
+      "password": "hashcrypt",
+      "salt": "pepper",
+      "digest": "713db9bd41b83ff541be83e116be089f"
+    },
+    {
+      "algorithm": "md5_salt_pass",
+      "password": "hashcrypt",
+      "salt": "pepper",
+      "digest": "969e5689058959fcc1a53d41aafe015c"
+    },
+    {
+      "algorithm": "sha1_pass_salt",
+      "password": "hashcrypt",
+      "salt": "pepper",
+      "digest": "2ef49fe2208a5939f0e9c6e58ea004bca4646920"
+    },
+    {
+      "algorithm": "sha1_salt_pass",
+      "password": "hashcrypt",
+      "salt": "pepper",
+      "digest": "7808575f5bd36df54b5e7c4775dd202d68d17d34"
+    },
+    {
+      "algorithm": "sha256_pass_salt",
+      "password": "hashcrypt",
+      "salt": "pepper",
+      "digest": "093244db39b2dbc9b6f79fbacb803243d6a68662d9fe09d39af8d16a55fe56eb"
+    },
+    {
+      "algorithm": "sha256_salt_pass",
+      "password": "hashcrypt",
+      "salt": "pepper",
+      "digest": "c05da413ae710eb27c663b37c16a524da5b5bc91d68db764e27d12c2acb85555"
+    },
+    {
+      "algorithm": "sha512_pass_salt",
+      "password": "hashcrypt",
+      "salt": "pepper",
+      "digest": "185e50975036472436c72e7ae12bc46176cd86990e3b34c51cd3bd0d390773aa5c862c9b45bcc257c30cf57a5f7f0d1f7e2df679394008f009d54e93803b45c3"
+    },
+    {
+      "algorithm": "sha512_salt_pass",
+      "password": "hashcrypt",
+      "salt": "pepper",
+      "digest": "203a8b3d7bab07ad890e4d2e12063aba00849e81cebdce2d9ae5d617bf0940b260b81ad7efd237b72b3e6be7949e3608d7de63c57e5bee7f57cbd7642e14ee08"
+    }
+  ],
+  "adaptive": [
+    {
+      "algorithm": "lm",
+      "password": "password",
+      "target": "e52cac67419a9a224a3b108f3fa6cb6d"
+    },
+    {
+      "algorithm": "phpass",
+      "password": "password",
+      "target": "$P$8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1"
+    }
   ]
 }
