@@ -185,3 +185,18 @@ a { color: inherit; text-decoration: none; }
 .wordlist-preview strong { color: #a9c5b8; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
 .wordlist-preview code { overflow-wrap: anywhere; padding: 5px 8px; border-radius: 6px; background: #0b1713; color: #d7eee4; font-size: 10px; }
 .imported-wordlist { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 9px; padding: 10px; border: 1px solid #315143; border-radius: 9px; background: #10251f; color: #a9c5b8; font-size: 10px; }
+
+
+.wordlist-library-panel { margin-top: 18px; }
+.wordlist-library-list { display: grid; gap: 10px; }
+.wordlist-library-item { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px; border: 1px solid #263846; border-radius: 11px; background: #0e1922; }
+.wordlist-library-meta { display: grid; gap: 5px; min-width: 0; }
+.wordlist-library-meta strong { font-size: 12px; overflow-wrap: anywhere; }
+.wordlist-library-meta span { color: var(--muted); font-size: 10px; }
+.wordlist-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.primary-button { border: 1px solid #267a59; background: #176341; color: #e0fff0; border-radius: 9px; padding: 9px 12px; cursor: pointer; font-size: 11px; font-weight: 700; }
+.primary-button:disabled { opacity: .55; cursor: wait; }
+@media (max-width: 640px) {
+  .wordlist-library-item, .wordlist-loaded-head { align-items: flex-start; flex-direction: column; }
+  .wordlist-actions { width: 100%; }
+}
