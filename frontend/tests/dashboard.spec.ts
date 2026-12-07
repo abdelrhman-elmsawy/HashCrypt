@@ -263,3 +263,29 @@ test("uses the existing Python history endpoint with the same filter contract", 
   await expect(page.getByText("fedcba")).toBeVisible();
   await expect(page.getByText("python backend")).toBeVisible();
 });
+
+
+test("imports a local wordlist, previews entries and uses it to populate a job", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name: "team-audit.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("# approved test list\nalpha\nbeta\n\n")
+  });
+  await expect(page.getByText("team-audit.txt")).toBeVisible();
+  await expect(page.locator(".wordlist-preview").getByText("alpha", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Use imported wordlist" }).click();
+  await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta");
+});
+
+test("rejects a wordlist containing binary NUL data", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name: "invalid.txt", mimeType: "text/plain", buffer: Buffer.from([0x61, 0x00, 0x62])
+  });
+  await expect(page.getByRole("alert")).toContainText("NUL-containing files are not supported");
+});
