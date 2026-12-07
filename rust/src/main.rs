@@ -471,8 +471,11 @@ async fn run() -> Result<()> {
             algo, status, query, from_date, to_date,
         } => {
             let connection = open_audit(db_path.as_deref())?;
+            let normalized_algo = algo.as_deref()
+                .map(hashcrypt_rs::normalize_algorithm)
+                .transpose()?;
             let filters = db::HistoryFilters {
-                algorithm: algo.as_deref(),
+                algorithm: normalized_algo,
                 status: Some(status.as_str()),
                 query: query.as_deref(),
                 date_from: from_date.as_deref(),
