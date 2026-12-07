@@ -2,7 +2,7 @@
 
 **Status:** compatibility baseline and migration specification  
 **Scope:** Python Flask dashboard and Rust Axum API  
-**Version:** 1 (proposed canonical contract; not yet exposed as a versioned route)
+**Version:** 1 (incrementally implemented; see shipped endpoints below)
 
 This document records the API shapes currently implemented on `main` and defines the compatibility rules for the next frontend integration. It does not claim that both backends already expose identical endpoints.
 
@@ -20,6 +20,7 @@ This document records the API shapes currently implemented on `main` and defines
 
 | Method | Path | Purpose | Shared request/response |
 |---|---|---|---|
+| GET | `/api/v1/formats` | Read the server-authoritative format catalog through a versioned envelope | Response: `{api_version: 1, backend: string, formats: Format[]}`. The catalog entries preserve backend capability metadata; do not assume capability parity solely from matching names. |
 | POST | `/api/v1/identify` | Identify a raw hexadecimal digest using a backend-neutral shape | Request: `{hash: string}`; response: `{input: string, candidates: string[], ambiguous: boolean}`. Both implementations reject empty, non-hexadecimal, or over-512-character input. Candidate lists contain only formats supported by the selected backend's raw-digest identifier. |
 
 This is the first shipped v1 compatibility endpoint. Other normalized routes in this document remain a frontend-adapter proposal until implemented and tested on both backends.
