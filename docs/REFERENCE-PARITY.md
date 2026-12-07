@@ -31,6 +31,12 @@ The current Python/Rust endpoint and payload differences are inventoried in [the
 | Component/browser-level frontend tests | Python/backend and inline JS checks | Rust unit/API tests exist for current narrow surface | Not at parity |
 | Packaging, setup, serve, uninstall scripts | Python and Rust scripts exist in target repository | Basic scripts exist; validate full portable/release parity separately | Partial |
 
+## Shared digest known-answer vectors
+
+`test-vectors/hash-digests.json` is the shared source of truth for raw UTF-8 digest vectors and all eight explicit password/salt concatenation variants. The Python self-test runner and Rust crate test both load this same JSON file; they do not maintain copied expected values. The current fixture covers 16 raw formats (including NTLM, MD4, RIPEMD-160 and BLAKE2) and all eight fast salted formats. The salted vectors pass the password and salt separately to Rust and apply the documented salt position in Python.
+
+The fixture intentionally does not claim adaptive-format parity: bcrypt, SHA-512crypt, PHPass and LM retain separate format-specific known-answer and validation tests because their encoded targets and verification semantics are not interchangeable with raw digests. The vectors use synthetic test strings only.
+
 ## Confirmed HashCrypt features
 
 The current Python product already includes:
