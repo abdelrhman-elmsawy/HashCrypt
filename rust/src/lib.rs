@@ -327,6 +327,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_advertised_format_produces_a_well_formed_digest() {
+        for algorithm in FORMATS {
+            let digest = digest_hex(algorithm, b"hashcrypt-vector").unwrap();
+            assert_eq!(
+                digest.len(),
+                expected_hex_len(algorithm).unwrap(),
+                "unexpected digest length for {algorithm}"
+            );
+            assert!(
+                digest.bytes().all(|byte| byte.is_ascii_hexdigit()),
+                "digest for {algorithm} must be hexadecimal"
+            );
+        }
+    }
+
+    #[test]
+    fn candidate_verification_normalizes_target_case_and_algorithm_aliases() {
+        let target = digest_hex("sha512_224", b"hashcrypt-vector").unwrap().to_ascii_uppercase();
+        assert!(verify_candidate("SHA-512/224", "hashcrypt-vector", &target).unwrap());
+        assert!(!verify_candidate("SHA-512/224", "different", &target).unwrap());
+    }
+
+    #[test]
     fn known_digest_vectors_match() {
         assert_eq!(digest_hex("md5", b"password").unwrap(), "5f4dcc3b5aa765d61d8327deb882cf99");
         assert_eq!(digest_hex("sha1", b"password").unwrap(), "5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8");
