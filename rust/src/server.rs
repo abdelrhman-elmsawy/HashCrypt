@@ -87,6 +87,16 @@ struct IdentifyRequest {
     value: String,
 }
 
+#[derive(Debug, Serialize)]
+struct ApiV1Error {
+    api_version: u8,
+    error: String,
+}
+
+fn api_v1_error(status: StatusCode, message: impl Into<String>) -> (StatusCode, Json<ApiV1Error>) {
+    (status, Json(ApiV1Error { api_version: 1, error: message.into() }))
+}
+
 #[derive(Debug, Deserialize)]
 struct ApiV1HashRequest {
     algorithm: String,
@@ -418,7 +428,7 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
             return Err((StatusCode::BAD_REQUEST, "salt must contain between 1 and 1,024 bytes".to_string()));
         }
         if !salted {
-            return Err((StatusCode::BAD_REQUEST, "salt is only valid for salted digest formats".to_string()));
+            return Err(api_v1_error(StatusCode::BAD_REQUEST, "salt is only valid for salted digest formats"));
         }
     } else if salted {
         return Err((StatusCode::BAD_REQUEST, "salt is required for this format".to_string()));
@@ -447,7 +457,7 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
             }
         }).map(|_| ()),
     };
-    target_valid.map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    target_valid .map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
     if algorithm == "bcrypt" && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES {
         return Err((StatusCode::BAD_REQUEST, "bcrypt jobs are limited to 128 candidates".to_string()));
     }
@@ -813,7 +823,7 @@ async fn hash(
             return Err((StatusCode::BAD_REQUEST, "salt is only valid for salted formats".to_string()));
         }
         digest_hex(algorithm, request.value.as_bytes())
-    }.map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    }.map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
     Ok(Json(HashResponse {
         algorithm: algorithm.to_string(),
         digest,
@@ -922,18 +932,18 @@ async fn identify(
 
 async fn api_v1_hash(
     Json(request): Json<ApiV1HashRequest>,
-) -> Result<Json<ApiV1HashResponse>, (StatusCode, String)> {
+) -> Result<Json<ApiV1HashResponse>, (StatusCode, Json<ApiV1Error>)> {
     if request.value.len() > 65_536 {
-        return Err((StatusCode::BAD_REQUEST, "value must not exceed 65,536 UTF-8 bytes".to_string()));
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "value must not exceed 65,536 UTF-8 bytes"));
     }
     let algorithm = normalize_algorithm(&request.algorithm)
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
     let salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
     let digest = if salted {
         let salt = request.salt.as_deref().filter(|value| !value.is_empty())
-            .ok_or_else(|| (StatusCode::BAD_REQUEST, "salt must contain between 1 and 1,024 UTF-8 bytes for this format".to_string()))?;
+             .ok_or_else(|| api_v1_error(StatusCode::BAD_REQUEST, "salt must contain between 1 and 1,024 UTF-8 bytes for this format"))?;
         if salt.len() > 1024 {
-            return Err((StatusCode::BAD_REQUEST, "salt must contain between 1 and 1,024 UTF-8 bytes for this format".to_string()));
+            return Err(api_v1_error(StatusCode::BAD_REQUEST, "salt must contain between 1 and 1,024 UTF-8 bytes for this format"));
         }
         hashcrypt_rs::salted_digest_hex(algorithm, &request.value, salt)
     } else {
@@ -951,11 +961,11 @@ async fn api_v1_hash(
 
 async fn api_v1_identify(
     Json(request): Json<ApiV1IdentifyRequest>,
-) -> Result<Json<ApiV1IdentifyResponse>, (StatusCode, String)> {
+) -> Result<Json<ApiV1IdentifyResponse>, (StatusCode, Json<ApiV1Error>)> {
     let value = request.hash.trim();
     if value.is_empty() || value.len() > 512 || !value.is_ascii() || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err((StatusCode::BAD_REQUEST,
-            "hash must be a printable hexadecimal digest containing 1 to 512 characters".to_string()));
+        return Err(api_v1_error(StatusCode::BAD_REQUEST,
+            "hash must be a printable hexadecimal digest containing 1 to 512 characters"));
     }
     let identified = identify_hash(value);
     Ok(Json(ApiV1IdentifyResponse {
@@ -1594,6 +1604,20 @@ mod tests {
         assert_eq!(value["candidates"][0], "sha256");
         assert_eq!(value["ambiguous"], true);
         assert!(value.get("best").is_none());
+    }
+
+    #[tokio::test]
+    async fn v1_errors_use_the_shared_json_envelope() {
+        let response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/hash")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"algorithm":"unknown","value":"abc"}"#)).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["api_version"], 1);
+        assert!(value["error"].as_str().is_some());
     }
 
     #[tokio::test]
