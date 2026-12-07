@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
 const fmt = n => (n===undefined||n===null) ? "—" : Number(n).toLocaleString();
+const backend = window.HashCryptBackend.createBackendAdapter();
 const fmtRate = n => !n ? "0 h/s" : (n>=1e6 ? (n/1e6).toFixed(1)+"M" :
                      n>=1e3 ? (n/1e3).toFixed(1)+"k" : Math.round(n)) + " h/s";
 const fmtEta = seconds => {
