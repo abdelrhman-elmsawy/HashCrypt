@@ -19,6 +19,10 @@ const jobs = {
 async function mockApi(page) {
   await page.route("**/api/v1/formats", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(formats) }));
   await page.route("**/api/v1/jobs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(jobs) }));
+  await page.route("**/api/v1/wordlists", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: [] })
+  }));
   await page.route("**/api/v1/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: null, history: [] })
@@ -282,6 +286,45 @@ test("imports a local wordlist, previews entries and uses it to populate a job",
   await expect(page.locator(".wordlist-preview").getByText("alpha", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Use imported wordlist" }).click();
   await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta");
+});
+
+test("saves, lists, loads and deletes a persistent server wordlist", async ({ page }) => {
+  await mockApi(page);
+  let saved = null;
+  await page.route("**/api/v1/wordlists", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json",
+        body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: saved ? [saved] : [] }) });
+      return;
+    }
+    const payload = route.request().postDataJSON();
+    expect(payload.name).toBe("team-audit.txt");
+    expect(payload.content).toContain("alpha\nbeta");
+    saved = { id: "0123456789abcdef0123456789abcdef", name: "team-audit.txt", bytes: 11, entries: 2 };
+    await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ api_version: 1, ...saved }) });
+  });
+  await page.route("**/api/v1/wordlists/0123456789abcdef0123456789abcdef", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        api_version: 1, ...saved, content: "alpha\nbeta\n"
+      }) });
+    } else {
+      saved = null;
+      await route.fulfill({ status: 204, body: "" });
+    }
+  });
+  await page.goto("/");
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name: "team-audit.txt", mimeType: "text/plain", buffer: Buffer.from("alpha\nbeta\n")
+  });
+  await page.getByRole("button", { name: "Save to server library" }).click();
+  await expect(page.getByText("Saved team-audit.txt to the server library.")).toBeVisible();
+  await expect(page.getByText("team-audit.txt", { exact: true })).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Use in audit" }).click();
+  await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta");
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("No saved wordlists in this backend yet.")).toBeVisible();
 });
 
 test("rejects a wordlist containing binary NUL data", async ({ page }) => {
