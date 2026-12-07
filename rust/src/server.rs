@@ -885,6 +885,50 @@ async fn resume_job(
     Ok(Json(response))
 }
 
+#[derive(Serialize)]
+struct ApiV1Error {
+    api_version: u8,
+    error: String,
+}
+
+fn versioned_job_error(error: (StatusCode, String)) -> (StatusCode, Json<ApiV1Error>) {
+    (error.0, Json(ApiV1Error { api_version: 1, error: error.1 }))
+}
+
+async fn api_v1_list_jobs() -> Result<Json<V1JobsResponse>, (StatusCode, Json<ApiV1Error>)> {
+    list_persisted_jobs_v1().await.map_err(versioned_job_error)
+}
+
+async fn api_v1_create_job(
+    Json(request): Json<JobSearchRequest>,
+) -> Result<Json<JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
+    create_job(Json(request)).await.map_err(versioned_job_error)
+}
+
+async fn api_v1_job_status(
+    Path(id): Path<String>,
+) -> Result<Json<JobStatusResponse>, (StatusCode, Json<ApiV1Error>)> {
+    job_status(Path(id)).await.map_err(versioned_job_error)
+}
+
+async fn api_v1_control_job(
+    Path((id, action)): Path<(String, String)>,
+) -> Result<Json<JobStatusResponse>, (StatusCode, Json<ApiV1Error>)> {
+    control_job(Path((id, action))).await.map_err(versioned_job_error)
+}
+
+async fn api_v1_job_checkpoint(
+    Path(id): Path<String>,
+) -> Result<Json<JobCheckpoint>, (StatusCode, Json<ApiV1Error>)> {
+    job_checkpoint(Path(id)).await.map_err(versioned_job_error)
+}
+
+async fn api_v1_resume_job(
+    Json(request): Json<ResumeJobRequest>,
+) -> Result<Json<JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
+    resume_job(Json(request)).await.map_err(versioned_job_error)
+}
+
 async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({"status": "ok", "backend": "rust"}))
 }
@@ -1180,11 +1224,11 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/crack/lm", post(lm_search))
         .route("/api/identify", post(identify))
         .route("/api/v1/identify", post(api_v1_identify))
-        .route("/api/v1/jobs", get(list_persisted_jobs_v1).post(create_job))
-        .route("/api/v1/jobs/:id", get(job_status))
-        .route("/api/v1/jobs/:id/:action", post(control_job))
-        .route("/api/v1/jobs/:id/checkpoint", get(job_checkpoint))
-        .route("/api/v1/jobs/resume", post(resume_job))
+        .route("/api/v1/jobs", get(api_v1_list_jobs).post(api_v1_create_job))
+        .route("/api/v1/jobs/:id", get(api_v1_job_status))
+        .route("/api/v1/jobs/:id/:action", post(api_v1_control_job))
+        .route("/api/v1/jobs/:id/checkpoint", get(api_v1_job_checkpoint))
+        .route("/api/v1/jobs/resume", post(api_v1_resume_job))
         // Preserve the original unversioned routes for existing clients.
         .route("/api/jobs", get(list_persisted_jobs).post(create_job))
         .route("/api/jobs/:id", get(job_status))
