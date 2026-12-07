@@ -1180,7 +1180,12 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/crack/lm", post(lm_search))
         .route("/api/identify", post(identify))
         .route("/api/v1/identify", post(api_v1_identify))
-        .route("/api/v1/jobs", get(list_persisted_jobs_v1))
+        .route("/api/v1/jobs", get(list_persisted_jobs_v1).post(create_job))
+        .route("/api/v1/jobs/:id", get(job_status))
+        .route("/api/v1/jobs/:id/:action", post(control_job))
+        .route("/api/v1/jobs/:id/checkpoint", get(job_checkpoint))
+        .route("/api/v1/jobs/resume", post(resume_job))
+        // Preserve the original unversioned routes for existing clients.
         .route("/api/jobs", get(list_persisted_jobs).post(create_job))
         .route("/api/jobs/:id", get(job_status))
         .route("/api/jobs/:id/:action", post(control_job))
