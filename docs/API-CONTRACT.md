@@ -14,6 +14,17 @@ This document records the API shapes currently implemented on `main` and defines
 - Existing routes and payloads are compatibility surfaces. Do not silently rename fields, change content types, or change status semantics while adding a frontend.
 - A future frontend should use a backend adapter. It must not infer capabilities from a backend name alone; use the format catalog and explicit capability fields.
 
+### Browser backend adapter
+
+The dashboard now loads `hashcrypt/static/backend-adapter.js` before its main script. It exposes `HashCryptBackend.createBackendAdapter({ baseUrl, token, fetchImpl })` and consumes only the versioned v1 contract for the shared operations:
+
+- `getFormats()` normalizes the Python and Rust format catalogs while preserving each format's explicit capability flags.
+- `identify(hash)` uses the shared raw-hex identification shape.
+- `hash(algorithm, value, salt?)` uses the shared digest endpoint.
+- `getJobs()` reads the normalized read-only job envelope.
+
+The dashboard currently uses the adapter for its server-authoritative format catalog. The remaining legacy dashboard workflows are intentionally unchanged until matching v1 lifecycle and file-upload contracts are available. A caller may configure a different API origin and an in-memory bearer token; credentials must not be persisted in browser storage or embedded in static assets. The adapter does not infer feature support from the backend label.
+
 ## 2. Current route inventory
 
 ### Versioned compatibility endpoint now implemented
