@@ -169,6 +169,8 @@ struct JobCheckpoint {
     total_candidates: usize,
     attempts: usize,
     candidate_fingerprint: String,
+    #[serde(default)]
+    found: bool,
     matched: Option<hashcrypt_rs::HashMatch>,
 }
 
@@ -226,6 +228,7 @@ fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
         total_candidates: job.candidates.len(),
         attempts: job.attempts,
         candidate_fingerprint: candidate_fingerprint(&job.candidates)?,
+        found: job.matched.is_some(),
         matched: job.matched.clone(),
     })
 }
@@ -585,6 +588,10 @@ async fn resume_job(
     Json(request): Json<ResumeJobRequest>,
 ) -> Result<Json<JobCreatedResponse>, (StatusCode, String)> {
     let checkpoint = request.checkpoint;
+    if checkpoint.found && checkpoint.matched.is_none() {
+        return Err((StatusCode::CONFLICT,
+            "this job already found a match; inspect its persisted history instead of resuming it".to_string()));
+    }
     if checkpoint.version != 1
         || checkpoint.total_candidates != request.candidates.len()
         || checkpoint.next_index > checkpoint.total_candidates
