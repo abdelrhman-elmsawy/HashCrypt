@@ -1,0 +1,64 @@
+import React, { useEffect, useState } from "react";
+
+const emptyFilters = { algorithm: "all", status: "all", query: "", dateFrom: "", dateTo: "", limit: "25" };
+
+export default function AuditHistory({ adapter, backend, connectionLoading }) {
+  const [filters, setFilters] = useState(emptyFilters);
+  const [history, setHistory] = useState([]);
+  const [stats, setStats] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
+
+  const loadHistory = async (event) => {
+    event?.preventDefault();
+    if (!adapter || !backend) return;
+    setLoading(true); setError("");
+    try {
+      const result = await adapter.getHistory(filters, backend);
+      setHistory(result.history);
+      setStats(result.stats);
+      setLoaded(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Audit history could not be loaded.");
+      setHistory([]); setStats(null); setLoaded(true);
+    } finally { setLoading(false); }
+  };
+
+  useEffect(() => {
+    if (!connectionLoading && backend) loadHistory();
+  }, [adapter, backend, connectionLoading]);
+
+  const update = (key, value) => setFilters((old) => ({ ...old, [key]: value }));
+
+  return <section className="history-workspace" id="audit-history" aria-labelledby="history-heading">
+    <div className="section-heading"><div><div className="eyebrow">RECORDS</div><h2 id="history-heading">Audit History</h2><p>Search saved audit sessions. Sensitive recovered values are not displayed in this view.</p></div><button className="refresh-button" type="button" onClick={() => loadHistory()} disabled={loading || connectionLoading}>{loading ? "Loading…" : "Refresh history"}</button></div>
+    {stats && <div className="history-stats">
+      <article className="panel metric"><div className="metric-label">Total sessions</div><div className="metric-value">{stats.sessions ?? "—"}</div></article>
+      <article className="panel metric"><div className="metric-label">Recovered</div><div className="metric-value">{stats.recovered ?? "—"}</div></article>
+      <article className="panel metric"><div className="metric-label">Total attempts</div><div className="metric-value">{stats.attempts ?? "—"}</div></article>
+    </div>}
+    <section className="panel">
+      <div className="panel-head"><h2>Filter audit records</h2><span className="tag">{backend || "—"} backend</span></div>
+      <div className="panel-body">
+        <form className="history-filters" onSubmit={loadHistory}>
+          <div><label htmlFor="history-algorithm">Algorithm</label><select id="history-algorithm" value={filters.algorithm} onChange={(event) => update("algorithm", event.target.value)}><option value="all">All algorithms</option>{["md5","sha1","sha256","sha512","ntlm","bcrypt","sha512crypt","phpass","lm"].map((item) => <option value={item} key={item}>{item}</option>)}</select></div>
+          <div><label htmlFor="history-status">Result</label><select id="history-status" value={filters.status} onChange={(event) => update("status", event.target.value)}><option value="all">All results</option><option value="recovered">Recovered</option><option value="failed">Not recovered</option></select></div>
+          <div className="history-query"><label htmlFor="history-query">Target hash contains</label><input id="history-query" value={filters.query} onChange={(event) => update("query", event.target.value)} maxLength={128} placeholder="Search hash text" /></div>
+          <div><label htmlFor="history-from">From date</label><input id="history-from" type="date" value={filters.dateFrom} onChange={(event) => update("dateFrom", event.target.value)} /></div>
+          <div><label htmlFor="history-to">To date</label><input id="history-to" type="date" value={filters.dateTo} onChange={(event) => update("dateTo", event.target.value)} min={filters.dateFrom || undefined} /></div>
+          <div><label htmlFor="history-limit">Rows</label><select id="history-limit" value={filters.limit} onChange={(event) => update("limit", event.target.value)}><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></div>
+          <button className="refresh-button" type="submit" disabled={loading || connectionLoading}>{loading ? "Searching…" : "Apply filters"}</button>
+          <button className="secondary-button" type="button" onClick={() => { setFilters(emptyFilters); }} disabled={loading}>Reset filters</button>
+        </form>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {connectionLoading ? <p className="empty-state">Connecting to the backend…</p> : loading && !loaded ? <p className="empty-state">Loading audit history…</p> : history.length === 0 ? <p className="empty-state">{loaded && !error ? "No audit records match these filters." : "Audit history is not available."}</p> :
+          <div className="history-table-wrap"><table className="history-table">
+            <thead><tr><th>Date (UTC)</th><th>Algorithm</th><th>Target hash</th><th>Result</th><th>Attempts</th><th>Duration</th><th>Engine</th></tr></thead>
+            <tbody>{history.map((row) => <tr key={row.id}><td>{row.ts_utc}</td><td>{row.hash_algo}</td><td><code>{row.target_hash}</code></td><td><span className={"tag" + (row.found ? " success" : "")}>{row.found ? "Recovered" : "Not recovered"}</span></td><td>{row.attempts.toLocaleString()}</td><td>{row.elapsed_sec.toFixed(2)} s</td><td>{row.engine || row.method}</td></tr>)}</tbody>
+          </table></div>}
+        <p className="tool-disclaimer">History results are read-only. Plaintext values, encryption payloads, and local file paths are intentionally excluded.</p>
+      </div>
+    </section>
+  </section>;
+}
