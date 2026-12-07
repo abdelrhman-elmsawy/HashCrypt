@@ -3751,6 +3751,55 @@ def t_dashboard_input_uploads():
                   f"status={response.status_code}, body={response.get_data(as_text=True)!r}")
 
             response = client.post(
+                "/api/v1/wordlists",
+                json={"name": "../../team words.txt", "content": "# approved\nalpha\nbeta\n"},
+                headers=origin,
+            )
+            saved = response.get_json() or {}
+            check("v1 wordlist library persists a sanitized UTF-8 list",
+                  response.status_code == 201 and saved.get("api_version") == 1
+                  and saved.get("name") == "team-words.txt" and saved.get("entries") == 2,
+                  f"status={response.status_code}, body={response.get_data(as_text=True)!r}")
+
+            listed = client.get("/api/v1/wordlists", headers=origin)
+            listed_items = (listed.get_json() or {}).get("wordlists", [])
+            check("v1 wordlist library lists stored metadata without file paths",
+                  listed.status_code == 200 and len(listed_items) == 1
+                  and listed_items[0].get("id") == saved.get("id")
+                  and "path" not in listed_items[0],
+                  f"status={listed.status_code}, body={listed.get_data(as_text=True)!r}")
+
+            stored_path = os.path.join(
+                webapp._dashboard_upload_root(),
+                f"wordlist-{saved.get('id')}-{saved.get('name')}",
+            )
+            if os.name == "posix" and os.path.exists(stored_path):
+                check("v1 wordlist library stores files with private permissions",
+                      os.stat(stored_path).st_mode & 0o777 == 0o600)
+
+            response = client.delete(f"/api/v1/wordlists/{saved.get('id')}", headers=origin)
+            after_delete = client.get("/api/v1/wordlists", headers=origin).get_json() or {}
+            check("v1 wordlist library deletes only the selected opaque id",
+                  response.status_code == 204 and after_delete.get("wordlists") == [])
+
+            invalid = client.post(
+                "/api/v1/wordlists",
+                json={"name": "bad.txt", "content": "x" * 4097 + "\n"},
+                headers=origin,
+            )
+            nul = client.post(
+                "/api/v1/wordlists",
+                json={"name": "binary.txt", "content": "alpha\u0000beta"},
+                headers=origin,
+            )
+            check("v1 wordlist library rejects oversized entries and NUL data",
+                  invalid.status_code == 400 and nul.status_code == 400)
+
+            bad_delete = client.delete("/api/v1/wordlists/../../escape", headers=origin)
+            check("v1 wordlist library rejects path-like delete identifiers",
+                  bad_delete.status_code == 404 or bad_delete.status_code == 400)
+
+            response = client.post(
                 "/upload/wordlist",
                 data={"file": (BytesIO(b"alpha\n"), "cross-origin.txt")},
                 headers={"Origin": "http://attacker.example"},
