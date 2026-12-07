@@ -109,6 +109,74 @@
         return Object.freeze({ algorithm: result.algorithm, digest: result.digest });
       },
 
+      async createJob(job) {
+        const jobs = await this.getJobs();
+        if (!jobs.capabilities.create) throw new Error("This backend does not support v1 job creation");
+        if (!job || typeof job.algorithm !== "string" || typeof job.target !== "string" ||
+            !Array.isArray(job.candidates) || !job.candidates.every((item) => typeof item === "string")) {
+          throw new TypeError("job requires algorithm, target and a string candidate array");
+        }
+        const payload = await request("/api/v1/jobs", "POST", job);
+        if (typeof payload.id !== "string" || typeof payload.status !== "string" ||
+            !Number.isInteger(payload.total_candidates)) {
+          throw new Error("HashCrypt create-job response has an invalid shape");
+        }
+        return Object.freeze(payload);
+      },
+
+      async getJob(id) {
+        const jobs = await this.getJobs();
+        if (!jobs.capabilities.read) throw new Error("This backend does not support v1 job reads");
+        if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
+        const payload = await request("/api/v1/jobs/" + encodeURIComponent(id));
+        if (payload.id !== id || typeof payload.status !== "string" ||
+            typeof payload.algorithm !== "string" || !Number.isInteger(payload.next_index) ||
+            !Number.isInteger(payload.total_candidates)) {
+          throw new Error("HashCrypt job-status response has an invalid shape");
+        }
+        return Object.freeze(payload);
+      },
+
+      async controlJob(id, action) {
+        const jobs = await this.getJobs();
+        if (!["pause", "resume", "cancel"].includes(action)) throw new TypeError("unsupported job action");
+        if (!jobs.capabilities[action]) throw new Error("This backend does not support v1 job " + action);
+        if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
+        const payload = await request("/api/v1/jobs/" + encodeURIComponent(id) + "/" + action, "POST");
+        if (payload.id !== id || typeof payload.status !== "string") {
+          throw new Error("HashCrypt job-control response has an invalid shape");
+        }
+        return Object.freeze(payload);
+      },
+
+      async getJobCheckpoint(id) {
+        const jobs = await this.getJobs();
+        if (!jobs.capabilities.checkpoint) throw new Error("This backend does not support v1 job checkpoints");
+        if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
+        const payload = await request("/api/v1/jobs/" + encodeURIComponent(id) + "/checkpoint");
+        if (payload.version !== 1 || typeof payload.algorithm !== "string" ||
+            typeof payload.target !== "string" || !Number.isInteger(payload.next_index) ||
+            !Number.isInteger(payload.total_candidates) || typeof payload.candidate_fingerprint !== "string") {
+          throw new Error("HashCrypt checkpoint response has an invalid shape");
+        }
+        return Object.freeze(payload);
+      },
+
+      async resumeJob(checkpoint, candidates) {
+        const jobs = await this.getJobs();
+        if (!jobs.capabilities.resume) throw new Error("This backend does not support v1 job resume");
+        if (!checkpoint || !Array.isArray(candidates) ||
+            !candidates.every((item) => typeof item === "string")) {
+          throw new TypeError("resume requires a checkpoint and a string candidate array");
+        }
+        const payload = await request("/api/v1/jobs/resume", "POST", { checkpoint, candidates });
+        if (typeof payload.id !== "string" || typeof payload.status !== "string" ||
+            !Number.isInteger(payload.total_candidates)) {
+          throw new Error("HashCrypt resume-job response has an invalid shape");
+        }
+        return Object.freeze(payload);
+      },
+
       async getJobs() {
         const payload = validateEnvelope(await request("/api/v1/jobs"), "jobs");
         if (typeof payload.backend !== "string") {
