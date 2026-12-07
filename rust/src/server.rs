@@ -260,7 +260,7 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
     } else if salted {
         return Err((StatusCode::BAD_REQUEST, "salt is required for this format".to_string()));
     }
-    let target_valid = match algorithm {
+    let target_valid = match algorithm.as_str() {
         "bcrypt" => hashcrypt_rs::validate_bcrypt_target(&request.target).map(|_| ()),
         "sha512crypt" => hashcrypt_rs::validate_sha512crypt_target(&request.target).map(|_| ()),
         "phpass" => hashcrypt_rs::validate_phpass_target(&request.target).map(|_| ()),
@@ -276,7 +276,7 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
                 }
             }).map(|_| ())
         }
-        _ => hashcrypt_rs::expected_hex_len(algorithm).and_then(|length| {
+        _ => hashcrypt_rs::expected_hex_len(&algorithm).and_then(|length| {
             if request.target.len() == length && request.target.bytes().all(|b| b.is_ascii_hexdigit()) {
                 Ok(length)
             } else {
@@ -288,7 +288,7 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
     if algorithm == "bcrypt" && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES {
         return Err((StatusCode::BAD_REQUEST, "bcrypt jobs are limited to 128 candidates".to_string()));
     }
-    if matches!(algorithm, "sha512crypt" | "phpass" | "lm")
+    if matches!(algorithm.as_str(), "sha512crypt" | "phpass" | "lm")
         && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
     {
         return Err((StatusCode::BAD_REQUEST, "adaptive jobs are limited to 128 candidates".to_string()));
@@ -475,6 +475,8 @@ async fn job_checkpoint(
         version: 1, algorithm: job.algorithm.clone(), target: job.target.clone(),
         salt: job.salt.clone(), next_index: job.next_index,
         total_candidates: job.candidates.len(), attempts: job.attempts,
+        candidate_fingerprint: candidate_fingerprint(&job.candidates)
+            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?,
         matched: job.matched.clone(),
     }))
 }
