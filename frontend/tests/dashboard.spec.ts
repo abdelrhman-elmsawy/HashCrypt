@@ -73,7 +73,7 @@ test("respects Python read-only job capabilities and missing job identifiers", a
   }));
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
-  await expect(page.getByText("3 / 8 candidates")).toBeVisible();
+  await expect(page.locator(".jobs-workspace").getByText("3 / 8 candidates")).toBeVisible();
   await expect(page.getByText("Not supported").first()).toBeVisible();
 });
 
@@ -89,10 +89,11 @@ test("identifies a supplied digest through the v1 adapter", async ({ page }) => 
     }) });
   });
   await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
   await page.getByLabel("Hash value").fill("5d41402abc4b2a76b9719d911017c592");
   await page.getByRole("button", { name: "Identify format" }).click();
   await expect(page.getByText("Possible formats")).toBeVisible();
-  await expect(page.getByText("md5", { exact: true })).toBeVisible();
+  await expect(page.locator(".result-card li").getByText("md5", { exact: true })).toBeVisible();
 });
 
 test("calculates a digest with the selected backend algorithm", async ({ page }) => {
@@ -104,6 +105,7 @@ test("calculates a digest with the selected backend algorithm", async ({ page })
     }) });
   });
   await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
   await page.getByLabel("Input value").fill("hello");
   await page.getByRole("button", { name: "Calculate digest" }).click();
   await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")).toBeVisible();
@@ -116,6 +118,7 @@ test("surfaces API validation errors in hash analysis", async ({ page }) => {
     body: JSON.stringify({ api_version: 1, error: "Hash must contain hexadecimal characters only" })
   }));
   await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
   await page.getByLabel("Hash value").fill("not-a-hash");
   await page.getByRole("button", { name: "Identify format" }).click();
   await expect(page.getByRole("alert")).toContainText("Hash must contain hexadecimal characters only");
@@ -172,7 +175,7 @@ test("shows Python job capabilities without exposing create controls", async ({ 
     })
   }));
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Audit Jobs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Audit Jobs", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Create an audit job" })).toHaveCount(0);
   await expect(page.getByText("No stable job ID from this backend")).toBeVisible();
 });
