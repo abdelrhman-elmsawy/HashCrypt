@@ -1951,7 +1951,7 @@ mod tests {
         let salted = formats.iter().find(|item| item["name"] == "sha256_pass_salt").unwrap();
         assert_eq!(salted["mode"], "salted");
         assert_eq!(salted["candidate_search"], true);
-        assert_eq!(salted["supports_hashlist"], false);
+        assert_eq!(salted["supports_hashlist"], true);
         assert_eq!(salted["candidate_limit"], 250_000);
         let bcrypt = formats.iter().find(|item| item["name"] == "bcrypt").unwrap();
         assert_eq!(bcrypt["mode"], "adaptive");
