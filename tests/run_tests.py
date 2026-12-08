@@ -116,6 +116,7 @@ def t_identifier():
         "Joomla salted MD5": "joomla_md5",
         "scrypt": "scrypt",
         "Argon2 (id|i|d)": "argon2",
+        "Drupal 7": "drupal7",
     }
     for sample, expected in recognition_only_cases:
         result = identifier.analyze_hash(sample)
@@ -262,6 +263,7 @@ def t_engines():
         ("django_sha1", "django_sha1"), ("joomla", "joomla_md5"),
         ("joomla_md5", "joomla_md5"),
         ("scrypt", "scrypt"), ("argon2", "argon2"), ("argon2id", "argon2"),
+        ("drupal7", "drupal7"),
     ):
         try:
             resolved = cracker.resolve_algorithm(supplied)
@@ -333,6 +335,26 @@ def t_engines():
     argon2_over_limit = argon2_cap_target.replace("m=65536", "m=131072", 1)
     check("Argon2 rejects memory cost above 65,536 KiB",
           not cracker.validate_hash_target(argon2_over_limit, "argon2"))
+
+    # Fixed Drupal 7 vector from the documented $S$ SHA-512 stretching scheme.
+    drupal7_target = "$S$5salt12341zDM9SJXzT3my1FDohdKj5WkfpDpl0yrQ96sinG0B3T"
+    check("Drupal 7 validates a complete $S$ target",
+          cracker.validate_hash_target(drupal7_target, "drupal7"))
+    check("Drupal 7 verifies its known candidate",
+          cracker.verify_candidate("hashcrypt-format-test", drupal7_target, "drupal7"))
+    check("Drupal 7 rejects an incorrect candidate",
+          not cracker.verify_candidate("definitely-wrong", drupal7_target, "drupal7"))
+    drupal7_over_limit = drupal7_target[:3] + "F" + drupal7_target[4:]
+    check("Drupal 7 rejects log2 work factors above 16",
+          not cracker.validate_hash_target(drupal7_over_limit, "drupal7"))
+    drupal7_result = cracker.crack_dictionary(
+        drupal7_target, "drupal7",
+        ["definitely-wrong", "hashcrypt-format-test"], workers=1,
+    )
+    check("Drupal 7 dictionary candidate verification",
+          drupal7_result.get("found")
+          and drupal7_result.get("plaintext") == "hashcrypt-format-test",
+          str(drupal7_result))
 
     brute_encoded_target = passlib_hash.md5_crypt.using(
         salt="salt1234"
