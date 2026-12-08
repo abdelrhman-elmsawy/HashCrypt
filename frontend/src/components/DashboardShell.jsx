@@ -62,7 +62,7 @@ export default function DashboardShell() {
     finally { setHashLoading(false); }
   };
   return <div className="app-shell">
-    <aside id="primary-sidebar" className={"sidebar" + (mobileNavOpen ? " mobile-open" : "")} onKeyDown={(event) => { if (event.key === "Escape") { setMobileNavOpen(false); mobileNavTriggerRef.current?.focus(); } }}>
+    <aside id="primary-sidebar" style={mobileNavOpen ? { display: "flex" } : undefined} className={"sidebar" + (mobileNavOpen ? " mobile-open" : "")} onKeyDown={(event) => { if (event.key === "Escape") { setMobileNavOpen(false); mobileNavTriggerRef.current?.focus(); } }}>
       <a className="brand" href="/" aria-label="HashCrypt home"><span className="brand-mark">H</span><span className="brand-name">HashCrypt</span></a>
       <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (item.active ? " active" : "")} href={item.href} key={item.label} aria-current={item.active ? "page" : undefined} onClick={() => setMobileNavOpen(false)}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
       <div><div className="nav-label">Security</div><nav className="nav-list"><a className="nav-link" href="#security" onClick={() => setMobileNavOpen(false)}><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
