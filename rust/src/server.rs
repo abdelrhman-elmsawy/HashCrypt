@@ -2429,6 +2429,7 @@ mod tests {
         assert_eq!(md5["supports_hashing"], true);
         assert_eq!(md5["candidate_search"], true);
         assert_eq!(md5["supports_hashlist"], true);
+        assert_eq!(md5["hashlist_target_limit"], 100_000);
         let sha512_224 = formats.iter().find(|item| item["name"] == "sha512_224").unwrap();
         assert_eq!(sha512_224["label"], "SHA-512/224");
         assert_eq!(sha512_224["digest_length"], 56);
@@ -2436,6 +2437,7 @@ mod tests {
         assert_eq!(salted["mode"], "salted");
         assert_eq!(salted["candidate_search"], true);
         assert_eq!(salted["supports_hashlist"], true);
+        assert_eq!(salted["hashlist_target_limit"], 128);
         assert_eq!(salted["candidate_limit"], 250_000);
         let bcrypt = formats.iter().find(|item| item["name"] == "bcrypt").unwrap();
         assert_eq!(bcrypt["mode"], "adaptive");
@@ -2443,6 +2445,7 @@ mod tests {
         assert_eq!(bcrypt["supports_hashing"], false);
         assert_eq!(bcrypt["candidate_search"], true);
         assert_eq!(bcrypt["supports_hashlist"], true);
+        assert_eq!(bcrypt["hashlist_target_limit"], 128);
         assert_eq!(bcrypt["candidate_limit"], 128);
         let sha512crypt = formats.iter().find(|item| item["name"] == "sha512crypt").unwrap();
         assert_eq!(sha512crypt["mode"], "adaptive");
@@ -2450,6 +2453,7 @@ mod tests {
         assert_eq!(sha512crypt["supports_hashing"], false);
         assert_eq!(sha512crypt["candidate_search"], true);
         assert_eq!(sha512crypt["supports_hashlist"], true);
+        assert_eq!(sha512crypt["hashlist_target_limit"], 128);
         assert_eq!(sha512crypt["candidate_limit"], 128);
         let phpass = formats.iter().find(|item| item["name"] == "phpass").unwrap();
         assert_eq!(phpass["mode"], "adaptive");
@@ -2457,6 +2461,7 @@ mod tests {
         assert_eq!(phpass["supports_hashing"], false);
         assert_eq!(phpass["candidate_search"], true);
         assert_eq!(phpass["supports_hashlist"], true);
+        assert_eq!(phpass["hashlist_target_limit"], 128);
         assert_eq!(phpass["candidate_limit"], 128);
         let lm = formats.iter().find(|item| item["name"] == "lm").unwrap();
         assert_eq!(lm["mode"], "adaptive");
@@ -2464,6 +2469,7 @@ mod tests {
         assert_eq!(lm["supports_hashing"], false);
         assert_eq!(lm["candidate_search"], true);
         assert_eq!(lm["supports_hashlist"], true);
+        assert_eq!(lm["hashlist_target_limit"], 128);
         assert_eq!(lm["candidate_limit"], 128);
     }
 
