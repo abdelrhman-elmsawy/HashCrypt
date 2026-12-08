@@ -7,6 +7,7 @@ Exercises all 4 phases: identification, engines, storage, and MD4 fallback.
 import csv
 import hashlib
 import io
+import json
 import os
 import re
 import sqlite3
