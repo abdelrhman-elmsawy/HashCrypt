@@ -7,6 +7,7 @@ HashCrypt 2.3.0 is a feature release for Windows x64 and Linux x86_64.
 - **Windows x64:** `hashcrypt-2.3.0-windows-x64.zip` — portable `hashcrypt.exe`, `Start-HashCrypt.bat`, local dashboard, demo wordlist, README, and license.
 - **Linux x86_64:** `hashcrypt-2.3.0-linux-x86_64.tar.gz` — portable `hashcrypt` executable, local dashboard, demo wordlist, README, and license.
 - **SHA-256:** `SHA256SUMS.txt` verifies both archives.
+- **Build provenance:** `BUILD-PROVENANCE.txt` records the source commit, package version, and GitHub Actions workflow run used to produce the release assets.
 
 ## New features
 
@@ -25,6 +26,8 @@ HashCrypt 2.3.0 is a feature release for Windows x64 and Linux x86_64.
 - CI tests cover salted, LM, adaptive and hashlist paths across Python 3.9–3.13 and Windows compatibility jobs.
 - Portable builds are smoke-tested for version output, identification, multiprocessing, adaptive bcrypt, launcher behavior, Dashboard health/assets, and first-run audit database creation.
 - The Windows and Linux archives are downloaded, extracted, and re-tested on fresh runners; the audit database is verified to live outside the application folder and remain present after the Dashboard stops.
+- SHA-256 checksums are generated from the final distributable archives and verified before publication. A provenance manifest records the exact source commit and build workflow run.
+- Automated release metadata validation checks the Python version across package and release documentation files, and validates Rust/frontend package SemVer independently.
 - Portable upgrade/removal behavior is documented in the included README: replace application files to upgrade, and remove the extracted folder to uninstall while retaining per-user audit data unless the user separately deletes it.
 
 ## Important notes
