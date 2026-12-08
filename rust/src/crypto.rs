@@ -3,8 +3,8 @@ use aes_gcm::{
     Aes256Gcm, Nonce,
 };
 use anyhow::{anyhow, Result};
-use pbkdf2::pbkdf2_hmac;
-use rand::{rngs::OsRng, RngCore};
+use pbkdf2::pbkdf2_hmac_array;
+use rand::{rngs::OsRng, Rng};
 use sha2::Sha256;
 
 pub const ENCRYPTION_MAGIC: &[u8; 5] = b"HCPT\x01";
@@ -37,9 +37,7 @@ fn derive_key(passphrase: &str, salt: &[u8], iterations: u32) -> Result<[u8; 32]
     if !(MIN_KDF_ITERATIONS..=MAX_KDF_ITERATIONS).contains(&iterations) {
         return Err(anyhow!("encrypted audit KDF work factor is invalid"));
     }
-    let mut key = [0u8; 32];
-    pbkdf2_hmac::<Sha256>(passphrase.as_bytes(), salt, iterations, &mut key);
-    Ok(key)
+    Ok(pbkdf2_hmac_array::<Sha256, 32>(passphrase.as_bytes(), salt, iterations))
 }
 
 /// Encrypt with the byte-for-byte envelope format used by Python storage.py:
@@ -51,10 +49,9 @@ pub fn encrypt_plaintext(
     target_hash: &str,
 ) -> Result<Vec<u8>> {
     validate_passphrase(passphrase)?;
-    let mut salt = [0u8; 16];
-    let mut nonce = [0u8; 12];
-    OsRng.fill_bytes(&mut salt);
-    OsRng.fill_bytes(&mut nonce);
+    let mut rng = OsRng;
+    let salt: [u8; 16] = rng.gen();
+    let nonce: [u8; 12] = rng.gen();
 
     let key = derive_key(passphrase, &salt, KDF_ITERATIONS)?;
     let cipher = Aes256Gcm::new_from_slice(&key)
