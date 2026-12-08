@@ -5,5 +5,18 @@
   "empty_password_hash": "aad3b435b51404eeaad3b435b51404ee",
   "partial_hash": "e52cac67419a9a22",
   "uppercase_hash": "E52CAC67419A9A224A3B108F3FA6CB6D",
-  "wrong_candidate": "wrong"
+  "wrong_candidate": "wrong",
+  "target": "e52cac67419a9a224a3b108f3fa6cb6d",
+  "candidates": [
+    "wrong",
+    "password",
+    "later"
+  ],
+  "invalid_targets": [
+    "",
+    "abc",
+    "0123456789abcdef0123456789abcdeg",
+    "0123456789abcdef0123456789abcdef00"
+  ],
+  "oversized_candidate": "password"
 }
