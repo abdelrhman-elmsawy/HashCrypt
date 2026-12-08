@@ -395,10 +395,19 @@ fn execute_search(
         let recovered = result.matches.iter().any(|item| {
             item.algorithm == target.algorithm && item.target == target.target
         });
+        let salted = target.algorithm.ends_with("_pass_salt")
+            || target.algorithm.ends_with("_salt_pass");
+        let (target_hash, salt_used) = if salted {
+            let (salt, digest) = target.target.split_once(':')
+                .ok_or_else(|| anyhow!("invalid salted hashlist target"))?;
+            (digest, Some(salt))
+        } else {
+            (target.target.as_str(), None)
+        };
         db::log_audit(
             &connection,
             &target.algorithm,
-            &target.target,
+            target_hash,
             method,
             recovered,
             result.attempts,
@@ -410,15 +419,21 @@ fn execute_search(
                 .find(|item| item.algorithm == target.algorithm && item.target == target.target)
                 .map(|item| item.candidate.as_str()),
             passphrase.as_deref(),
-            None,
+            salt_used,
         )?;
     }
 
     for item in &result.matches {
+        let display_target = if item.algorithm.ends_with("_pass_salt")
+            || item.algorithm.ends_with("_salt_pass") {
+            item.target.split_once(':').map(|(_, digest)| digest).unwrap_or(&item.target)
+        } else {
+            item.target.as_str()
+        };
         println!(
             "[recovered] {}:{} -> {} (candidate #{})",
             item.algorithm,
-            item.target,
+            display_target,
             item.candidate,
             item.candidate_index + 1
         );
