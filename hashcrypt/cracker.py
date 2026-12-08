@@ -87,7 +87,7 @@ SALTED_ALGORITHMS = {
 EXTENDED_ALGOS = {
     "md5crypt", "sha256crypt", "pbkdf2_sha1", "pbkdf2_sha256",
     "pbkdf2_sha512", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
-    "django_sha1", "joomla_md5", "scrypt", "argon2",
+    "django_sha1", "joomla_md5", "scrypt", "argon2", "drupal7",
 }
 ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"} | EXTENDED_ALGOS
 SLOW_ALGOS = ADAPTIVE_ALGOS | {"lm"}
@@ -136,6 +136,7 @@ FRIENDLY_NAMES: dict[str, str] = {
     "joomla_md5": "Joomla salted MD5",
     "scrypt": "scrypt",
     "argon2": "Argon2 (id|i|d)",
+    "drupal7": "Drupal 7",
     "crc32": "CRC32",
 }
 
@@ -203,6 +204,7 @@ def resolve_algorithm(name: str) -> str:
         "scrypt": "scrypt",
         "argon2": "argon2",
         "argon2id": "argon2",
+        "drupal7": "drupal7",
     }
 
     key = aliases.get(compact)
@@ -408,6 +410,73 @@ def _ripemd160(data: bytes) -> bytes:
     return struct.pack("<5I", h0, h1, h2, h3, h4)
 
 
+_DRUPAL7_ITOA64 = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+
+def _drupal7_target_parameters(target_hash: str):
+    """Return bounded Drupal 7 parameters, or None for a malformed target."""
+    if len(target_hash) != 55 or not target_hash.startswith("$S$"):
+        return None
+    alphabet = _DRUPAL7_ITOA64
+    try:
+        count_log2 = alphabet.index(target_hash[3])
+    except ValueError:
+        return None
+    # Drupal's format permits 7..30. HashCrypt caps this at 16 to bound work.
+    if not 7 <= count_log2 <= 16:
+        return None
+    salt = target_hash[4:12]
+    checksum = target_hash[12:]
+    if len(salt) != 8 or any(ch not in alphabet for ch in salt + checksum):
+        return None
+    if len(checksum) != 43:
+        return None
+    return count_log2, salt
+
+
+def _drupal7_crypt64(data: bytes) -> str:
+    """Drupal's little-endian crypt(3) base64 alphabet encoding."""
+    alphabet = _DRUPAL7_ITOA64
+    output = []
+    index = 0
+    count = len(data)
+    while index < count:
+        value = data[index]
+        index += 1
+        output.append(alphabet[value & 0x3f])
+        if index < count:
+            value |= data[index] << 8
+        output.append(alphabet[(value >> 6) & 0x3f])
+        if index >= count:
+            break
+        index += 1
+        if index < count:
+            value |= data[index] << 16
+        output.append(alphabet[(value >> 12) & 0x3f])
+        if index >= count:
+            break
+        index += 1
+        output.append(alphabet[(value >> 18) & 0x3f])
+    return "".join(output)
+
+
+def _verify_drupal7_candidate(candidate: str, target_hash: str) -> bool:
+    parameters = _drupal7_target_parameters(target_hash)
+    if parameters is None:
+        return False
+    count_log2, salt = parameters
+    password = candidate.encode("utf-8", "surrogatepass")
+    if len(password) > 512:
+        return False
+    digest = hashlib.sha512(salt.encode("ascii") + password).digest()
+    remaining = 1 << count_log2
+    while remaining:
+        digest = hashlib.sha512(digest + password).digest()
+        remaining -= 1
+    rendered = (target_hash[:12] + _drupal7_crypt64(digest))[:55]
+    return hmac.compare_digest(rendered, target_hash)
+
+
 def _adaptive_handler(algorithm: str):
     """Load optional Passlib verifiers only when encoded formats are selected."""
     if algorithm not in _ADAPTIVE_HANDLERS:
@@ -478,6 +547,8 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
             if algorithm == "joomla_md5":
                 match = re.fullmatch(r"([0-9a-fA-F]{32}):([^:\r\n]{1,64})", target_hash)
                 return match is not None
+            if algorithm == "drupal7":
+                return _drupal7_target_parameters(target_hash) is not None
             handler = _adaptive_handler(algorithm)
             try:
                 if not handler.identify(target_hash):
@@ -529,6 +600,8 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
         digest, salt = match.groups()
         actual = hashlib.md5((candidate + salt).encode("utf-8", "surrogatepass")).hexdigest()
         return actual.lower() == digest.lower()
+    if algorithm == "drupal7":
+        return _verify_drupal7_candidate(candidate, target_hash)
     if algorithm in ADAPTIVE_ALGOS:
         handler = _adaptive_handler(algorithm)
         try:
