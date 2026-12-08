@@ -3341,7 +3341,7 @@ def t_webapp_history_filters_and_export():
                   and safe_export.get("count") == 27
                   and safe_row.get("target_hash") == "0" * 32
                   and "plaintext" not in safe_row
-                  and "plaintext_encrypted" not in safe_row
+                  and safe_row.get("plaintext_encrypted") is False
                   and "wordlist" not in safe_row
                   and "salt_used" not in safe_row
                   and "user_note" not in safe_row)
