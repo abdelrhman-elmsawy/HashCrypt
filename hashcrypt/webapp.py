@@ -720,8 +720,11 @@ else:
             with os.scandir(canonical_root) as entries:
                 for entry in entries:
                     match = re.fullmatch(r"wordlist-([0-9a-f]{32})\.txt", entry.name)
-                    if not match:
+                    legacy = None if match else re.fullmatch(
+                        r"wordlist-([0-9a-f]{32})-([A-Za-z0-9._-]{1,100})", entry.name)
+                    if not match and not legacy:
                         continue
+                    identifier = match.group(1) if match else legacy.group(1)
                     try:
                         if not entry.is_file(follow_symlinks=False):
                             continue
@@ -731,16 +734,19 @@ else:
                         with open(entry.path, "r", encoding="utf-8") as stream:
                             content = stream.read(MAX_DASHBOARD_UPLOAD_BYTES + 1)
                         usable = _wordlist_library_entries(content)
-                        metadata_path = canonical_root / f"wordlist-{match.group(1)}.json"
-                        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-                        stored_name = metadata.get("name") if isinstance(metadata, dict) else None
-                        if not isinstance(stored_name, str):
-                            continue
-                        display_name = _wordlist_library_name(stored_name)
+                        if legacy:
+                            display_name = _wordlist_library_name(legacy.group(2))
+                        else:
+                            metadata_path = canonical_root / f"wordlist-{identifier}.json"
+                            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                            stored_name = metadata.get("name") if isinstance(metadata, dict) else None
+                            if not isinstance(stored_name, str):
+                                continue
+                            display_name = _wordlist_library_name(stored_name)
                     except (OSError, UnicodeError, ValueError, TypeError, json.JSONDecodeError):
                         continue
                     records.append({
-                        "id": match.group(1), "name": display_name,
+                        "id": identifier, "name": display_name,
                         "bytes": info.st_size, "entries": len(usable),
                     })
             records.sort(key=lambda item: item["name"].casefold())
@@ -841,7 +847,18 @@ else:
             identifier = wordlist_id.lower()
             stored_path = canonical_root / f"wordlist-{identifier}.txt"
             metadata_path = canonical_root / f"wordlist-{identifier}.json"
-            if stored_path.is_symlink() or not stored_path.is_file():
+            legacy_name = None
+            if not stored_path.is_file() or stored_path.is_symlink():
+                stored_path = None
+                with os.scandir(canonical_root) as entries:
+                    for entry in entries:
+                        legacy = re.fullmatch(
+                            rf"wordlist-{identifier}-([A-Za-z0-9._-]{1,100})", entry.name)
+                        if legacy and entry.is_file(follow_symlinks=False):
+                            stored_path = canonical_root / entry.name
+                            legacy_name = _wordlist_library_name(legacy.group(1))
+                            break
+            if stored_path is None:
                 return jsonify(api_version=1, error="wordlist was not found"), 404
             info = stored_path.stat()
             if info.st_size > MAX_DASHBOARD_UPLOAD_BYTES:
@@ -850,11 +867,14 @@ else:
                 content = stream.read(MAX_DASHBOARD_UPLOAD_BYTES + 1)
             try:
                 usable = _wordlist_library_entries(content)
-                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-                stored_name = metadata.get("name") if isinstance(metadata, dict) else None
-                if not isinstance(stored_name, str):
-                    raise ValueError("stored wordlist metadata is invalid")
-                display_name = _wordlist_library_name(stored_name)
+                if legacy_name is not None:
+                    display_name = legacy_name
+                else:
+                    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                    stored_name = metadata.get("name") if isinstance(metadata, dict) else None
+                    if not isinstance(stored_name, str):
+                        raise ValueError("stored wordlist metadata is invalid")
+                    display_name = _wordlist_library_name(stored_name)
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 return jsonify(api_version=1, error="stored wordlist failed validation"), 503
             return jsonify(api_version=1, id=identifier, name=display_name,
@@ -877,6 +897,15 @@ else:
             stored_path = canonical_root / f"wordlist-{identifier}.txt"
             metadata_path = canonical_root / f"wordlist-{identifier}.json"
             if stored_path.is_symlink() or not stored_path.is_file():
+                stored_path = None
+                with os.scandir(canonical_root) as entries:
+                    for entry in entries:
+                        legacy = re.fullmatch(
+                            rf"wordlist-{identifier}-([A-Za-z0-9._-]{1,100})", entry.name)
+                        if legacy and entry.is_file(follow_symlinks=False):
+                            stored_path = canonical_root / entry.name
+                            break
+            if stored_path is None:
                 return jsonify(api_version=1, error="wordlist was not found"), 404
             stored_path.unlink()
             metadata_path.unlink(missing_ok=True)
