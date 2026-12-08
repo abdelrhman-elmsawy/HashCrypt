@@ -48,7 +48,8 @@ enum Command {
         #[arg(short, long)]
         algo: String,
         /// Explicit salt for supported pass+salt / salt+pass formats (dictionary mode only).
-        #[arg(long, requires = "wordlist", conflicts_with = "brute")]
+        /// Explicit salt for supported pass+salt / salt+pass formats.
+        #[arg(long)]
         salt: Option<String>,
         #[arg(short, long, required_unless_present = "brute", conflicts_with = "brute")]
         wordlist: Option<PathBuf>,
