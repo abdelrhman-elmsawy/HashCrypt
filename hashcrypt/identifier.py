@@ -205,6 +205,7 @@ def analyze_hash(value: str) -> HashAnalysis:
                 "scrypt": "scrypt",
                 "Argon2 (id|i|d)": "argon2",
                 "Drupal 7": "drupal7",
+                "ASP.NET Identity V3": "aspnet_identity_v3",
             }
             analysis.crackable = structural_engines.get(best[0])
             return analysis
