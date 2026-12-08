@@ -96,7 +96,7 @@ STRUCTURAL_MARKERS: list[tuple[str, str, float]] = [
                                         "scrypt",                                  0.99),
     (r"^[^:\r\n]+::[^:\r\n]*:[A-Fa-f0-9]{16}:[A-Fa-f0-9]{48}$",
                                         "NetNTLMv1",                               0.96),
-    (r"^[^:\r\n]+::[^:\r\n]*:[A-Fa-f0-9]{16}:[A-Fa-f0-9]{32}:[A-Fa-f0-9]{32,}$",
+    (r"^[^:\r\n]+::[^:\r\n]*:[A-Fa-f0-9]{16}:[A-Fa-f0-9]{32}:[A-Fa-f0-9]{64,}$",
                                         "NetNTLMv2",                               0.96),
     (r"^\$krb5tgs\$\d+\$[^$]+\$[^$]+\$[^$]+\$[^$]+\$[A-Fa-f0-9]+$",
                                         "Kerberos 5 TGS-REP",                      0.95),
