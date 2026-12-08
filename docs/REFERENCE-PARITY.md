@@ -1,6 +1,6 @@
 # HashCrypt feature parity review
 
-Reviewed on 2026-12-07 against [xismail606/Hash-Cracker](https://github.com/xismail606/Hash-Cracker), including its Python package, Astro/React frontend, Rust workspace, API contracts, and implementation specs.
+Reviewed on 2026-12-08 against [xismail606/Hash-Cracker](https://github.com/xismail606/Hash-Cracker), including its Python package, Astro/React frontend, Rust workspace, API contracts, and implementation specs.
 
 This is a behavior-level comparison, not a directive to copy the reference architecture or its branding. HashCrypt retains its Python package, Flask dashboard, SQLite store, CLI, and MIT license. Features are counted as implemented only where the corresponding behavior exists in the target repository; a similarly named module or a catalog entry alone is not parity.
 
