@@ -20,6 +20,11 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
+### Website and documentation
+- Added keyboard-accessible mobile navigation and canonical URL metadata to the public website.
+- Kept GitHub Releases download links usable when the release API lookup is unavailable.
+- Synchronized the launch roadmap, security support policy, and Python/Rust parity documentation with the published v2.4.0 release and verified CI evidence.
+
 ### Added
 - Experimental native Rust crate with digest generation, bounded dictionary and brute-force searches, mixed-format hashlists, filtered CSV/JSON history export, a Clap CLI, a loopback-only Axum API, shared SQLite audit history, and verified Python-compatible HCPT v1 AES-256-GCM interoperability; broader engine feature parity remains incomplete.
 - CLI audit-history export to CSV and JSON with algorithm, status, target-substring, and UTC date filters; recovered plaintext is excluded by default and CSV text is protected against spreadsheet-formula execution.
