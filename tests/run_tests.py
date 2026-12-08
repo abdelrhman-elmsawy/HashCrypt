@@ -3409,6 +3409,13 @@ def t_history_unlock_api():
                   and denied.get_json().get("api_version") == 1)
 
             origin = {"Origin": "http://localhost"}
+            short = client.post("/api/v1/history/unlock", json={
+                "passphrase": "short",
+            }, headers=origin)
+            check("Python history unlock rejects weak passphrases before database verification",
+                  short.status_code == 400
+                  and short.get_json().get("api_version") == 1)
+
             bad = client.post("/api/v1/history/unlock", json={
                 "passphrase": "incorrect-history-passphrase",
             }, headers=origin)
