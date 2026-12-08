@@ -735,9 +735,7 @@ else:
                         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
                         if not isinstance(metadata, dict):
                             continue
-                        if not isinstance(metadata, dict):
-                    raise ValueError("stored wordlist metadata is invalid")
-                display_name = _wordlist_library_name(metadata.get("name", ""))
+                        display_name = _wordlist_library_name(metadata.get("name", ""))
                     except (OSError, UnicodeError, ValueError, TypeError, json.JSONDecodeError):
                         continue
                     records.append({
@@ -852,6 +850,8 @@ else:
             try:
                 usable = _wordlist_library_entries(content)
                 metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                if not isinstance(metadata, dict):
+                    raise ValueError("stored wordlist metadata is invalid")
                 display_name = _wordlist_library_name(metadata.get("name", ""))
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 return jsonify(api_version=1, error="stored wordlist failed validation"), 503
