@@ -8,19 +8,25 @@
   <meta property="og:title" content="HashCrypt — Local-first hash auditing">
   <meta property="og:description" content="Identify hash formats, run controlled candidate searches, and review audit history in a local workspace.">
   <meta property="og:type" content="website">
+  <meta property="og:url" content="https://abdelrhman-elmsawy.github.io/HashCrypt/">
+  <link rel="canonical" href="https://abdelrhman-elmsawy.github.io/HashCrypt/">
   <title>HashCrypt — Local-first hash auditing</title>
   <link rel="icon" href="./favicon.svg?v=2.4.0" type="image/svg+xml">
-  <link rel="stylesheet" href="./site.css?v=20261208-2.4.0">
+  <link rel="stylesheet" href="./site.css?v=20261208-2.4.0-nav1">
   <script defer src="./site.js"></script>
 </head>
 <body>
   <div class="page-shell">
     <header class="topbar">
       <a class="brand" href="#home" aria-label="HashCrypt home"><span class="brand-mark">H</span><span>HashCrypt</span></a>
-      <nav class="nav-links" aria-label="Main navigation">
+      <nav id="primary-navigation" class="nav-links" aria-label="Main navigation">
         <a href="#about">About</a><a href="#features">Features</a><a href="#workflow">How it works</a><a href="#downloads">Downloads</a>
         <a href="https://github.com/abdelrhman-elmsawy/HashCrypt" target="_blank" rel="noreferrer">Source ↗</a>
       </nav>
+      <button class="mobile-menu-toggle" id="mobile-menu-toggle" type="button"
+              aria-controls="primary-navigation" aria-expanded="false" aria-label="Open navigation">
+        <span aria-hidden="true">☰</span>
+      </button>
       <a class="top-download" href="#downloads">Get HashCrypt <span>↓</span></a>
     </header>
 
