@@ -773,6 +773,13 @@ async fn run() -> Result<()> {
             let raw = fs::read_to_string(&file)
                 .with_context(|| format!("could not read hashlist: {}", file.display()))?;
             let targets = parse_hashlist(&raw, algo.as_deref())?;
+            if !rules.is_empty() && targets.iter().any(|target| {
+                target.algorithm.ends_with("_pass_salt")
+                    || target.algorithm.ends_with("_salt_pass")
+                    || hashcrypt_rs::ADAPTIVE_FORMATS.contains(&target.algorithm.as_str())
+            }) {
+                return Err(anyhow!("--rules is not supported with salted or adaptive hashlist targets"));
+            }
             execute_search(
                 targets, &wordlist, db_path.as_deref(),
                 if rules.is_empty() { "hashlist" } else { "hashlist-mutation" },
