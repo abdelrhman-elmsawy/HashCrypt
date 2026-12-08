@@ -466,7 +466,7 @@ def t_engines():
     netntlm1_nt_hash = bytes.fromhex(
         cracker.compute_digest(netntlm1_password, "ntlm")
     )
-    netntlm1_padded = netntlm1_nt_hash + b"\\x00" * 5
+    netntlm1_padded = netntlm1_nt_hash + b"\x00" * 5
     netntlm1_response = b"".join(
         DES.new(
             cracker._expand_des_key(netntlm1_padded[offset:offset + 7]),
