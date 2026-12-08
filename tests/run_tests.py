@@ -519,6 +519,38 @@ def t_engines():
               netntlm1_password, netntlm1_ess_target, "netntlmv1",
           ))
 
+    microsoft_netntlmv1 = (
+        "User::Domain:0123456789abcdef:"
+        "67c43011f30298a2ad35ece64f16331c44bdbed927841f94"
+    )
+    check("Microsoft MS-NLMP NetNTLMv1 known-answer vector",
+          cracker.verify_candidate(
+              "Password", microsoft_netntlmv1, "netntlmv1",
+          ))
+    microsoft_netntlm1_ess = (
+        "User::Domain:0123456789abcdefaaaaaaaaaaaaaaaa:"
+        "7537f803ae367128ca458204bde7caf81e97ed2683267232"
+    )
+    check("Microsoft MS-NLMP NetNTLMv1 ESS known-answer vector",
+          cracker.verify_candidate(
+              "Password", microsoft_netntlm1_ess, "netntlmv1",
+          ))
+
+    microsoft_netntlmv2_blob = (
+        "01010000000000000000000000000000aaaaaaaaaaaaaaaa00000000"
+        "02000c0044006f006d00610069006e0001000c005300650072007600"
+        "6500720000000000000000"
+    )
+    microsoft_netntlmv2 = (
+        "User::Domain:0123456789abcdef:"
+        "68cd0ab851e51c96aabc927bebef6a1c:"
+        + microsoft_netntlmv2_blob
+    )
+    check("Microsoft MS-NLMP NetNTLMv2 known-answer vector",
+          cracker.verify_candidate(
+              "Password", microsoft_netntlmv2, "netntlmv2",
+          ))
+
     brute_encoded_target = passlib_hash.md5_crypt.using(
         salt="salt1234"
     ).hash("a")
