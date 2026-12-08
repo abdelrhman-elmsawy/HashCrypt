@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import closing
 import os
 import re
 import socket
@@ -201,7 +202,7 @@ def main() -> int:
             audit_db = Path(data_dir) / "audit_log.db"
             if not audit_db.is_file() or audit_db.parent == executable.parent:
                 fail("first-run audit database was not created in the external data directory", process)
-            with sqlite3.connect(audit_db) as connection:
+            with closing(sqlite3.connect(audit_db)) as connection:
                 tables = {
                     row[0] for row in connection.execute(
                         "SELECT name FROM sqlite_master WHERE type='table'"
