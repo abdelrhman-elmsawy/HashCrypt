@@ -1,6 +1,8 @@
 # HashCrypt
 
-**Hash identification and password-auditing toolkit** built with Python. HashCrypt analyzes hash strings, runs dictionary and brute-force candidate searches, provides a command-line interface and an optional Flask dashboard, and stores local audit records in SQLite.
+**Hash identification and password-auditing toolkit** built primarily with Python, with an experimental native Rust backend. HashCrypt analyzes hash strings, runs bounded dictionary and brute-force candidate searches, supports mixed-algorithm hashlists, provides a command-line interface and an optional local Flask dashboard, and stores audit records in SQLite.
+
+HashCrypt is designed for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. It does not decrypt hashes: it hashes candidate values and compares the resulting digests with the supplied targets.
 
 **Current version: 2.3.0** · Supports Python 3.9–3.13.
 
@@ -8,9 +10,7 @@
 
 > **Authorized-use notice:** HashCrypt is intended for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. Do not use it to access accounts, systems, or data without permission. You are responsible for complying with applicable laws and rules.
 
-<p align="center">
-  <img src="docs/dashboard.png" alt="HashCrypt web dashboard" width="900">
-</p>
+> **Dashboard preview:** A refreshed HashCrypt v2.3.0 interface concept is being prepared for this README. The final preview is illustrative and does not represent live runtime statistics.
 
 ## Table of Contents
 
