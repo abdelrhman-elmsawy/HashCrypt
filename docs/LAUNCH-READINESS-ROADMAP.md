@@ -1,25 +1,25 @@
 # HashCrypt launch readiness roadmap
 
-Last reviewed: 2026-12-07
-Base: `main` at `d26e25427fc731d4fd3d403bd16e651846f6540a`
+Last reviewed: 2026-12-08
+Base: `main` at `6d831aab8e4986e2883103b46c9e8158eb57a67a` (validation workflows currently running)
 Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- Latest target CI run on `main`: green (2026-12-07), including Python 3.9–3.13, Windows compatibility, Rust tests on Ubuntu and Windows, Python/Rust SQLite interoperability, Astro build and browser tests, and release distribution build.
+- Latest completed CI on `main` before the current validation-workflow changes: green for commit `34511424346f3be948779c19c98981b5d54894bc` (2026-12-08), including Python 3.9–3.13, Windows compatibility, Rust tests on Ubuntu and Windows, Astro build/browser tests, and release distribution build. The current workflow changes are awaiting their own run results.
 - Earlier Rust CI failure was in `rust/src/server.rs` where `JoinHandle::join()` was called inside `.filter()`, attempting to move a handle through a shared reference. Later commits fixed the issue; latest full CI run passes.
-- Open PR #6 updates `lucide-react` in `frontend/package.json` but does not update `frontend/package-lock.json`; mergeability currently reports false. Do not merge until lockfile is regenerated and CI passes.
+- PR #6 (Dependabot `lucide-react` update) was closed without merging on 2026-12-08 because its lockfile was stale and frontend CI had failed. No PR #6 changes are present on `main`.
 - HashCrypt already has an Astro/React/Tailwind frontend with reusable dashboard components and Playwright browser tests. Remaining UI task is parity/coverage and polish, not starting migration from scratch.
 - Python remains the feature-complete/default product. Rust is incremental and should not become a user-selectable backend until behavior and storage semantics match.
 
 ## Remaining work, prioritized
 
 ### P0 — release blockers
-- [ ] Regenerate and commit npm lockfile for PR #6; verify icon package compatibility and run frontend CI; merge only when GitHub reports mergeable and all checks pass.
-- [ ] Expand shared Python/Rust known-answer vectors and parity assertions for LM, bcrypt, SHA-512crypt and PHPass across hash/verify/identify/catalog paths.
-- [ ] Expand Rust job lifecycle crash-boundary and restart-recovery integration tests, including concurrent pause/resume/cancel requests, stale checkpoints, final audit idempotency, and interrupted persistence.
-- [ ] Normalize /api/v1 response/error shapes and capability negotiation between Flask and Axum; add contract tests against both servers.
-- [ ] Validate setup/serve/uninstall and portable release artifacts on Windows and Linux, including clean-machine install, execution, data retention, and upgrade paths.
+- [x] Close stale PR #6 without merging; its dependency update is not required for the current release scope.
+- [x] Add shared Python/Rust known-answer fixtures for 17 raw digests, eight salted variants, and LM, bcrypt, SHA-512crypt, and PHPass verification. Remaining cross-backend search/catalog parity is tracked under P1.
+- [ ] Extend Rust lifecycle stress coverage. Existing tests cover persisted checkpoint recovery after server restart, stale persisted-job controls, checkpoint fingerprint/progress validation, concurrent duplicate pause requests, and idempotent terminal audit writes. Still add concurrent pause/resume/cancel race coverage and injected persistence-failure boundaries.
+- [ ] Finish cross-backend `/api/v1` contract verification. Both Flask and Axum already have backend-specific tests for versioned envelopes, hash/identify/catalog behavior, and explicit job capabilities; add a shared contract suite that asserts the same shared routes and error cases against both servers.
+- [ ] Validate portable archives on separate clean Windows/Linux runners, then cover first-run data creation, launcher behavior, data retention, and upgrade/uninstall semantics. Fresh-runner archive verification jobs have been added to the release workflow and are awaiting CI results.
 - [ ] Perform final security review: authentication/token lifecycle, host/origin/CSRF rules, upload limits, candidate budgets, plaintext retention/encryption, SQLite permissions, and default loopback-only exposure.
 
 ### P1 — feature parity
