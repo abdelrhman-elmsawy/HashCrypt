@@ -5,6 +5,11 @@ on:
     branches: [main, master]
   pull_request:
 
+# Keep validation focused on the newest commit for each branch/PR.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 # Deny all token permissions unless a job explicitly needs them.
 permissions: {}
 
