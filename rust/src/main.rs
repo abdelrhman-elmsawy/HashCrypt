@@ -197,7 +197,7 @@ fn print_formats() {
     println!("  sha512crypt (adaptive)");
     println!("  phpass (adaptive)");
     println!("  lm (legacy adaptive)");
-    println!("\nNote: bcrypt, sha512crypt, phpass, and LM are available only for bounded single-target dictionary search (128 candidates); bcrypt cost is capped at 12, sha512crypt rounds at 1,000,000, and phpass rounds at 13. LM is legacy-only and accepts full or first-half hashes.");
+    println!("\nNote: bcrypt, sha512crypt, phpass, and LM support bounded dictionary, hashlist, and brute-force candidate search (128 candidates per target); bcrypt cost is capped at 12, sha512crypt rounds at 1,000,000, and phpass rounds at 13. LM is legacy-only and accepts full or first-half hashes.");
 }
 
 fn print_history(rows: &[db::AuditRow], include_plaintext: bool) {
