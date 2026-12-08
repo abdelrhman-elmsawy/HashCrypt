@@ -1768,6 +1768,29 @@ mod tests {
     use tower::ServiceExt;
 
     #[test]
+    fn encoded_jobs_validate_preserve_target_case_and_enforce_candidate_bounds() {
+        let digest = hashcrypt_rs::digest_hex("md5", b"passwordSaLt").unwrap();
+        let target = format!("{digest}:SaLt");
+        let request = JobSearchRequest {
+            algorithm: "joomla_md5".to_string(),
+            target: target.clone(),
+            salt: None,
+            candidates: vec!["password".to_string()],
+        };
+        assert!(validate_job_request(&request).is_ok());
+        let matched = verify_job_candidate(
+            "joomla_md5", &target, None, "password",
+        ).unwrap();
+        assert!(matched.is_some());
+
+        let oversized = JobSearchRequest {
+            candidates: vec!["candidate".to_string(); hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES + 1],
+            ..request
+        };
+        assert!(validate_job_request(&oversized).is_err());
+    }
+
+    #[test]
     fn wordlist_library_stores_lists_with_safe_names_and_deletes_by_opaque_id() {
         let directory = tempfile::tempdir().unwrap();
         let record = store_wordlist(directory.path(), "../../team list.txt", "# test\nalpha\nbeta\n\n").unwrap();
