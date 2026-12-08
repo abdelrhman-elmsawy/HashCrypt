@@ -12,8 +12,15 @@ export default function AuditHistory({ adapter, backend, connectionLoading }) {
   const [exporting, setExporting] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [unlocking, setUnlocking] = useState(false);
-  const [unlocked, setUnlocked] = useState(false);
+  const [unlocked, setUnlocked] = useState(
+    () => Boolean(adapter && backend && adapter.isHistoryUnlocked?.(backend))
+  );
   const [showPlaintext, setShowPlaintext] = useState(false);
+
+  useEffect(() => {
+    setUnlocked(Boolean(adapter && backend && adapter.isHistoryUnlocked?.(backend)));
+    setShowPlaintext(false);
+  }, [adapter, backend]);
 
   const loadHistory = async (event) => {
     event?.preventDefault();
