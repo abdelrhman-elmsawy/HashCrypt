@@ -335,7 +335,7 @@ struct V1HistoryQuery {
     from: Option<String>,
     to: Option<String>,
     limit: Option<usize>,
-    include_plaintext: Option<bool>,
+    include_plaintext: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1204,6 +1204,14 @@ async fn api_v1_list_jobs() -> Result<Json<V1JobsResponse>, (StatusCode, Json<Ap
     list_persisted_jobs_v1().await.map_err(versioned_job_error)
 }
 
+fn parse_include_plaintext(value: Option<&str>) -> Result<bool, (StatusCode, Json<ApiV1Error>)> {
+    match value {
+        None | Some("false") | Some("0") => Ok(false),
+        Some("true") | Some("1") => Ok(true),
+        _ => Err(api_v1_error(StatusCode::BAD_REQUEST, "include_plaintext must be true or false")),
+    }
+}
+
 async fn api_v1_history_unlock(
     Json(request): Json<HistoryUnlockRequest>,
 ) -> Result<(HeaderMap, Json<HistoryUnlockResponse>), (StatusCode, Json<ApiV1Error>)> {
@@ -1277,7 +1285,7 @@ async fn api_v1_history(
             return Err(api_v1_error(StatusCode::BAD_REQUEST, "from date must not be later than to date"));
         }
     }
-    let include_plaintext = query.include_plaintext.unwrap_or(false);
+    let include_plaintext = parse_include_plaintext(query.include_plaintext.as_deref())?;
     let passphrase = history_passphrase_for_request(&headers, include_plaintext).await?;
     let result = tokio::task::spawn_blocking(move || {
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
@@ -1349,7 +1357,7 @@ async fn api_v1_export_history(
             return Err(api_v1_error(StatusCode::BAD_REQUEST, "from date must not be later than to date"));
         }
     }
-    let include_plaintext = query.include_plaintext.unwrap_or(false);
+    let include_plaintext = parse_include_plaintext(query.include_plaintext.as_deref())?;
     let passphrase = history_passphrase_for_request(&headers, include_plaintext).await?;
     let filters = V1HistoryExportFilters {
         algorithm: query.algo.clone().filter(|value| !value.eq_ignore_ascii_case("all")),
