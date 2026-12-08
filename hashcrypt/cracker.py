@@ -666,9 +666,12 @@ def _verify_wpa_pmkid_candidate(candidate: str, target_hash: str) -> bool:
         return False
     expected_pmkid, ap_mac, client_mac, ssid = parameters
     password = candidate.encode("utf-8", "surrogatepass")
-    if not 8 <= len(password) <= 63:
+    if len(candidate) == 64 and re.fullmatch(r"[0-9a-fA-F]{64}", candidate):
+        pmk = bytes.fromhex(candidate)
+    elif 8 <= len(password) <= 63:
+        pmk = hashlib.pbkdf2_hmac("sha1", password, ssid, 4096, dklen=32)
+    else:
         return False
-    pmk = hashlib.pbkdf2_hmac("sha1", password, ssid, 4096, dklen=32)
     actual = hmac.new(
         pmk, b"PMK Name" + ap_mac + client_mac, hashlib.sha1,
     ).digest()[:16]
