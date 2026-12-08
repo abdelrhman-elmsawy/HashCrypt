@@ -67,7 +67,7 @@ else:
             session = _history_unlock_sessions.pop(token)
             secret = session.get("passphrase")
             if isinstance(secret, bytearray):
-                secret[:] = b"\\x00" * len(secret)
+                secret[:] = b"\x00" * len(secret)
 
     def _create_history_unlock_session(passphrase: str) -> str | None:
         now = time.monotonic()
@@ -106,7 +106,7 @@ else:
                 return False
             secret = session.get("passphrase")
             if isinstance(secret, bytearray):
-                secret[:] = b"\\x00" * len(secret)
+                secret[:] = b"\x00" * len(secret)
             return True
 
     def _history_passphrase_for_request(include_plaintext: bool) -> tuple[str | None, str | None]:
