@@ -53,6 +53,13 @@ def t_identifier():
         if elen:
             check(f"{expected} length", a.length == elen)
 
+    phpass_p = identifier.analyze_hash("$P$8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1")
+    check("standard phpass $P$ signature is identified",
+          phpass_p.best == "phpass")
+    phpass_h = identifier.analyze_hash("$H$8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1")
+    check("portable phpass $H$ signature is identified",
+          phpass_h.best == "phpass")
+
     valid_bcrypt_x = identifier.analyze_hash(
         "$2x$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234")
     check("legacy bcrypt 2x prefix is recognized",
