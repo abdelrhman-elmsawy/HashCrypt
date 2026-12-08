@@ -67,7 +67,7 @@ The new Audit Jobs workspace can create a job, inspect its live detail, and paus
 
 ## Audit History
 
-The new history view supports algorithm, result, hash-text, date-range, and row-count filters. It displays session metadata and normalized aggregate statistics from both backends. Plaintext values remain excluded from the current UI pending the unlock controls; the API can return them only after an explicit unlock and `include_plaintext=true`. Encrypted payloads and local paths are never returned. Filtered JSON export is available from the history view. History clearing remains pending a separately reviewed API migration.
+The new history view supports algorithm, result, hash-text, date-range, and row-count filters. It displays session metadata and normalized aggregate statistics from both backends. Plaintext is hidden by default; an explicit passphrase unlock creates a short-lived in-memory session, and a separate reveal checkbox requests plaintext for display and JSON export. The Lock action revokes the session. Encrypted payloads and local paths are never returned. History clearing remains pending a separately reviewed API migration.
 
 
 ## Wordlist library
