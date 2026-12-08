@@ -1,0 +1,12 @@
+{
+  "pass": "hashcrypt",
+  "salt": "pepper",
+  "candidates": [
+    "wrong",
+    "hashcrypt",
+    "later"
+  ],
+  "candidate": "candidate",
+  "md5_target": "0cc175b9c0f1b6a831c399e269772661",
+  "invalid_target": "bad"
+}
