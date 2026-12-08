@@ -845,19 +845,24 @@ else:
                 return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
             canonical_root = root.resolve(strict=True)
             identifier = wordlist_id.lower()
-            stored_path = canonical_root / f"wordlist-{identifier}.txt"
-            metadata_path = canonical_root / f"wordlist-{identifier}.json"
+            stored_path = None
+            metadata_path = None
             legacy_name = None
-            if not stored_path.is_file() or stored_path.is_symlink():
-                stored_path = None
-                with os.scandir(canonical_root) as entries:
-                    for entry in entries:
-                        legacy = re.fullmatch(
-                            rf"wordlist-{identifier}-([A-Za-z0-9._-]{1,100})", entry.name)
-                        if legacy and entry.is_file(follow_symlinks=False):
-                            stored_path = canonical_root / entry.name
-                            legacy_name = _wordlist_library_name(legacy.group(1))
-                            break
+            # Enumerate only fixed, server-defined filename patterns. Never
+            # interpolate a request value into a filesystem path or regex.
+            with os.scandir(canonical_root) as entries:
+                for entry in entries:
+                    current = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.txt", entry.name)
+                    legacy = re.fullmatch(
+                        r"wordlist-([0-9a-f]{32})-([A-Za-z0-9._-]{1,100})", entry.name)
+                    metadata = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.json", entry.name)
+                    if current and current.group(1) == identifier and entry.is_file(follow_symlinks=False):
+                        stored_path = Path(entry.path)
+                    elif legacy and legacy.group(1) == identifier and entry.is_file(follow_symlinks=False):
+                        stored_path = Path(entry.path)
+                        legacy_name = _wordlist_library_name(legacy.group(2))
+                    if metadata and metadata.group(1) == identifier and entry.is_file(follow_symlinks=False):
+                        metadata_path = Path(entry.path)
             if stored_path is None:
                 return jsonify(api_version=1, error="wordlist was not found"), 404
             info = stored_path.stat()
@@ -870,8 +875,10 @@ else:
                 if legacy_name is not None:
                     display_name = legacy_name
                 else:
-                    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-                    stored_name = metadata.get("name") if isinstance(metadata, dict) else None
+                    if metadata_path is None:
+                        raise ValueError("stored wordlist metadata is missing")
+                    metadata_value = json.loads(metadata_path.read_text(encoding="utf-8"))
+                    stored_name = metadata_value.get("name") if isinstance(metadata_value, dict) else None
                     if not isinstance(stored_name, str):
                         raise ValueError("stored wordlist metadata is invalid")
                     display_name = _wordlist_library_name(stored_name)
@@ -894,21 +901,26 @@ else:
                 return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
             canonical_root = root.resolve(strict=True)
             identifier = wordlist_id.lower()
-            stored_path = canonical_root / f"wordlist-{identifier}.txt"
-            metadata_path = canonical_root / f"wordlist-{identifier}.json"
-            if stored_path.is_symlink() or not stored_path.is_file():
-                stored_path = None
-                with os.scandir(canonical_root) as entries:
-                    for entry in entries:
-                        legacy = re.fullmatch(
-                            rf"wordlist-{identifier}-([A-Za-z0-9._-]{1,100})", entry.name)
-                        if legacy and entry.is_file(follow_symlinks=False):
-                            stored_path = canonical_root / entry.name
-                            break
+            stored_path = None
+            metadata_path = None
+            # Match request IDs against captures from static filename patterns.
+            with os.scandir(canonical_root) as entries:
+                for entry in entries:
+                    current = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.txt", entry.name)
+                    legacy = re.fullmatch(
+                        r"wordlist-([0-9a-f]{32})-[A-Za-z0-9._-]{1,100}", entry.name)
+                    metadata = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.json", entry.name)
+                    if ((current and current.group(1) == identifier)
+                            or (legacy and legacy.group(1) == identifier)):
+                        if entry.is_file(follow_symlinks=False):
+                            stored_path = Path(entry.path)
+                    if metadata and metadata.group(1) == identifier and entry.is_file(follow_symlinks=False):
+                        metadata_path = Path(entry.path)
             if stored_path is None:
                 return jsonify(api_version=1, error="wordlist was not found"), 404
             stored_path.unlink()
-            metadata_path.unlink(missing_ok=True)
+            if metadata_path is not None:
+                metadata_path.unlink()
             return "", 204
         except (OSError, RuntimeError):
             app.logger.exception("Wordlist library delete failed")
