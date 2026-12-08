@@ -640,6 +640,41 @@ mod tests {
     }
 
     #[test]
+    fn terminal_snapshot_rolls_back_when_audit_persistence_fails() {
+        let directory = tempdir().unwrap();
+        let connection = open(Some(&directory.path().join("audit-rollback.db"))).unwrap();
+        connection.execute_batch(
+            "CREATE TRIGGER reject_async_audit BEFORE INSERT ON crack_sessions
+             BEGIN SELECT RAISE(ABORT, 'injected audit persistence failure'); END;"
+        ).unwrap();
+
+        let result = save_job_snapshot_with_audit(
+            &connection, "hc-audit-rollback", "completed", "sha256",
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            3, 2, 2, true, r#"{"version":1}"#, None, 0.25,
+        );
+        assert!(result.is_err());
+
+        // The job snapshot and idempotency event must roll back together with
+        // the audit insert; a retry must not be blocked by a half-written event.
+        assert!(get_job_history(&connection, "hc-audit-rollback").unwrap().is_none());
+        let events: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM async_job_audit_events", [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(events, 0);
+        assert!(history(&connection, Some(10)).unwrap().is_empty());
+
+        connection.execute_batch("DROP TRIGGER reject_async_audit;").unwrap();
+        save_job_snapshot_with_audit(
+            &connection, "hc-audit-rollback", "completed", "sha256",
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            3, 2, 2, true, r#"{"version":1}"#, None, 0.25,
+        ).unwrap();
+        assert!(get_job_history(&connection, "hc-audit-rollback").unwrap().is_some());
+        assert_eq!(history(&connection, Some(10)).unwrap().len(), 1);
+    }
+
+    #[test]
     fn failed_job_audit_never_marks_a_match() {
         let directory = tempdir().unwrap();
         let connection = open(Some(&directory.path().join("failed-job-audit.db"))).unwrap();
