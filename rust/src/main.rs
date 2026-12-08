@@ -685,7 +685,7 @@ async fn run() -> Result<()> {
                     ));
                 }
             }
-            if algo.eq_ignore_ascii_case("bcrypt") {
+            if algo.eq_ignore_ascii_case("bcrypt") && brute.is_none() {
                 if brute.is_some() {
                     return Err(anyhow!("bcrypt currently supports bounded dictionary search only"));
                 }
@@ -696,7 +696,7 @@ async fn run() -> Result<()> {
                 execute_bcrypt_search(
                     &target, &wordlist, db_path.as_deref(), encrypt_plaintext,
                 )?;
-            } else if algo.eq_ignore_ascii_case("sha512crypt") {
+            } else if algo.eq_ignore_ascii_case("sha512crypt") && brute.is_none() {
                 if brute.is_some() {
                     return Err(anyhow!("sha512crypt currently supports bounded dictionary search only"));
                 }
@@ -707,7 +707,7 @@ async fn run() -> Result<()> {
                 execute_sha512crypt_search(
                     &target, &wordlist, db_path.as_deref(), encrypt_plaintext,
                 )?;
-            } else if algo.eq_ignore_ascii_case("phpass") {
+            } else if algo.eq_ignore_ascii_case("phpass") && brute.is_none() {
                 if brute.is_some() {
                     return Err(anyhow!("phpass currently supports bounded dictionary search only"));
                 }
@@ -718,7 +718,7 @@ async fn run() -> Result<()> {
                 execute_phpass_search(
                     &target, &wordlist, db_path.as_deref(), encrypt_plaintext,
                 )?;
-            } else if algo.eq_ignore_ascii_case("lm") {
+            } else if algo.eq_ignore_ascii_case("lm") && brute.is_none() {
                 if brute.is_some() {
                     return Err(anyhow!("LM currently supports bounded dictionary search only"));
                 }
