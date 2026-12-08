@@ -89,6 +89,7 @@ EXTENDED_ALGOS = {
     "md5crypt", "sha256crypt", "pbkdf2_sha1", "pbkdf2_sha256",
     "pbkdf2_sha512", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
     "django_sha1", "joomla_md5", "scrypt", "argon2", "drupal7",
+    "aspnet_identity_v3",
 }
 ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"} | EXTENDED_ALGOS
 SLOW_ALGOS = ADAPTIVE_ALGOS | {"lm"}
@@ -138,6 +139,7 @@ FRIENDLY_NAMES: dict[str, str] = {
     "scrypt": "scrypt",
     "argon2": "Argon2 (id|i|d)",
     "drupal7": "Drupal 7",
+    "aspnet_identity_v3": "ASP.NET Identity V3",
     "crc32": "CRC32",
 }
 
@@ -206,6 +208,8 @@ def resolve_algorithm(name: str) -> str:
         "argon2": "argon2",
         "argon2id": "argon2",
         "drupal7": "drupal7",
+        "aspnetidentityv3": "aspnet_identity_v3",
+        "aspnet": "aspnet_identity_v3",
     }
 
     key = aliases.get(compact)
@@ -478,6 +482,42 @@ def _verify_drupal7_candidate(candidate: str, target_hash: str) -> bool:
     return hmac.compare_digest(rendered, target_hash)
 
 
+def _aspnet_identity_v3_parameters(target_hash: str):
+    """Parse and bound ASP.NET Identity V3's Base64 PBKDF2 payload."""
+    try:
+        payload = base64.b64decode(target_hash, validate=True)
+    except (ValueError, TypeError):
+        return None
+    if len(payload) < 13 + 16 + 16 or payload[0] != 0x01:
+        return None
+    prf_id = int.from_bytes(payload[1:5], "big")
+    iterations = int.from_bytes(payload[5:9], "big")
+    salt_length = int.from_bytes(payload[9:13], "big")
+    if prf_id not in (0, 1, 2):
+        return None
+    if not 1 <= iterations <= MAX_ADAPTIVE_ROUNDS:
+        return None
+    if not 16 <= salt_length <= 64:
+        return None
+    subkey_length = len(payload) - 13 - salt_length
+    if not 16 <= subkey_length <= 64:
+        return None
+    return prf_id, iterations, payload[13:13 + salt_length], payload[13 + salt_length:]
+
+
+def _verify_aspnet_identity_v3(candidate: str, target_hash: str) -> bool:
+    parameters = _aspnet_identity_v3_parameters(target_hash)
+    if parameters is None:
+        return False
+    prf_id, iterations, salt, expected = parameters
+    prf_name = ("sha1", "sha256", "sha512")[prf_id]
+    actual = hashlib.pbkdf2_hmac(
+        prf_name, candidate.encode("utf-8", "surrogatepass"),
+        salt, iterations, dklen=len(expected),
+    )
+    return hmac.compare_digest(actual, expected)
+
+
 def _adaptive_handler(algorithm: str):
     """Load optional Passlib verifiers only when encoded formats are selected."""
     if algorithm not in _ADAPTIVE_HANDLERS:
@@ -550,6 +590,8 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
                 return match is not None
             if algorithm == "drupal7":
                 return _drupal7_target_parameters(target_hash) is not None
+            if algorithm == "aspnet_identity_v3":
+                return _aspnet_identity_v3_parameters(target_hash) is not None
             handler = _adaptive_handler(algorithm)
             try:
                 if not handler.identify(target_hash):
@@ -603,6 +645,8 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
         return actual.lower() == digest.lower()
     if algorithm == "drupal7":
         return _verify_drupal7_candidate(candidate, target_hash)
+    if algorithm == "aspnet_identity_v3":
+        return _verify_aspnet_identity_v3(candidate, target_hash)
     if algorithm in ADAPTIVE_ALGOS:
         handler = _adaptive_handler(algorithm)
         try:
