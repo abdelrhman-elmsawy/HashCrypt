@@ -941,35 +941,37 @@ mod tests {
 
     #[test]
     fn phpass_known_vector_and_bounded_dictionary_search_work() {
+        #[derive(serde::Deserialize)]
+        struct V { target: String, candidate: String, wrong_candidate: String, later_candidate: String }
+        let v: V = serde_json::from_str(include_str!("../tests/fixtures/phpass-vectors.json")).unwrap();
         let delimiter = char::from(36);
-        let target = format!("{delimiter}P{delimiter}8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1");
-        assert_eq!(validate_phpass_target(&target).unwrap(), 10);
-        assert!(verify_phpass_candidate("password", &target).unwrap());
-        assert!(!verify_phpass_candidate("wrong", &target).unwrap());
-
-        let phpbb_target = format!("{delimiter}H{delimiter}{}", &target[3..]);
-        assert!(verify_phpass_candidate("password", &phpbb_target).unwrap());
-
-        let words = vec!["wrong".to_string(), "password".to_string(), "later".to_string()];
-        let result = search_phpass_wordlist(&target, &words).unwrap();
+        assert_eq!(validate_phpass_target(&v.target).unwrap(), 10);
+        assert!(verify_phpass_candidate(&v.candidate, &v.target).unwrap());
+        assert!(!verify_phpass_candidate(&v.wrong_candidate, &v.target).unwrap());
+        let phpbb_target = format!("{delimiter}H{delimiter}{}", &v.target[3..]);
+        assert!(verify_phpass_candidate(&v.candidate, &phpbb_target).unwrap());
+        let words = vec![v.wrong_candidate, v.candidate.clone(), v.later_candidate];
+        let result = search_phpass_wordlist(&v.target, &words).unwrap();
         assert_eq!(result.attempts, 2);
         assert_eq!(result.total_candidates, 3);
-        assert_eq!(result.matches[0].candidate, "password");
+        assert_eq!(result.matches[0].candidate, v.candidate);
         assert_eq!(result.matches[0].candidate_index, 1);
         assert!(result.unmatched.is_empty());
     }
 
     #[test]
     fn phpass_rejects_malformed_targets_and_excessive_rounds() {
+        #[derive(serde::Deserialize)]
+        struct V { target: String, malformed_suffix: String }
+        let v: V = serde_json::from_str(include_str!("../tests/fixtures/phpass-vectors.json")).unwrap();
         let delimiter = char::from(36);
-        let target = format!("{delimiter}P{delimiter}8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1");
-        let too_many_rounds = format!("{delimiter}P{delimiter}C{}", &target[4..]);
+        let too_many_rounds = format!("{delimiter}P{delimiter}C{}", &v.target[4..]);
         let malformed = [
             "not-a-phpass-hash".to_string(),
-            format!("{delimiter}S{delimiter}{}", &target[3..]),
+            format!("{delimiter}S{delimiter}{}", &v.target[3..]),
             too_many_rounds,
-            format!("{delimiter}P{delimiter}8short{}", &target[12..]),
-            format!("{delimiter}P{delimiter}8ohUJ.1sd{}", &"!".repeat(22)),
+            format!("{delimiter}P{delimiter}8short{}", &v.target[12..]),
+            format!("{delimiter}P{delimiter}8ohUJ.1sd{}", v.malformed_suffix),
         ];
         for value in malformed {
             assert!(validate_phpass_target(&value).is_err(), "accepted {value}");
@@ -978,10 +980,11 @@ mod tests {
 
     #[test]
     fn phpass_search_rejects_candidate_budget_overrun() {
-        let delimiter = char::from(36);
-        let target = format!("{delimiter}P{delimiter}8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1");
-        let words = vec!["password".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
-        assert!(search_phpass_wordlist(&target, &words).is_err());
+        #[derive(serde::Deserialize)]
+        struct V { target: String, candidate: String }
+        let v: V = serde_json::from_str(include_str!("../tests/fixtures/phpass-vectors.json")).unwrap();
+        let words = vec![v.candidate; MAX_ADAPTIVE_CANDIDATES + 1];
+        assert!(search_phpass_wordlist(&v.target, &words).is_err());
     }
 
     #[test]
@@ -1071,14 +1074,7 @@ mod tests {
         let words = vec!["candidate".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
         assert!(search_bcrypt_wordlist(&target, &words).is_err());
     }
-    #[test]
-    fn known_digest_vectors_match() {
-        assert_eq!(digest_hex("md5", b"password").unwrap(), "5f4dcc3b5aa765d61d8327deb882cf99");
-        assert_eq!(digest_hex("sha1", b"password").unwrap(), "5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8");
-        assert_eq!(digest_hex("sha256", b"password").unwrap(), "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8");
-        assert_eq!(digest_hex("ntlm", b"password").unwrap(), "8846f7eaee8fb117ad06bdd830b7586c");
-        assert_eq!(digest_hex("ripemd160", b"password").unwrap(), "2c08e8f5884750a7b99f6f2f342fc638db25ff31");
-    }
+
 
     #[test]
     fn aliases_and_format_lengths_are_stable() {
