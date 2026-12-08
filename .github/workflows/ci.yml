@@ -51,6 +51,7 @@ jobs:
           python -c "from pathlib import Path; html=Path('hashcrypt/templates/index.html').read_text(encoding='utf-8'); js=Path('hashcrypt/static/dashboard.js'); css=Path('hashcrypt/static/dashboard.css'); assert js.is_file() and css.is_file(), 'dashboard static assets missing'; assert 'dashboard.css' in html and 'dashboard.js' in html, 'dashboard template does not reference static assets'; assert '<style>' not in html and '<script>' not in html, 'inline dashboard assets remain'; Path('/tmp/hashcrypt-dashboard.js').write_text(js.read_text(encoding='utf-8'), encoding='utf-8')"
           node --check /tmp/hashcrypt-dashboard.js
           node --check hashcrypt/static/backend-adapter.js
+          node --check docs/site/site.js
           node --test tests/backend-adapter.test.cjs
       - name: Validate shell launcher syntax
         run: bash -n setup.sh serve.sh uninstall.sh
@@ -107,6 +108,7 @@ jobs:
           Copy-Item $jsPath "$env:RUNNER_TEMP/hashcrypt-dashboard.js"
           node --check "$env:RUNNER_TEMP/hashcrypt-dashboard.js"
           node --check hashcrypt/static/backend-adapter.js
+          node --check docs/site/site.js
           node --test tests/backend-adapter.test.cjs
 
   rust:
