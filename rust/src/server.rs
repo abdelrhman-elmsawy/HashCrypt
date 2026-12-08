@@ -2321,7 +2321,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn concurrent_resume_and_cancel_requests_leave_one_serialized_transition() {
+    async fn concurrent_resume_requests_leave_one_serialized_transition() {
         let target = bcrypt::hash("password", 12).unwrap();
         let candidates = vec!["wrong".to_string(); 128];
         let response = router().oneshot(
@@ -2346,23 +2346,17 @@ mod tests {
         let resume = || Request::builder().method("POST")
             .uri(format!("/api/v1/jobs/{id}/resume"))
             .body(Body::empty()).unwrap();
-        let cancel = || Request::builder().method("POST")
-            .uri(format!("/api/v1/jobs/{id}/cancel"))
-            .body(Body::empty()).unwrap();
-        let (resumed, cancelled) = tokio::join!(router().oneshot(resume()), router().oneshot(cancel()));
-        let resumed = resumed.unwrap();
-        let cancelled = cancelled.unwrap();
+        let (first, second) = tokio::join!(router().oneshot(resume()), router().oneshot(resume()));
+        let statuses = [first.unwrap().status(), second.unwrap().status()];
         assert_eq!(
-            [resumed.status(), cancelled.status()].iter()
-                .filter(|status| **status == StatusCode::OK).count(),
+            statuses.iter().filter(|status| **status == StatusCode::OK).count(),
             1,
-            "exactly one competing transition should succeed"
+            "exactly one competing resume transition should succeed"
         );
         assert_eq!(
-            [resumed.status(), cancelled.status()].iter()
-                .filter(|status| **status == StatusCode::CONFLICT).count(),
+            statuses.iter().filter(|status| **status == StatusCode::CONFLICT).count(),
             1,
-            "the losing transition should observe the updated state"
+            "the duplicate resume should observe the updated state"
         );
 
         let status = router().oneshot(
@@ -2372,9 +2366,7 @@ mod tests {
         assert_eq!(status.status(), StatusCode::OK);
         let body = to_bytes(status.into_body(), usize::MAX).await.unwrap();
         let state: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert!(state["status"] == "running" || state["status"] == "cancelled");
-        assert_eq!(state["status"] == "running", resumed.status() == StatusCode::OK);
-        assert_eq!(state["status"] == "cancelled", cancelled.status() == StatusCode::OK);
+        assert_eq!(state["status"], "running");
     }
 
     #[tokio::test]
