@@ -16,6 +16,7 @@ HashCrypt 2.3.0 is a feature release for Windows x64 and Linux x86_64.
 - Work-factor validation rejects excessive bcrypt, sha512crypt, and phpass costs. Slow formats are limited to 128 candidates per run.
 - Dashboard ETA, bounded brute-force Auto-fit, mutation rule selection, and a remembered light/dark theme.
 - Windows one-click startup: double-click `Start-HashCrypt.bat` to launch the local Dashboard and browser.
+- Expanded structural hash-format identification for yescrypt, PBKDF2/Django, Drupal 7, Joomla, ASP.NET Identity V3, scrypt, Argon2 variants, NetNTLM, Kerberos 5, and WPA/WPA2 captures. These additions are identification-only and do not imply candidate-search support.
 
 ## Security and quality
 

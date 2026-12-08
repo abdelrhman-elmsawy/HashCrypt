@@ -1,14 +1,15 @@
 # HashCrypt launch readiness roadmap
 
 Last reviewed: 2026-12-08
-Base: `main` at `29b8b44e54c2e3d46128735842a631e7489c4ccd` (full CI green)
-Portable archive verification: `33d21eb1fd06af12aa8da96b68c424a05c1a094e` (Windows and Linux clean-runner checks green)
+Base: `main` at `6359cdad0c11d08c0a9ec26bddf19fc4f62cb838` (PR #9 merged; post-merge CI green)
+Post-merge CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47962420612
+Post-merge portable verification: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47962420603 (Windows and Linux clean-runner checks green)
 Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- Full CI passed on `29b8b44` (2026-12-08): Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile browser tests, and source/wheel distribution builds. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47958854529
-- Portable release workflow passed on `33d21eb`: Windows x64 and Linux x86_64 executables built; bundled CLI/dashboard smoke tests passed; both uploaded archives were downloaded, extracted, and re-tested on fresh Windows and Linux runners. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47958540420
+- Full CI passed after PR #9 merge on `6359cdad` (2026-12-08): Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile browser tests, and source/wheel distribution builds. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47962420612 (11/11 jobs successful).
+- Post-merge portable release workflow passed on `6359cdad`: Windows x64 and Linux x86_64 executables built; bundled CLI/dashboard smoke tests passed; both uploaded archives were downloaded, extracted, and re-tested on fresh Windows and Linux runners. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47962420603 (4 build/verification jobs successful; publish job skipped as intended).
 - Portable smoke verification now checks first-run audit database creation under the configured external user-data directory, the expected SQLite tables, and data-file survival after the dashboard process exits. The Windows test also explicitly closes SQLite handles before temporary-directory cleanup.
 - The release is a portable console application, not a native system installer. Upgrade means replacing the extracted app files while preserving the per-user data directory; removal means deleting the extracted app folder, with user data retained unless separately removed. These semantics are documented in `README-RELEASE.md`.
 - Shared Python/Rust API v1 contract fixtures cover canonical hash, identify response shape, and versioned error envelopes. Backend-specific capabilities remain explicitly distinct and are not incorrectly forced into parity.
@@ -43,14 +44,15 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ### P2 — release quality
 
-- [ ] Add reproducible release notes/changelog and version consistency checks across pyproject, Cargo, frontend, README and artifacts.
+- [x] Prepare release notes/changelog and manually verify the Python package version (`pyproject.toml` and `hashcrypt/__init__.py` both `2.3.0`), README version, and portable release documentation. Frontend package version remains independently `0.1.0`.
+- [ ] Add automated cross-file version consistency checks (including Cargo/frontend metadata) and verify version stamping in final archives.
 - [ ] Add provenance/checksum generation and verify release artifacts from GitHub Releases.
-- [ ] Document supported OS/architectures, offline/local-only behavior, limitations, and safe authorized-use workflows.
+- [x] Document supported OS/architectures, portable (non-installer) behavior, local-only dashboard/API constraints, limitations, and authorized-use workflows in the README and release guide.
 - [ ] Keep remote Rust hosting disabled until independently reviewed TLS/reverse-proxy and token rotation design is implemented.
 
 ## Release gates
 
-All P0 engineering gates are now verified for a Python-led portable release. Do not publish a release until the release owner confirms the final release notes, version, checksums, and exact artifact set. Do not describe the product as full Python/Rust parity: the P1 items remain open. Keep Python as the default backend.
+All P0 engineering gates are verified for a Python-led portable release. Post-merge CI and Windows/Linux clean-runner archive verification passed on `6359cdad`. The latest published GitHub Release remains `v2.2.2`; `2.3.0` is prepared but not published. Do not publish until the release owner confirms final notes, version, checksums, and exact artifact set. The current workflow builds and verifies archives without publishing on manual dispatch; publication requires an explicit `release: publish HashCrypt v...` commit on `main`. Do not describe the product as full Python/Rust parity: the P1 items remain open. Keep Python as the default backend.
 
 ## Time estimate
 

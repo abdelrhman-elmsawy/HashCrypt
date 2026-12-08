@@ -38,6 +38,7 @@ The Linux binary is built on Ubuntu 22.04. It targets x86_64 Linux systems with 
 - Optional bounded bcrypt, sha512crypt and phpass verification, plus LM support.
 - Dashboard ETA, brute-force Auto-fit, dictionary mutation controls, and light/dark theme.
 - Adaptive work factors and slow-format candidate counts are capped to protect local resources.
+- Structural identification-only recognition expanded for yescrypt, PBKDF2/Django, Drupal 7, Joomla, ASP.NET Identity V3, scrypt, Argon2 variants, NetNTLM, Kerberos 5, and WPA/WPA2 captures; these are recognized for format awareness and are not candidate-search engines.
 
 ## Data and privacy
 
