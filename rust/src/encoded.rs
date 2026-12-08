@@ -236,7 +236,8 @@ pub(crate) fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -
                 next.extend_from_slice(candidate.as_bytes());
                 digest = Sha512::digest(next).to_vec();
             }
-            let rendered = format!("{}{}", &target[..12], drupal7_crypt64(&digest));
+            let checksum = drupal7_crypt64(&digest);
+            let rendered = format!("{}{}", &target[..12], &checksum[..43]);
             Ok(constant_time_eq(rendered.as_bytes(), target.as_bytes()))
         }
         "aspnet_identity_v3" => {
