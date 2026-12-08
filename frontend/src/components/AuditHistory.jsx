@@ -56,11 +56,14 @@ export default function AuditHistory({ adapter, backend, connectionLoading }) {
     setError("");
     try {
       await adapter.lockHistory(backend);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "History could not be locked.");
-    } finally {
       setUnlocked(false);
       setShowPlaintext(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "History could not be locked.");
+      if (cause?.status === 401) {
+        setUnlocked(false);
+        setShowPlaintext(false);
+      }
     }
   };
 
