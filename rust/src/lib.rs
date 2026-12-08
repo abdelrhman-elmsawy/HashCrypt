@@ -107,6 +107,14 @@ pub fn salted_digest_hex(algorithm: &str, value: &str, salt: &str) -> Result<Str
     digest_hex(base, &input)
 }
 
+pub fn validate_encoded_target(algorithm: &str, target: &str) -> Result<()> {
+    let canonical = normalize_algorithm(algorithm)?;
+    if !ENCODED_FORMATS.contains(&canonical) {
+        return Err(anyhow!("format is not an encoded candidate-search format"));
+    }
+    encoded::validate_target(canonical, target)
+}
+
 pub fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -> Result<bool> {
     let canonical = normalize_algorithm(algorithm)?;
     let target = target.trim();
