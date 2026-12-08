@@ -464,7 +464,7 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
             return bool(handler.identify(target_hash))
         elif algorithm in EXTENDED_ALGOS:
             if algorithm == "joomla_md5":
-                match = re.fullmatch(r"([0-9a-fA-F]{32}):([^:\\r\\n]{1,64})", target_hash)
+                match = re.fullmatch(r"([0-9a-fA-F]{32}):([^:\r\n]{1,64})", target_hash)
                 return match is not None
             handler = _adaptive_handler(algorithm)
             try:
@@ -497,7 +497,7 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
         full_digest = _adaptive_handler("lm").hash(candidate).lower()
         return full_digest[:len(target_hash)] == target_hash.lower()
     if algorithm == "joomla_md5":
-        match = re.fullmatch(r"([0-9a-fA-F]{32}):([^:\\r\\n]{1,64})", target_hash)
+        match = re.fullmatch(r"([0-9a-fA-F]{32}):([^:\r\n]{1,64})", target_hash)
         if not match:
             return False
         digest, salt = match.groups()
