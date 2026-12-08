@@ -10,7 +10,7 @@ The current Python/Rust endpoint and payload differences are inventoried in [the
 
 | Reference capability | HashCrypt Python / dashboard | HashCrypt Rust backend | Parity |
 |---|---|---|---|
-| Hash identification and explicit selection | Implemented, including ambiguity handling | Basic digest-shape identification and explicit digest selection | Python: yes; Rust: partial |
+| Hash identification and explicit selection | Implemented, including ambiguity handling and recognition-only signatures for md5crypt, sha256crypt, yescrypt, PBKDF2/Django, Drupal 7, Joomla, ASP.NET Identity V3, scrypt, Argon2id, NetNTLM, Kerberos 5, and WPA captures | Basic digest-shape identification and explicit digest selection | Python: expanded recognition only; Rust: partial |
 | Fast digest algorithms (MD4, MD5, NTLM, SHA family, SHA-3, BLAKE2, RIPEMD-160) | Implemented | Implemented for the formats listed by `rust/src/lib.rs` | Yes for listed Rust formats |
 | LM | Implemented, including half-hash comparison | Bounded single-target dictionary search (full or first-half hash; 128-candidate cap) | Partial parity |
 | Salted fast hashes (password+salt / salt+password) | Eight explicit formats plus manual salt handling | Eight explicit formats with bounded single-target dictionary search and API support; excluded from hashlist | Partial parity |
@@ -36,6 +36,10 @@ The current Python/Rust endpoint and payload differences are inventoried in [the
 `test-vectors/hash-digests.json` is the shared source of truth for raw UTF-8 digest vectors and all eight explicit password/salt concatenation variants. The Python self-test runner and Rust crate test both load this same JSON file; they do not maintain copied expected values. The current fixture covers 17 raw formats (including NTLM, MD4, RIPEMD-160 and BLAKE2) and all eight fast salted formats. The salted vectors pass the password and salt separately to Rust and apply the documented salt position in Python.
 
 The fixture now includes shared known-answer targets for LM, portable PHPass, bcrypt, and SHA-512crypt, and both the Python self-test runner and Rust crate test verify those same encoded targets. bcrypt and SHA-512crypt retain dedicated format validation and bounded-search tests in addition to the shared cross-backend known-answer vectors; they are not interchangeable with raw digests. The vectors use synthetic test strings only.
+
+## Recognition-only reference formats
+
+The Python identifier now recognizes additional structural signatures for the remaining reference formats where a stable textual representation exists. This is identification only: these signatures are deliberately not registered in `cracker.py`, are not advertised as candidate-search engines, and `HashAnalysis.crackable` remains `None`. In particular, network authentication captures (NetNTLM, Kerberos 5, and WPA) are labeled for format awareness only. Some formats have multiple vendor-specific encodings; an unmatched variant must remain unknown rather than being guessed from a weak fingerprint.
 
 ## Confirmed HashCrypt features
 
