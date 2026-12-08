@@ -2321,6 +2321,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn concurrent_resume_and_cancel_requests_leave_one_serialized_transition() {
+        let target = bcrypt::hash("password", 12).unwrap();
+        let candidates = vec!["wrong".to_string(); 128];
+        let response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/jobs")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "algorithm": "bcrypt", "target": target, "candidates": candidates
+                }).to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+
+        let paused = router().oneshot(
+            Request::builder().method("POST")
+                .uri(format!("/api/v1/jobs/{id}/pause"))
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(paused.status(), StatusCode::OK);
+
+        let resume = || Request::builder().method("POST")
+            .uri(format!("/api/v1/jobs/{id}/resume"))
+            .body(Body::empty()).unwrap();
+        let cancel = || Request::builder().method("POST")
+            .uri(format!("/api/v1/jobs/{id}/cancel"))
+            .body(Body::empty()).unwrap();
+        let (resumed, cancelled) = tokio::join!(router().oneshot(resume()), router().oneshot(cancel()));
+        let resumed = resumed.unwrap();
+        let cancelled = cancelled.unwrap();
+        assert_eq!(
+            [resumed.status(), cancelled.status()].iter()
+                .filter(|status| **status == StatusCode::OK).count(),
+            1,
+            "exactly one competing transition should succeed"
+        );
+        assert_eq!(
+            [resumed.status(), cancelled.status()].iter()
+                .filter(|status| **status == StatusCode::CONFLICT).count(),
+            1,
+            "the losing transition should observe the updated state"
+        );
+
+        let status = router().oneshot(
+            Request::builder().uri(format!("/api/v1/jobs/{id}"))
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(status.status(), StatusCode::OK);
+        let body = to_bytes(status.into_body(), usize::MAX).await.unwrap();
+        let state: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(state["status"] == "running" || state["status"] == "cancelled");
+        assert_eq!(state["status"] == "running", resumed.status() == StatusCode::OK);
+        assert_eq!(state["status"] == "cancelled", cancelled.status() == StatusCode::OK);
+    }
+
+    #[tokio::test]
     async fn job_lifecycle_supports_pause_resume_cancel_and_checkpoints() {
         let target = bcrypt::hash("password", 12).unwrap();
         let candidates = vec!["wrong".to_string(); 128];
