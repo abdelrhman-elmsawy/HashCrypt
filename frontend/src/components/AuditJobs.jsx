@@ -4,7 +4,7 @@ function statusLabel(status) {
   return String(status || "unknown").replaceAll("_", " ");
 }
 
-export default function AuditJobs({ adapter, jobs, capabilities, loading, error, onRefresh, wordlist }) {
+export default function AuditJobs({ adapter, jobs, capabilities, loading, error, onRefresh, wordlist, candidateTransfer }) {
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
@@ -24,6 +24,14 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
       setFormError("");
     }
   }, [wordlist]);
+
+  useEffect(() => {
+    if (candidateTransfer && Array.isArray(candidateTransfer.candidates)) {
+      setJobCandidates(candidateTransfer.candidates.join("\n"));
+      setMessage("Loaded " + candidateTransfer.candidates.length.toLocaleString() + " generated candidates from Mutation into the audit job form.");
+      setFormError("");
+    }
+  }, [candidateTransfer]);
 
   const candidatesFrom = (value) => { const normalized = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n$/, ""); return normalized.length ? normalized.split("\n") : []; };
   const run = async (label, action) => {

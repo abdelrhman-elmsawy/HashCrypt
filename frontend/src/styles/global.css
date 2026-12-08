@@ -228,3 +228,25 @@ a { color: inherit; text-decoration: none; }
   .sidebar.mobile-open .sidebar-footer { display: initial; }
   .sidebar.mobile-open .nav-link { justify-content: flex-start; }
 }
+
+/* Bounded candidate-mutation workspace. */
+.mutation-workspace { margin-top: 32px; scroll-margin-top: 24px; }
+.mutation-rules { min-width: 0; margin: 4px 0 0; padding: 0; border: 0; }
+.mutation-rules legend { margin-bottom: 10px; color: #c1cfda; font-size: 11px; font-weight: 700; }
+.mutation-rule-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 9px; }
+.mutation-rule { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 9px 11px; border: 1px solid #304252; border-radius: 9px; background: #0e1922; color: #c7d4df; font-size: 11px; cursor: pointer; }
+.mutation-rule input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.mutation-rule:has(input:checked) { border-color: #39765c; background: #11251f; }
+.mutation-budget { display: grid; gap: 7px; max-width: 300px; }
+.mutation-budget input { width: 100%; border: 1px solid #304252; border-radius: 9px; background: #0b141d; color: #e8eef5; padding: 10px 11px; font: inherit; font-size: 12px; }
+.mutation-result { display: grid; gap: 14px; margin-top: 20px; padding: 16px; border: 1px solid #315143; border-radius: 12px; background: #10251f; }
+.mutation-result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.mutation-result-head h3 { margin: 0; color: #d7eee4; font-size: 13px; }
+.mutation-result-head .success-message { margin-top: 7px; }
+.mutation-preview { display: grid; gap: 6px; max-height: 320px; overflow: auto; margin: 0; padding-left: 28px; }
+.mutation-preview li { padding: 6px 8px; border-radius: 6px; background: #0b1713; color: #8da0b3; font-size: 10px; }
+.mutation-preview code { color: #d7eee4; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .mutation-rule-grid { grid-template-columns: 1fr; }
+  .mutation-result-head { flex-direction: column; }
+}

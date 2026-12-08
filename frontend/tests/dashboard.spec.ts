@@ -39,6 +39,44 @@ async function mockApi(page) {
   }));
 }
 
+test("expands mutation candidates through the shared API and loads them into an audit job", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/mutate", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({
+      words: ["alpha", "beta"], rules: ["capitalize"], max_candidates: 10000
+    });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, rules: ["capitalize"], candidate_count: 4,
+      candidates: ["alpha", "Alpha", "beta", "Beta"]
+    }) });
+  });
+  await page.goto("/");
+  const mutation = page.locator(".mutation-workspace");
+  await expect(mutation.getByRole("heading", { name: "Mutation" })).toBeVisible();
+  await mutation.getByLabel("Input words").fill("alpha\nbeta");
+  await mutation.getByRole("button", { name: "Expand candidates" }).click();
+  await expect(mutation.getByRole("status")).toContainText("Generated 4 unique candidates");
+  await expect(mutation.getByText("Alpha", { exact: true })).toBeVisible();
+  await mutation.getByRole("button", { name: "Use generated candidates in audit job" }).click();
+  await expect(page.locator("#job-candidates")).toHaveValue("alpha\nAlpha\nbeta\nBeta");
+  await expect(page.locator(".jobs-workspace").getByRole("status")).toContainText("Loaded 4 generated candidates from Mutation");
+});
+
+test("announces mutation API validation errors without losing the input list", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/mutate", (route) => route.fulfill({
+    status: 400, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, error: "mutation expansion exceeds the 100-candidate safety limit" })
+  }));
+  await page.goto("/");
+  const mutation = page.locator(".mutation-workspace");
+  await mutation.getByLabel("Input words").fill("alpha\nbeta");
+  await mutation.getByRole("button", { name: "Expand candidates" }).click();
+  await expect(mutation.getByRole("alert")).toContainText("mutation expansion exceeds the 100-candidate safety limit");
+  await expect(mutation.getByLabel("Input words")).toHaveValue("alpha\nbeta");
+});
+
 test("renders live backend metrics and recent jobs", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");

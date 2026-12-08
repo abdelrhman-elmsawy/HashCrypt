@@ -45,7 +45,7 @@ The browser suite covers the desktop navigation, overview rendering, and mobile 
 - The overview and hash-analysis panels use the versioned backend adapter. The wider operational dashboard is still being migrated.
 - No live job counts or audit records are fabricated; the page clearly indicates that a backend is not configured.
 - The shared backend adapter remains the contract boundary for Python and Rust APIs.
-- Hash identification, digest calculation, capability-gated Audit Jobs, filtered Audit History with safe JSON export, and persistent server-side Wordlist management are integrated.
+- Hash identification, digest calculation, bounded Mutation expansion, capability-gated Audit Jobs, filtered Audit History with safe JSON export, and persistent server-side Wordlist management are integrated.
 - The existing Flask dashboard remains the supported application until the new frontend has complete API parity, browser coverage, packaging, and release validation.
 
 
@@ -56,7 +56,7 @@ The dashboard uses the same adapter source as the existing Flask dashboard. The 
 - By default, API requests use the same origin as the frontend.
 - During local development, Astro proxies `/api/*` to the Rust service at `127.0.0.1:5001`.
 - To point the built frontend at another v1 API origin, set `PUBLIC_HASHCRYPT_API_URL` at build time (for example, `https://127.0.0.1:5001`).
-- The overview reads `GET /api/v1/formats` and `GET /api/v1/jobs`. Hash analysis uses `POST /api/v1/identify` and `POST /api/v1/hash`. Audit Jobs uses the versioned lifecycle endpoints only when the backend advertises the matching capability. Audit History uses `GET /api/v1/history` on both backends. Filtered JSON export uses `GET /api/v1/history/export` and is capped at 1,000 rows. Both backends expose short-lived in-memory unlock sessions through `POST /api/v1/history/unlock` and `POST /api/v1/history/lock`; plaintext requires a valid token and explicit `include_plaintext=true`.
+- The overview reads `GET /api/v1/formats` and `GET /api/v1/jobs`. Hash analysis uses `POST /api/v1/identify` and `POST /api/v1/hash`. Mutation expansion uses the shared `POST /api/v1/mutate` endpoint with server-enforced word, candidate, and output limits. Audit Jobs uses the versioned lifecycle endpoints only when the backend advertises the matching capability. Audit History uses `GET /api/v1/history` on both backends. Filtered JSON export uses `GET /api/v1/history/export` and is capped at 1,000 rows. Both backends expose short-lived in-memory unlock sessions through `POST /api/v1/history/unlock` and `POST /api/v1/history/lock`; plaintext requires a valid token and explicit `include_plaintext=true`.
 - Do not put bearer tokens in `PUBLIC_*` environment variables or static build output. Authenticated deployment needs a server-side session/proxy design before enabling credentials.
 
 
@@ -73,3 +73,8 @@ The new history view supports algorithm, result, hash-text, date-range, and row-
 ## Wordlist library
 
 The new frontend can import a local UTF-8 text wordlist (10 MiB / 250,000 entries / 4 KiB per entry), ignore blank/comment lines, preview entries, and populate the Audit Job candidate form. An explicit **Save to server library** action stores it in the configured backend application-data directory. Saved lists can be listed, loaded into the audit form, and deleted by opaque ID. The Rust and Python v1 APIs share the same contract and storage-directory convention; local imports remain in browser memory until saved or submitted with an audit job.
+
+
+## Mutation workspace
+
+The Astro Mutation workspace calls the shared Python/Rust `POST /api/v1/mutate` endpoint. It accepts up to 10,000 input words (256 UTF-8 bytes per word and 1 MiB total), applies the selected deterministic rules, and enforces a maximum of 50,000 unique candidates and an 8 MiB response limit. The result preview is bounded in the browser; the operator can explicitly transfer the complete returned candidate list into the Rust Audit Job form. This workspace expands candidates only—it does not start a search until the operator submits an audit job.
