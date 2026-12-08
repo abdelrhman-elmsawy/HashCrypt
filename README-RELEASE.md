@@ -49,7 +49,10 @@ Recovered plaintext is not saved by default. Use HashCrypt only for coursework, 
 
 ## Notes
 
-- These are portable console applications, not native desktop GUI installers.
+- These are portable console applications, not native desktop GUI installers. There is no system-wide installer or uninstaller.
+- To upgrade, stop the running dashboard and replace the extracted application files with the files from the newer archive. Keep the per-user data directory unchanged; HashCrypt will reuse its audit database and checkpoint files.
+- To remove the application, delete the extracted application folder. This intentionally does not delete audit data or uploaded wordlists. Remove the per-user data directory separately only if you explicitly want to erase that data, and back it up first if it matters.
+- On Windows, the default data directory is `%LOCALAPPDATA%\HashCrypt`. On Linux, it is `$XDG_DATA_HOME/hashcrypt` or `~/.local/share/hashcrypt`. `HASHCRYPT_DATA_DIR` overrides either location.
 - The Windows executable is not code-signed. Windows SmartScreen may show an unknown-publisher warning.
 - The release is built for Windows x64 and Linux x86_64. Other architectures and macOS are not included in this release.
 - Verify downloaded release archives with the `SHA256SUMS.txt` file attached to the GitHub Release.
