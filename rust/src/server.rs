@@ -2607,6 +2607,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn shared_api_v1_contract_fixtures_match() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/api-v1-shared-contract.json")).unwrap();
+        let hash = &fixture["hash"];
+        let hash_request = serde_json::json!({
+            "algorithm": hash["algorithm"],
+            "value": hash["value"],
+        });
+        let response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/hash")
+                .header("content-type", "application/json")
+                .body(Body::from(hash_request.to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value, hash["response"]);
+
+        let identify = &fixture["identify"];
+        let identify_request = serde_json::json!({"hash": identify["hash"]});
+        let response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/identify")
+                .header("content-type", "application/json")
+                .body(Body::from(identify_request.to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["input"], identify["hash"]);
+        assert_eq!(value["candidates"][0], identify["candidate"]);
+        assert!(value.get("best").is_none());
+
+        let response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/hash")
+                .header("content-type", "application/json")
+                .body(Body::from(fixture["invalid_hash"].to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["api_version"], fixture["api_version"]);
+        assert!(value["error"].as_str().is_some());
+    }
+
+    #[tokio::test]
     async fn v1_formats_exposes_versioned_catalog_envelope() {
         let response = router().oneshot(
             Request::builder().uri("/api/v1/formats").body(Body::empty()).unwrap()
