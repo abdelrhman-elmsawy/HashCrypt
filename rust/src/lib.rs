@@ -845,12 +845,12 @@ mod tests {
     #[test]
     fn salted_wordlist_search_validates_format_salt_and_target() {
         #[derive(serde::Deserialize)]
-        struct V { candidate: String, md5_target: String, salt: String, invalid_target: String }
+        struct V { candidate: String, md5_target: String, salt: String, invalid_target: String, empty_salt: String }
         let v: V = serde_json::from_str(include_str!("../tests/fixtures/salted-vectors.json")).unwrap();
         let words = vec![v.candidate];
         assert!(search_salted_wordlist("md5", &v.md5_target, &v.salt, &words).is_err());
         assert!(search_salted_wordlist("md5_pass_salt", &v.invalid_target, &v.salt, &words).is_err());
-        assert!(search_salted_wordlist("md5_pass_salt", &v.md5_target, "", &words).is_err());
+        assert!(search_salted_wordlist("md5_pass_salt", &v.md5_target, &v.empty_salt, &words).is_err());
     }
 
     #[test]
@@ -897,6 +897,7 @@ mod tests {
             password: String,
             uppercase_password: String,
             password_hash: String,
+            empty_password: String,
             empty_password_hash: String,
             partial_hash: String,
             uppercase_hash: String,
@@ -906,7 +907,7 @@ mod tests {
             .expect("LM test vectors must be valid JSON");
         assert_eq!(compute_lm_hash(&vectors.password).unwrap(), vectors.password_hash);
         assert_eq!(compute_lm_hash(&vectors.uppercase_password).unwrap(), vectors.password_hash);
-        assert_eq!(compute_lm_hash("").unwrap(), vectors.empty_password_hash);
+        assert_eq!(compute_lm_hash(&vectors.empty_password).unwrap(), vectors.empty_password_hash);
         assert!(verify_lm_candidate(&vectors.password, &vectors.partial_hash).unwrap());
         assert!(verify_lm_candidate(&vectors.password, &vectors.uppercase_hash).unwrap());
         assert!(!verify_lm_candidate(&vectors.wrong_candidate, &vectors.uppercase_hash).unwrap());
