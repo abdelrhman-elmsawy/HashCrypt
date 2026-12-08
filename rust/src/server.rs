@@ -1,6 +1,6 @@
 use axum::{
     extract::{DefaultBodyLimit, Json, Path, Query, Request, State},
-    http::{header::{AUTHORIZATION, HOST, ORIGIN}, Method, StatusCode},
+    http::{header::{AUTHORIZATION, CACHE_CONTROL, HOST, ORIGIN}, HeaderMap, Method, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -13,9 +13,10 @@ use std::{
     io::Write,
     path::{Path as FsPath, PathBuf},
     sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering}},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::Mutex;
+use rand::{rngs::OsRng, RngCore};
 
 use hashcrypt_rs::{digest_hex, expected_hex_len, identify_hash, normalize_algorithm, FORMATS};
 
@@ -334,6 +335,7 @@ struct V1HistoryQuery {
     from: Option<String>,
     to: Option<String>,
     limit: Option<usize>,
+    include_plaintext: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -344,6 +346,9 @@ struct V1AuditHistoryRow {
     target_hash: String,
     method: String,
     found: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plaintext: Option<String>,
+    plaintext_encrypted: bool,
     attempts: i64,
     total_candidates: i64,
     elapsed_sec: f64,
@@ -379,6 +384,118 @@ struct V1HistoryExportFilters {
     from: Option<String>,
     to: Option<String>,
 }
+
+#[derive(Debug, Deserialize)]
+struct HistoryUnlockRequest {
+    passphrase: String,
+}
+
+#[derive(Debug, Serialize)]
+struct HistoryUnlockResponse {
+    api_version: u8,
+    unlocked: bool,
+    session_token: String,
+    expires_in_seconds: u64,
+}
+
+#[derive(Debug, Serialize)]
+struct HistoryLockResponse {
+    api_version: u8,
+    locked: bool,
+}
+
+#[derive(Clone)]
+struct HistoryUnlockSession {
+    passphrase: String,
+    expires_at: Instant,
+}
+
+const HISTORY_UNLOCK_TTL: Duration = Duration::from_secs(15 * 60);
+const HISTORY_UNLOCK_MAX_SESSIONS: usize = 16;
+
+static HISTORY_UNLOCK_SESSIONS: OnceLock<Mutex<HashMap<String, HistoryUnlockSession>>> = OnceLock::new();
+
+fn history_unlock_sessions() -> &'static Mutex<HashMap<String, HistoryUnlockSession>> {
+    HISTORY_UNLOCK_SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn new_history_unlock_token() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
+async fn create_history_unlock_session(passphrase: String) -> Result<String, (StatusCode, String)> {
+    let now = Instant::now();
+    let mut sessions = history_unlock_sessions().lock().await;
+    sessions.retain(|_, session| session.expires_at > now);
+    if sessions.len() >= HISTORY_UNLOCK_MAX_SESSIONS {
+        return Err((StatusCode::TOO_MANY_REQUESTS,
+            "too many active history unlock sessions; lock an existing session or wait for expiry".to_string()));
+    }
+    let token = new_history_unlock_token();
+    sessions.insert(token.clone(), HistoryUnlockSession {
+        passphrase,
+        expires_at: now + HISTORY_UNLOCK_TTL,
+    });
+    Ok(token)
+}
+
+async fn get_history_unlock_passphrase(token: &str) -> Option<String> {
+    if token.is_empty() || token.len() > 128 {
+        return None;
+    }
+    let now = Instant::now();
+    let mut sessions = history_unlock_sessions().lock().await;
+    sessions.retain(|_, session| session.expires_at > now);
+    let session = sessions.get_mut(token)?;
+    session.expires_at = now + HISTORY_UNLOCK_TTL;
+    Some(session.passphrase.clone())
+}
+
+async fn revoke_history_unlock_session(token: &str) -> bool {
+    if token.is_empty() || token.len() > 128 {
+        return false;
+    }
+    history_unlock_sessions().lock().await.remove(token).is_some()
+}
+
+async fn history_passphrase_for_request(
+    headers: &HeaderMap,
+    include_plaintext: bool,
+) -> Result<Option<String>, (StatusCode, Json<ApiV1Error>)> {
+    if !include_plaintext {
+        return Ok(None);
+    }
+    if let Some(value) = headers.get("x-hashcrypt-unlock-token") {
+        let token = value.to_str().map_err(|_| (
+            StatusCode::UNAUTHORIZED,
+            Json(ApiV1Error { api_version: 1, error: "history unlock token is invalid".to_string() }),
+        ))?;
+        return get_history_unlock_passphrase(token).await.map(Some).ok_or_else(|| (
+            StatusCode::UNAUTHORIZED,
+            Json(ApiV1Error { api_version: 1, error: "history unlock session is missing or expired".to_string() }),
+        ));
+    }
+    if let Ok(passphrase) = std::env::var("HASHCRYPT_ENCRYPTION_PASSPHRASE") {
+        hashcrypt_rs::crypto::validate_passphrase(&passphrase).map_err(|_| (
+            StatusCode::UNAUTHORIZED,
+            Json(ApiV1Error { api_version: 1, error: "configured history encryption passphrase is invalid".to_string() }),
+        ))?;
+        return Ok(Some(passphrase));
+    }
+    Err((
+        StatusCode::UNAUTHORIZED,
+        Json(ApiV1Error { api_version: 1, error: "unlock history before requesting plaintext".to_string() }),
+    ))
+}
+
+fn no_store_headers() -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    headers
+}
+
 
 fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
     Ok(JobCheckpoint {
