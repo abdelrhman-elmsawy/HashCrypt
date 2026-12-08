@@ -3775,6 +3775,17 @@ def t_dashboard_formats_and_clear_history():
                   and v1_payload.get("backend") == "python"
                   and {"md5", "sha256_pass_salt", "bcrypt"}.issubset(v1_names))
 
+            v1_formats = {
+                item.get("name"): item for item in v1_payload.get("formats", [])
+            }
+            encoded_format = v1_formats.get("pbkdf2_sha256", {})
+            check("v1 catalog separates candidate search from digest generation",
+                  encoded_format.get("candidate_search") is True
+                  and encoded_format.get("supports_hashing") is False
+                  and encoded_format.get("supports_hashlist") is False
+                  and encoded_format.get("candidate_limit")
+                  == cracker.MAX_ADAPTIVE_CANDIDATES)
+
             webapp._job.clear()
             webapp._job.update({"state": "running"})
             headers = {"Origin": "http://127.0.0.1"}
