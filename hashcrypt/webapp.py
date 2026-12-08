@@ -2266,12 +2266,16 @@ else:
         }, None
 
 
-    def _history_rows(options: dict[str, Any]):
+    def _history_rows(options: dict[str, Any], encryption_passphrase: str | None = None,
+                      use_env_passphrase: bool = True):
         db = None
         error = None
         rows = None
         try:
-            db = storage.AuditDB()
+            db = storage.AuditDB(
+                encryption_passphrase=encryption_passphrase,
+                use_env_passphrase=use_env_passphrase,
+            )
             rows = db.history(**options)
         except Exception:
             app.logger.exception("Dashboard history query failed")
@@ -2287,6 +2291,38 @@ else:
         if error is not None:
             return None, (jsonify(error="audit history is temporarily unavailable"), 503)
         return rows, None
+
+
+    def _api_v1_history_data(options: dict[str, Any], passphrase: str | None):
+        db = None
+        try:
+            db = storage.AuditDB(
+                encryption_passphrase=passphrase,
+                use_env_passphrase=False,
+            )
+            rows = db.history(**options)
+            raw_stats = db.stats()
+            stats = {
+                "sessions": int(raw_stats.get("sessions") or 0),
+                "recovered": int(raw_stats.get("cracked") or 0),
+                "attempts": int(raw_stats.get("total_attempts") or 0),
+                "average_elapsed": float(raw_stats.get("avg_elapsed") or 0.0),
+                "best_rate": float(raw_stats.get("best_rate") or 0.0),
+                "wordlists_tracked": int(raw_stats.get("wordlists_tracked") or 0),
+            }
+            return rows, stats, None
+        except storage.AuditEncryptionError:
+            app.logger.warning("Versioned audit history could not be unlocked")
+            return None, None, (jsonify(api_version=1, error="encrypted audit history could not be decrypted"), 503)
+        except Exception:
+            app.logger.exception("Versioned audit history query failed")
+            return None, None, (jsonify(api_version=1, error="audit history is temporarily unavailable"), 503)
+        finally:
+            if db is not None:
+                try:
+                    db.close()
+                except Exception:
+                    app.logger.exception("Versioned audit history database close failed")
 
 
     @app.route("/history")
