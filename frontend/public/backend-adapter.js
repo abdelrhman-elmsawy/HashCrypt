@@ -354,14 +354,13 @@
               typeof row.target_hash !== "string" || typeof row.found !== "boolean") {
             throw new Error("HashCrypt audit history contains an invalid entry");
           }
-          return Object.freeze({
+          const normalized = {
             id: row.id,
             ts_utc: typeof row.ts_utc === "string" ? row.ts_utc : "",
             hash_algo: row.hash_algo,
             target_hash: row.target_hash,
             method: typeof row.method === "string" ? row.method : "",
             found: row.found,
-            plaintext: typeof row.plaintext === "string" ? row.plaintext : null,
             plaintext_encrypted: row.plaintext_encrypted === true,
             attempts: Number.isFinite(Number(row.attempts)) ? Number(row.attempts) : 0,
             total_candidates: Number.isFinite(Number(row.total_candidates)) ? Number(row.total_candidates) : 0,
@@ -369,7 +368,9 @@
             rate_hps: Number.isFinite(Number(row.rate_hps)) ? Number(row.rate_hps) : 0,
             workers: Number.isFinite(Number(row.workers)) ? Number(row.workers) : 0,
             engine: typeof row.engine === "string" ? row.engine : ""
-          });
+          };
+          if (typeof row.plaintext === "string") normalized.plaintext = row.plaintext;
+          return Object.freeze(normalized);
         });
         return Object.freeze({
           backend: selectedBackend,
