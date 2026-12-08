@@ -44,6 +44,7 @@ struct FormatEntry {
     supports_hashing: bool,
     candidate_search: bool,
     supports_hashlist: bool,
+    hashlist_target_limit: Option<usize>,
     candidate_limit: Option<usize>,
 }
 
@@ -1463,6 +1464,7 @@ async fn formats() -> Json<FormatResponse> {
             supports_hashing: true,
             candidate_search: true,
             supports_hashlist: true,
+            hashlist_target_limit: Some(if salted { 128 } else { 100_000 }),
             candidate_limit: if salted { Some(250_000) } else { None },
         }
     }).collect();
@@ -1475,6 +1477,7 @@ async fn formats() -> Json<FormatResponse> {
         supports_hashing: false,
         candidate_search: true,
         supports_hashlist: true,
+        hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
     });
     entries.push(FormatEntry {
@@ -1486,6 +1489,7 @@ async fn formats() -> Json<FormatResponse> {
         supports_hashing: false,
         candidate_search: true,
         supports_hashlist: true,
+        hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
     });
     entries.push(FormatEntry {
@@ -1497,6 +1501,7 @@ async fn formats() -> Json<FormatResponse> {
         supports_hashing: false,
         candidate_search: true,
         supports_hashlist: true,
+        hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
     });
     entries.push(FormatEntry {
@@ -1508,6 +1513,7 @@ async fn formats() -> Json<FormatResponse> {
         supports_hashing: false,
         candidate_search: true,
         supports_hashlist: true,
+        hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
     });
     Json(FormatResponse { api_version: 1, backend: "rust", formats: entries })
