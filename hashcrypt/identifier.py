@@ -204,6 +204,7 @@ def analyze_hash(value: str) -> HashAnalysis:
                 "Joomla salted MD5": "joomla_md5",
                 "scrypt": "scrypt",
                 "Argon2 (id|i|d)": "argon2",
+                "Drupal 7": "drupal7",
             }
             analysis.crackable = structural_engines.get(best[0])
             return analysis
