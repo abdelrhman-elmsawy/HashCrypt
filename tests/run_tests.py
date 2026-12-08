@@ -288,7 +288,7 @@ def t_engines():
         ("django_pbkdf2_sha1", "django_pbkdf2_sha1", {"salt": "salt1234", "rounds": 1000}),
         ("django_sha1", "django_salted_sha1", {"salt": "salt1234"}),
         ("scrypt", "scrypt", {
-            "salt": b"salt1234", "rounds": 15, "block_size": 8, "parallelism": 1,
+            "salt": b"salt1234", "rounds": 14, "block_size": 8, "parallelism": 1,
         }),
         ("argon2", "argon2", {
             "salt": b"salt1234", "rounds": 2, "memory_cost": 65536, "parallelism": 2,
@@ -328,9 +328,9 @@ def t_engines():
           not cracker.validate_hash_target(sha256crypt_over_limit, "sha256crypt"))
 
     scrypt_cap_target = passlib_hash.scrypt.using(
-        salt=b"salt1234", rounds=15, block_size=8, parallelism=1,
+        salt=b"salt1234", rounds=14, block_size=8, parallelism=1,
     ).hash("hashcrypt-format-test")
-    scrypt_over_limit = scrypt_cap_target.replace("ln=15", "ln=17", 1)
+    scrypt_over_limit = scrypt_cap_target.replace("ln=14", "ln=17", 1)
     check("scrypt rejects excessive memory-cost parameters",
           not cracker.validate_hash_target(scrypt_over_limit, "scrypt"))
 
