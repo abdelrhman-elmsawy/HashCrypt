@@ -8,12 +8,12 @@ Security fixes are provided for the latest supported release line.
 
 | Version | Security Support |
 |---|---|
-| 2.2.x | Supported |
-| Versions below 2.2 | Not supported |
+| 2.4.x | Supported |
+| Versions below 2.4 | Not supported |
 
 Users are strongly encouraged to upgrade to the latest available version before reporting a security issue.
 
-HashCrypt 2.2.0 is currently classified as a Beta release. It has not been certified as production software.
+HashCrypt 2.4.0 is currently classified as a Beta release. It has not been certified as production software.
 
 ## Reporting a Vulnerability
 
