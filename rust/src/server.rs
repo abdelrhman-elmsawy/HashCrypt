@@ -1962,6 +1962,8 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/v1/jobs/resume", post(api_v1_resume_job))
         .route("/api/v1/history", get(api_v1_history))
         .route("/api/v1/history/export", get(api_v1_export_history))
+        .route("/api/v1/history/unlock", post(api_v1_history_unlock))
+        .route("/api/v1/history/lock", post(api_v1_history_lock))
         .route("/api/v1/wordlists", get(api_v1_list_wordlists).post(api_v1_upload_wordlist))
         .route("/api/v1/wordlists/:id", get(api_v1_get_wordlist).delete(api_v1_delete_wordlist))
         // Preserve the original unversioned routes for existing clients.
