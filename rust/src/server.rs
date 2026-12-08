@@ -211,6 +211,10 @@ struct JobSearchRequest {
     #[serde(default)]
     salt: Option<String>,
     candidates: Vec<String>,
+    #[serde(default)]
+    rules: Vec<String>,
+    #[serde(default)]
+    max_candidates: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -604,6 +608,61 @@ fn validate_checkpoint(
     Ok(())
 }
 
+fn expand_job_candidates(
+    request: &JobSearchRequest,
+) -> Result<Vec<String>, (StatusCode, String)> {
+    if request.rules.is_empty() {
+        if request.max_candidates.is_some() {
+            return Err((StatusCode::BAD_REQUEST,
+                "max_candidates is only valid when mutation rules are supplied".to_string()));
+        }
+        return Ok(request.candidates.clone());
+    }
+    if request.rules.len() > hashcrypt_rs::mutations::RULES.len() {
+        return Err((StatusCode::BAD_REQUEST,
+            "too many mutation rules were supplied".to_string()));
+    }
+    if request.candidates.is_empty() || request.candidates.len() > API_V1_MUTATION_MAX_WORDS {
+        return Err((StatusCode::BAD_REQUEST,
+            format!("mutation jobs require between 1 and {API_V1_MUTATION_MAX_WORDS} input words")));
+    }
+    let input_bytes = request.candidates.iter().try_fold(0usize, |total, word| {
+        if word.len() > API_V1_MUTATION_MAX_WORD_BYTES {
+            return Err((StatusCode::BAD_REQUEST,
+                format!("each mutation input word must not exceed {API_V1_MUTATION_MAX_WORD_BYTES} UTF-8 bytes")));
+        }
+        total.checked_add(word.len()).ok_or_else(|| (
+            StatusCode::PAYLOAD_TOO_LARGE, "mutation input size overflow".to_string(),
+        ))
+    })?;
+    if input_bytes > API_V1_MUTATION_MAX_INPUT_BYTES {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE,
+            format!("mutation input data must not exceed {API_V1_MUTATION_MAX_INPUT_BYTES} bytes")));
+    }
+    let max_candidates = request.max_candidates.unwrap_or(API_V1_MUTATION_MAX_CANDIDATES);
+    if !(1..=API_V1_MUTATION_MAX_CANDIDATES).contains(&max_candidates) {
+        return Err((StatusCode::BAD_REQUEST,
+            format!("max_candidates must be between 1 and {API_V1_MUTATION_MAX_CANDIDATES}")));
+    }
+    let candidates = hashcrypt_rs::mutations::mutate_candidates(
+        request.candidates.iter(), &request.rules, max_candidates,
+    ).map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    if candidates.is_empty() {
+        return Err((StatusCode::BAD_REQUEST,
+            "mutation expansion produced no usable candidates".to_string()));
+    }
+    let output_bytes = candidates.iter().try_fold(0usize, |total, candidate| {
+        total.checked_add(candidate.len()).ok_or_else(|| (
+            StatusCode::PAYLOAD_TOO_LARGE, "mutation output size overflow".to_string(),
+        ))
+    })?;
+    if output_bytes > API_V1_MUTATION_MAX_OUTPUT_BYTES {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE,
+            format!("expanded candidates exceed the {API_V1_MUTATION_MAX_OUTPUT_BYTES}-byte job mutation limit")));
+    }
+    Ok(candidates)
+}
+
 fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, String)> {
     if request.candidates.is_empty() || request.candidates.len() > 250_000 {
         return Err((StatusCode::BAD_REQUEST, "candidates must contain between 1 and 250,000 entries".to_string()));
@@ -843,10 +902,19 @@ async fn insert_job(
 async fn create_job(
     Json(request): Json<JobSearchRequest>,
 ) -> Result<Json<JobCreatedResponse>, (StatusCode, String)> {
-    validate_job_request(&request)?;
-    let algorithm = canonical_job_algorithm(&request.algorithm)?;
+    let candidates = expand_job_candidates(&request)?;
+    let prepared = JobSearchRequest {
+        algorithm: request.algorithm.clone(),
+        target: request.target.clone(),
+        salt: request.salt.clone(),
+        candidates: candidates.clone(),
+        rules: Vec::new(),
+        max_candidates: None,
+    };
+    validate_job_request(&prepared)?;
+    let algorithm = canonical_job_algorithm(&prepared.algorithm)?;
     let response = insert_job(
-        algorithm, request.target, request.salt, request.candidates, 0, 0, None,
+        algorithm, prepared.target, prepared.salt, candidates, 0, 0, None,
     ).await?;
     Ok(Json(response))
 }
@@ -962,6 +1030,7 @@ async fn resume_job(
     let job_request = JobSearchRequest {
         algorithm: checkpoint.algorithm.clone(), target: checkpoint.target.clone(),
         salt: checkpoint.salt.clone(), candidates: request.candidates,
+        rules: Vec::new(), max_candidates: None,
     };
     validate_job_request(&job_request)?;
     let algorithm = canonical_job_algorithm(&checkpoint.algorithm)?;
