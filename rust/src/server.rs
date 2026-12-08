@@ -1180,7 +1180,7 @@ async fn formats() -> Json<FormatResponse> {
             digest_length: expected_hex_len(name).expect("registered formats have known lengths"),
             supports_hashing: true,
             candidate_search: true,
-            supports_hashlist: !salted,
+            supports_hashlist: true,
             candidate_limit: if salted { Some(250_000) } else { None },
         }
     }).collect();
