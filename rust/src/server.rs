@@ -174,6 +174,14 @@ fn format_label(name: &str) -> &'static str {
         "sha512crypt" => "SHA-512crypt",
         "phpass" => "PHPass portable",
         "lm" => "LanManager (LM)",
+        "joomla_md5" => "Joomla salted MD5",
+        "django_sha1" => "Django SHA-1",
+        "django_pbkdf2_sha256" => "Django PBKDF2-SHA256",
+        "django_pbkdf2_sha1" => "Django PBKDF2-SHA1",
+        "drupal7" => "Drupal 7",
+        "aspnet_identity_v3" => "ASP.NET Identity V3",
+        "netntlmv2" => "NetNTLMv2",
+        "wpa_pmkid" => "WPA/WPA2 PMKID (22000)",
         "md5_pass_salt" => "MD5(pass + salt)",
         "md5_salt_pass" => "MD5(salt + pass)",
         "sha1_pass_salt" => "SHA-1(pass + salt)",
@@ -197,7 +205,13 @@ fn format_family(name: &str) -> &'static str {
         "blake2b" | "blake2s" => "blake2",
         "sha512crypt" => "sha512crypt",
         "phpass" => "phpass",
-        "lm" => "windows",
+        "lm" | "netntlmv2" => "windows",
+        "joomla_md5" => "md",
+        "django_sha1" => "sha1",
+        "django_pbkdf2_sha256" | "django_pbkdf2_sha1" => "pbkdf2",
+        "drupal7" => "drupal",
+        "aspnet_identity_v3" => "aspnet",
+        "wpa_pmkid" => "wpa",
         "md5_pass_salt" | "md5_salt_pass" => "md",
         "sha1_pass_salt" | "sha1_salt_pass" => "sha1",
         "sha256_pass_salt" | "sha512_pass_salt" | "sha256_salt_pass" | "sha512_salt_pass" => "sha2",
@@ -829,6 +843,9 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
         "sha512crypt" => hashcrypt_rs::validate_sha512crypt_target(&request.target).map(|_| ()),
         "phpass" => hashcrypt_rs::validate_phpass_target(&request.target).map(|_| ()),
         "lm" => hashcrypt_rs::validate_lm_target(&request.target),
+        _ if hashcrypt_rs::ENCODED_FORMATS.contains(&algorithm.as_str()) => {
+            hashcrypt_rs::validate_encoded_target(&algorithm, &request.target)
+        }
         _ if salted => {
             let base = algorithm.strip_suffix("_pass_salt")
                 .or_else(|| algorithm.strip_suffix("_salt_pass")).unwrap_or("");
@@ -857,6 +874,11 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
     {
         return Err((StatusCode::BAD_REQUEST, "adaptive jobs are limited to 128 candidates".to_string()));
     }
+    if hashcrypt_rs::ENCODED_FORMATS.contains(&algorithm.as_str())
+        && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+    {
+        return Err((StatusCode::BAD_REQUEST, "encoded-format jobs are limited to 128 candidates".to_string()));
+    }
     Ok(())
 }
 
@@ -880,7 +902,7 @@ fn verify_job_candidate(
             _ => hashcrypt_rs::search_hashlist(
                 &[hashcrypt_rs::HashTarget {
                     algorithm: algorithm.to_string(),
-                    target: target.to_ascii_lowercase(),
+                    target: target.to_string(),
                 }],
                 &[candidate.to_string()],
             ),
@@ -1516,6 +1538,19 @@ async fn formats() -> Json<FormatResponse> {
         hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
     });
+    for name in hashcrypt_rs::ENCODED_FORMATS {
+        entries.push(FormatEntry {
+            name,
+            label: format_label(name),
+            family: format_family(name),
+            mode: "encoded",
+            digest_length: 0,
+            supports_hashing: false,
+            candidate_search: true,
+            supports_hashlist: true,
+            candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
+        });
+    }
     Json(FormatResponse { api_version: 1, backend: "rust", formats: entries })
 }
 
@@ -2471,6 +2506,15 @@ mod tests {
         assert_eq!(lm["supports_hashlist"], true);
         assert_eq!(lm["hashlist_target_limit"], 128);
         assert_eq!(lm["candidate_limit"], 128);
+        let encoded = formats.iter().find(|item| item["name"] == "joomla_md5").unwrap();
+        assert_eq!(encoded["mode"], "encoded");
+        assert_eq!(encoded["digest_length"], 0);
+        assert_eq!(encoded["supports_hashing"], false);
+        assert_eq!(encoded["candidate_search"], true);
+        assert_eq!(encoded["supports_hashlist"], true);
+        assert_eq!(encoded["candidate_limit"], 128);
+        let wpa = formats.iter().find(|item| item["name"] == "wpa_pmkid").unwrap();
+        assert_eq!(wpa["label"], "WPA/WPA2 PMKID (22000)");
     }
 
     #[tokio::test]
