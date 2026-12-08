@@ -94,6 +94,7 @@ The built-in engine supports the following digest algorithms. SHA-512/224 and SH
 | SHA-3 | SHA3-224, SHA3-256, SHA3-384, SHA3-512 |
 | BLAKE2 | BLAKE2b, BLAKE2s |
 | LM | Legacy LM (16-character half hash or 32-character full hash; optional adaptive extra) |
+| Encoded password hashes | MD5-crypt, SHA-256-crypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA1/SHA256, Django SHA-1, Joomla salted MD5 |
 
 Raw MD4 hashes the UTF-8 candidate bytes directly. NTLM is a separate construction: it applies MD4 to the password encoded as UTF-16LE. HashCrypt includes a pure-Python MD4 fallback because some OpenSSL builds do not expose MD4 through Python's `hashlib`. RIPEMD-160 is also implemented portably in Python, so its candidate-search engine does not depend on whether the operating system's OpenSSL build exposes it.
 
@@ -101,13 +102,13 @@ Raw MD4 hashes the UTF-8 candidate bytes directly. NTLM is a separate constructi
 
 Select one of the following formats when the salt placement is known: md5_pass_salt, md5_salt_pass, sha1_pass_salt, sha1_salt_pass, sha256_pass_salt, sha256_salt_pass, sha512_pass_salt, or sha512_salt_pass. Their names define whether the candidate is constructed as password+salt or salt+password. These are raw digest concatenation formats, not the encoded formats used by bcrypt or Unix crypt.
 
-### Adaptive password-hash verification
+### Encoded password-hash candidate verification
 
-Install the optional adaptive extra to verify bcrypt, sha512crypt, and phpass hashes, and to enable LM hashing. The extra uses Passlib with its bcrypt support. Adaptive formats embed their salt and parameters in the target; do not pass an external --salt. To bound CPU use, adaptive and LM searches are capped at 128 candidates per run. HashCrypt rejects excessive work factors (bcrypt cost above 12, sha512crypt rounds above 1,000,000, or phpass cost above 12). Adaptive formats are supported for single-target dictionary checks, not multi-target hashlist runs.
+The optional adaptive extra enables Passlib-backed verification for bcrypt, sha512crypt, phpass, MD5-crypt, SHA-256-crypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, and Django PBKDF2-SHA1/SHA256 plus Django SHA-1. Joomla salted MD5 is verified by the built-in engine. Encoded targets carry their own salt and parameters; do not pass an external --salt. These encoded/slow formats are limited to 128 candidates per run and single-target dictionary checks, not multi-target hashlist runs. Work factors above 1,000,000 rounds are rejected; bcrypt cost remains capped at 12 and PHPass at 13.
 
 ### Identification only
 
-The identifier also recognizes Unix `md5crypt` / `sha256crypt`, yescrypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA256 and SHA-1, Drupal 7, Joomla salted MD5, ASP.NET Identity V3, scrypt, Argon2 variants, NetNTLMv1/v2, Kerberos 5 TGS-REP / AS-REP, WPA/WPA2 22000 captures, Apache APR1, SCRAM, MS Cache 2 (DCC2), and selected MySQL formats. These remain identification-only unless explicitly listed as candidate-search capable above; recognition does not mean HashCrypt can verify or search candidates for them. bcrypt, sha512crypt, phpass, and LM have the bounded candidate-verification support described above.
+The identifier also recognizes yescrypt, Drupal 7, ASP.NET Identity V3, scrypt, Argon2 variants, NetNTLMv1/v2, Kerberos 5 TGS-REP / AS-REP, WPA/WPA2 22000 captures, Apache APR1, SCRAM, MS Cache 2 (DCC2), and selected MySQL formats. These remain identification-only; recognition does not mean HashCrypt can verify or search candidates for them. The formats listed in the encoded-hash section above have bounded single-target candidate-verification support.
 
 > Hash identification is heuristic. Different algorithms can produce strings with the same length and character set (for example, MD5 and NTLM are both commonly represented by 32 hexadecimal characters, while SHA-1 and RIPEMD-160 are both 40 hex characters). Scores for length/character-set matches are ranking hints, not calibrated probabilities; complete structural formats receive higher confidence. Use `--algo ripemd160` when a 40-character target is known to be RIPEMD-160.
 
@@ -118,8 +119,8 @@ The identifier also recognizes Unix `md5crypt` / `sha256crypt`, yescrypt, PBKDF2
 - Flask 2.3 or newer only if you want to use the web dashboard.
 - The optional `secure` extra installs `cryptography` for AES-GCM encrypted audit plaintext.
 - The optional `server` extra installs Waitress for production WSGI hosting.
-- The optional `adaptive` extra installs Passlib and its bcrypt backend for bcrypt, sha512crypt, phpass, and LM support.
-- Core hashlib-based formats do not require Passlib; the optional adaptive extra is only needed for adaptive/LM formats.
+- The optional `adaptive` extra installs Passlib and its bcrypt backend for bcrypt, sha512crypt, phpass, MD5-crypt, SHA-256-crypt, PBKDF2, Django password formats, and LM support.
+- Core hashlib-based formats and Joomla salted MD5 do not require Passlib; the optional adaptive extra is required for the Passlib-backed encoded formats and LM.
 
 ## Binary Releases
 
@@ -154,7 +155,7 @@ python -m pip install -e ".[web]"
 # Optional: encrypted audit plaintext storage
 python -m pip install -e ".[secure]"
 
-# Optional: adaptive bcrypt, sha512crypt, phpass and LM formats
+# Optional: encoded password hashes and legacy LM formats
 python -m pip install -e ".[adaptive]"
 
 # Install dashboard, encryption and adaptive features together
@@ -303,7 +304,7 @@ hashcrypt crack <TARGET_HASH> \
   --salt-pos prepend
 ```
 
-For standardized concatenation formats, select an explicit algorithm name such as `sha256_pass_salt` or `sha256_salt_pass`; the selected format enforces the correct order. bcrypt, sha512crypt, and phpass embed their salt and parameters in the encoded hash and use the optional adaptive verifier instead.
+For standardized concatenation formats, select an explicit algorithm name such as `sha256_pass_salt` or `sha256_salt_pass`; the selected format enforces the correct order. Encoded formats such as bcrypt, sha512crypt, phpass, MD5-crypt, SHA-256-crypt, PBKDF2, and Django hashes embed their salt and parameters in the target and use the optional adaptive verifier.
 
 ### 7. Search multiple hashes in one pass
 
@@ -437,7 +438,7 @@ The optional Flask dashboard provides:
 - Latest 25 matching audit passes in the dashboard, with CSV and JSON exports containing every matching row.
 - CSV spreadsheet-formula protection and private, non-cacheable export responses.
 - Responsive workspace layout with dark and light themes; theme preference is remembered locally.
-- Adaptive bcrypt/sha512crypt/phpass verification using bounded work factors and a 128-candidate per-run ceiling.
+- Bounded single-target verification for bcrypt, sha512crypt, phpass, MD5-crypt, SHA-256-crypt, PBKDF2-HMAC variants, Django PBKDF2/SHA-1, and Joomla salted MD5; encoded/slow searches are capped at 128 candidates.
 - Accessible progress and status announcements, keyboard-visible focus states, and reduced-motion support.
 - Clipboard feedback that confirms success only after the browser reports a completed copy.
 
@@ -547,7 +548,7 @@ For a feature-by-feature comparison with the reference Hash-Cracker project, inc
 
 
 - Hash identification produces ranked candidates; length and character format alone cannot prove which algorithm generated a hash.
-- Argon2id, PBKDF2 variants, md5crypt, sha256crypt, yescrypt, Django/Drupal/Joomla/ASP.NET password records, scrypt, NetNTLM, Kerberos 5, and WPA capture strings are recognized for identification only; recognition does not mean the built-in engine can verify or search them. bcrypt, sha512crypt, and phpass require the optional adaptive extra and are restricted to bounded single-target searches.
+- Yescrypt, Drupal 7, ASP.NET Identity V3, scrypt, Argon2 variants, NetNTLM, Kerberos 5, and WPA capture strings remain identification-only. MD5-crypt, SHA-256-crypt, PBKDF2-HMAC variants, Django PBKDF2/SHA-1, and Joomla salted MD5 now have bounded single-target candidate verification. Passlib-backed formats require the optional adaptive extra.
 - Dictionary files are loaded into memory and de-duplicated before searching. Very large wordlists may require substantial RAM.
 - In the current implementation, dictionary mode uses multiprocessing when `-p` is supplied; without `-p`, it processes its chunks sequentially. Brute-force mode uses threads by default and can use processes with `-p`.
 - The default full-featured CLI and dashboard still use the Python engine. A separate experimental Rust crate is available under `rust/`, and it now interoperates with Python's HCPT v1 AES-256-GCM encrypted-audit envelope, but it does not yet have full feature parity. Performance varies by algorithm, machine, and execution mode; no fixed figure is guaranteed.
