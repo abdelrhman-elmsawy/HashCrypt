@@ -26,6 +26,9 @@ All notable HashCrypt changes are documented here.
 - Synchronized the launch roadmap, security support policy, and Python/Rust parity documentation with the published v2.4.0 release and verified CI evidence.
 
 ### Added
+- Rust asynchronous job creation now supports bounded mutation expansion before worker execution and checkpoint fingerprinting.
+- Added matching Python/Rust versioned history unlock and lock endpoints with 15-minute in-memory sessions, explicit plaintext opt-in, redacted defaults, and no-store responses; the frontend now provides unlock, reveal, export, and lock controls.
+- The shared frontend adapter now normalizes per-format candidate ceilings and keeps history unlock tokens in memory only.
 - Experimental native Rust crate with digest generation, bounded dictionary and brute-force searches, mixed-format hashlists, filtered CSV/JSON history export, a Clap CLI, a loopback-only Axum API, shared SQLite audit history, and verified Python-compatible HCPT v1 AES-256-GCM interoperability; broader engine feature parity remains incomplete.
 - Added bounded Python single-target candidate verification for MD5-crypt, SHA-256-crypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA1/SHA256, Django SHA-1, Drupal 7, Joomla salted MD5, ASP.NET Identity V3, scrypt, Argon2, NetNTLMv1/NetNTLMv2, and WPA PMKID (22000); encoded/capture formats retain a 128-candidate ceiling and explicit work-factor/input limits. WPA EAPOL remains identify-only.
 - CLI audit-history export to CSV and JSON with algorithm, status, target-substring, and UTC date filters; recovered plaintext is excluded by default and CSV text is protected against spreadsheet-formula execution.
