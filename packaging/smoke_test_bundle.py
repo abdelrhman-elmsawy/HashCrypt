@@ -7,6 +7,7 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -189,6 +190,25 @@ def main() -> int:
                     asset = response.read()
                     if response.status != 200 or not asset:
                         fail(f"bundled dashboard asset is unavailable: {asset_path}", process)
+
+            # A first-run dashboard history request must create its audit store
+            # in the configured per-user data directory, not beside the bundle.
+            with urllib.request.urlopen(url + "history", timeout=5) as response:
+                history_payload = json.loads(response.read().decode("utf-8"))
+                if response.status != 200 or history_payload.get("history") != []:
+                    fail("first-run audit history did not return an empty history", process)
+
+            audit_db = Path(data_dir) / "audit_log.db"
+            if not audit_db.is_file() or audit_db.parent == executable.parent:
+                fail("first-run audit database was not created in the external data directory", process)
+            with sqlite3.connect(audit_db) as connection:
+                tables = {
+                    row[0] for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    )
+                }
+                if not {"crack_sessions", "wordlist_stats"}.issubset(tables):
+                    fail("first-run audit database schema is incomplete", process)
         finally:
             if process.poll() is None:
                 if os.name == "nt":
@@ -204,7 +224,18 @@ def main() -> int:
                     process.kill()
                     process.communicate(timeout=5)
 
-    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, Windows launcher, and local Flask dashboard.")
+        # Stopping the portable server must not remove user data. The same
+        # database remains readable after the application process exits.
+        if not audit_db.is_file():
+            raise SystemExit("audit database disappeared when the dashboard stopped")
+        with sqlite3.connect(audit_db) as connection:
+            session_count = connection.execute(
+                "SELECT COUNT(*) FROM crack_sessions"
+            ).fetchone()[0]
+            if session_count != 0:
+                raise SystemExit("fresh-run audit database unexpectedly contains sessions")
+
+    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, dashboard, and first-run persistent audit storage.")
     return 0
 
 
