@@ -8,6 +8,7 @@ use std::time::Instant;
 
 pub mod crypto;
 mod legacy_hash_compat;
+mod encoded;
 /// Legacy digest entry points for compatibility and offline hash-format analysis only.
 ///
 /// **Security warning:** MD4, MD5, SHA-1, RIPEMD-160, and LM are weak legacy
@@ -26,6 +27,10 @@ pub const FORMATS: &[&str] = &[
 ];
 
 pub const ADAPTIVE_FORMATS: &[&str] = &["bcrypt", "sha512crypt", "phpass", "lm"];
+pub const ENCODED_FORMATS: &[&str] = &[
+    "joomla_md5", "django_sha1", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
+    "drupal7", "aspnet_identity_v3", "netntlmv2", "wpa_pmkid",
+];
 
 
 pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
@@ -61,9 +66,17 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         "sha512crypt" => "sha512crypt",
         "phpass" => "phpass",
         "lm" => "lm",
+        "joomlamd5" => "joomla_md5",
+        "djangosha1" => "django_sha1",
+        "djangopbkdf2sha256" => "django_pbkdf2_sha256",
+        "djangopbkdf2sha1" => "django_pbkdf2_sha1",
+        "drupal7" => "drupal7",
+        "aspnetidentityv3" => "aspnet_identity_v3",
+        "netntlmv2" => "netntlmv2",
+        "wpapmkid" => "wpa_pmkid",
         _ => return Err(anyhow!("unsupported Rust hash format: {input}")),
     };
-    FORMATS.iter().chain(ADAPTIVE_FORMATS.iter()).copied()
+    FORMATS.iter().chain(ADAPTIVE_FORMATS.iter()).chain(ENCODED_FORMATS.iter()).copied()
         .find(|item| *item == canonical)
         .ok_or_else(|| anyhow!("unsupported Rust hash format: {input}"))
 }
@@ -94,6 +107,14 @@ pub fn salted_digest_hex(algorithm: &str, value: &str, salt: &str) -> Result<Str
     digest_hex(base, &input)
 }
 
+pub fn validate_encoded_target(algorithm: &str, target: &str) -> Result<()> {
+    let canonical = normalize_algorithm(algorithm)?;
+    if !ENCODED_FORMATS.contains(&canonical) {
+        return Err(anyhow!("format is not an encoded candidate-search format"));
+    }
+    encoded::validate_target(canonical, target)
+}
+
 pub fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -> Result<bool> {
     let canonical = normalize_algorithm(algorithm)?;
     let target = target.trim();
@@ -111,6 +132,8 @@ pub fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -> Resul
         "sha512crypt" => verify_sha512crypt_candidate(candidate, target),
         "phpass" => verify_phpass_candidate(candidate, target),
         "lm" => verify_lm_candidate(candidate, target),
+        algorithm if ENCODED_FORMATS.contains(&algorithm) =>
+            encoded::verify_candidate(algorithm, candidate, target),
         _ => Ok(digest_hex(canonical, candidate.as_bytes())? == target.to_ascii_lowercase()),
     }
 }
@@ -150,6 +173,9 @@ pub fn expected_hex_len(algorithm: &str) -> Result<usize> {
         "sha512" | "sha3_512" | "blake2b" | "sha512_pass_salt" | "sha512_salt_pass" => 128,
         "bcrypt" | "sha512crypt" | "phpass" | "lm" =>
             return Err(anyhow!("{canonical} uses an encoded target, not a fixed-length digest")),
+        "joomla_md5" | "django_sha1" | "django_pbkdf2_sha256" | "django_pbkdf2_sha1"
+        | "drupal7" | "aspnet_identity_v3" | "netntlmv2" | "wpa_pmkid" =>
+            return Err(anyhow!("{canonical} uses a structured target, not a fixed-length digest")),
         _ => unreachable!(),
     })
 }
@@ -171,6 +197,7 @@ pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Ve
         };
         let is_salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
         let is_adaptive = ADAPTIVE_FORMATS.contains(&algorithm);
+        let is_encoded = ENCODED_FORMATS.contains(&algorithm);
         let target = if is_salted {
             let (salt, digest) = target.split_once(':')
                 .ok_or_else(|| anyhow!("line {} requires salt:digest syntax for {algorithm}", line_number + 1))?;
@@ -179,6 +206,9 @@ pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Ve
                 return Err(anyhow!("line {} contains an invalid salted {algorithm} target", line_number + 1));
             }
             format!("{salt}:{}", digest.to_ascii_lowercase())
+        } else if is_encoded {
+            encoded::validate_target(algorithm, target)?;
+            target.to_string()
         } else if is_adaptive {
             match algorithm {
                 "bcrypt" => { validate_bcrypt_target(target)?; }
@@ -215,12 +245,17 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
         target.algorithm.ends_with("_pass_salt") || target.algorithm.ends_with("_salt_pass")
     });
     let has_adaptive = targets.iter().any(|target| ADAPTIVE_FORMATS.contains(&target.algorithm.as_str()));
+    let has_encoded = targets.iter().any(|target| ENCODED_FORMATS.contains(&target.algorithm.as_str()));
     if has_salted && targets.len() > 128 {
         return Err(anyhow!("salted hashlist search is limited to 128 targets per run"));
     }
     if has_adaptive && (targets.len() > MAX_ADAPTIVE_CANDIDATES
         || words.len() > MAX_ADAPTIVE_CANDIDATES) {
         return Err(anyhow!("adaptive hashlist search is limited to 128 targets and candidates"));
+    }
+    if has_encoded && (targets.len() > MAX_ADAPTIVE_CANDIDATES
+        || words.len() > MAX_ADAPTIVE_CANDIDATES) {
+        return Err(anyhow!("encoded hashlist search is limited to 128 targets and candidates"));
     }
     let started = Instant::now();
     let total = words.len();
@@ -238,7 +273,8 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
         let mut computed = HashMap::new();
         for algorithm in active_algorithms {
             if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass")
-                || ADAPTIVE_FORMATS.contains(&algorithm.as_str()) {
+                || ADAPTIVE_FORMATS.contains(&algorithm.as_str())
+                || ENCODED_FORMATS.contains(&algorithm.as_str()) {
                 continue;
             }
             computed.insert(algorithm.clone(), digest_hex(&algorithm, candidate.as_bytes())?);
@@ -246,7 +282,8 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
         let mut found = Vec::new();
         for (algorithm, target) in &unmatched {
             let matched = if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass")
-                || ADAPTIVE_FORMATS.contains(&algorithm.as_str()) {
+                || ADAPTIVE_FORMATS.contains(&algorithm.as_str())
+                || ENCODED_FORMATS.contains(&algorithm.as_str()) {
                 verify_candidate(algorithm, candidate, target)?
             } else {
                 computed.get(algorithm).map(|digest| digest == target).unwrap_or(false)
@@ -738,6 +775,9 @@ pub fn search_bruteforce(
     if ADAPTIVE_FORMATS.contains(&algorithm) && total > MAX_ADAPTIVE_CANDIDATES {
         return Err(anyhow!("adaptive brute-force search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates"));
     }
+    if ENCODED_FORMATS.contains(&algorithm) && total > MAX_ADAPTIVE_CANDIDATES {
+        return Err(anyhow!("encoded brute-force search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates"));
+    }
     if total > candidate_budget {
         return Err(anyhow!(
             "planned search exceeds the candidate budget ({total} > {candidate_budget})"
@@ -1132,6 +1172,145 @@ mod tests {
         assert!(search_bruteforce(
             "bcrypt", &target, "ab", 1, 7, 254,
         ).is_err());
+    }
+
+    #[test]
+    fn encoded_formats_verify_candidates_and_support_bounded_search() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use digest::Digest;
+        use hmac::{Hmac, Mac};
+        use sha1::Sha1;
+        use sha2::{Sha256, Sha512};
+
+        type HmacSha1 = Hmac<Sha1>;
+        let candidate = "HashCrypt-encoded-test";
+        let salt = "Salt1234";
+
+        let joomla_digest = digest_hex(
+            "md5", format!("{}{}", candidate, salt).as_bytes(),
+        ).unwrap();
+        let joomla_target = format!("{}:{}", joomla_digest, salt);
+        assert!(encoded::verify_candidate("joomla_md5", candidate, &joomla_target).unwrap());
+
+        let django_sha1_digest = digest_hex(
+            "sha1", format!("{}{}", salt, candidate).as_bytes(),
+        ).unwrap();
+        let django_sha1_target = "sha1$".to_string() + salt + "$" + &django_sha1_digest;
+        assert!(encoded::verify_candidate("django_sha1", candidate, &django_sha1_target).unwrap());
+
+        let mut django_pbkdf2_sha256 = [0u8; 32];
+        pbkdf2::pbkdf2_hmac::<Sha256>(
+            candidate.as_bytes(), salt.as_bytes(), 1_000, &mut django_pbkdf2_sha256,
+        );
+        let django_pbkdf2_sha256_target = "pbkdf2_sha256$1000$".to_string()
+            + salt + "$" + &STANDARD.encode(django_pbkdf2_sha256);
+        assert!(encoded::verify_candidate(
+            "django_pbkdf2_sha256", candidate, &django_pbkdf2_sha256_target,
+        ).unwrap());
+
+        let mut django_pbkdf2_sha1 = [0u8; 20];
+        pbkdf2::pbkdf2_hmac::<Sha1>(
+            candidate.as_bytes(), salt.as_bytes(), 1_000, &mut django_pbkdf2_sha1,
+        );
+        let django_pbkdf2_sha1_target = "pbkdf2_sha1$1000$".to_string()
+            + salt + "$" + &STANDARD.encode(django_pbkdf2_sha1);
+        assert!(encoded::verify_candidate(
+            "django_pbkdf2_sha1", candidate, &django_pbkdf2_sha1_target,
+        ).unwrap());
+
+        let mut drupal_input = Vec::new();
+        drupal_input.extend_from_slice(b"salt1234");
+        drupal_input.extend_from_slice(candidate.as_bytes());
+        let mut drupal_digest = Sha512::digest(drupal_input).to_vec();
+        for _ in 0..128 {
+            let mut next = drupal_digest.clone();
+            next.extend_from_slice(candidate.as_bytes());
+            drupal_digest = Sha512::digest(next).to_vec();
+        }
+        let drupal_checksum = encoded::drupal7_crypt64(&drupal_digest);
+        let drupal_target = format!("$S$5salt1234{}", &drupal_checksum[..43]);
+        assert!(encoded::verify_candidate("drupal7", candidate, &drupal_target).unwrap());
+        let drupal_known_target = "$S$5salt12341zDM9SJXzT3my1FDohdKj5WkfpDpl0yrQ96sinG0B3T";
+        assert!(encoded::verify_candidate(
+            "drupal7", "hashcrypt-format-test", drupal_known_target,
+        ).unwrap());
+
+        let aspnet_salt = b"HashCryptSalt123";
+        let mut aspnet_subkey = [0u8; 32];
+        pbkdf2::pbkdf2_hmac::<Sha256>(
+            candidate.as_bytes(), aspnet_salt, 1_000, &mut aspnet_subkey,
+        );
+        let mut aspnet_payload = vec![1u8];
+        aspnet_payload.extend_from_slice(&1u32.to_be_bytes());
+        aspnet_payload.extend_from_slice(&1_000u32.to_be_bytes());
+        aspnet_payload.extend_from_slice(&(aspnet_salt.len() as u32).to_be_bytes());
+        aspnet_payload.extend_from_slice(aspnet_salt);
+        aspnet_payload.extend_from_slice(&aspnet_subkey);
+        let aspnet_target = STANDARD.encode(aspnet_payload);
+        assert!(encoded::verify_candidate(
+            "aspnet_identity_v3", candidate, &aspnet_target,
+        ).unwrap());
+
+        let netntlmv2_blob = concat!(
+            "010100000000000000000000", "00000000",
+            "aaaaaaaaaaaaaaaa", "00000000",
+            "02000c00", "44006f006d00610069006e00",
+            "01000c00", "530065007200760065007200",
+            "00000000", "00000000",
+        );
+        let netntlmv2_target = format!(
+            "User::Domain:0123456789abcdef:68cd0ab851e51c96aabc927bebef6a1c:{}",
+            netntlmv2_blob,
+        );
+        assert!(encoded::verify_candidate(
+            "netntlmv2", "Password", &netntlmv2_target,
+        ).unwrap());
+
+        let wpa_password = "hashcrypt-wifi-pass";
+        let wpa_ssid = b"HashCrypt";
+        let wpa_ap = hex::decode("001122334455").unwrap();
+        let wpa_client = hex::decode("66778899aabb").unwrap();
+        let mut wpa_pmk = [0u8; 32];
+        pbkdf2::pbkdf2_hmac::<Sha1>(
+            wpa_password.as_bytes(), wpa_ssid, 4_096, &mut wpa_pmk,
+        );
+        let mut wpa_mac = <HmacSha1 as Mac>::new_from_slice(&wpa_pmk).unwrap();
+        wpa_mac.update(b"PMK Name");
+        wpa_mac.update(&wpa_ap);
+        wpa_mac.update(&wpa_client);
+        let wpa_pmkid = wpa_mac.finalize().into_bytes();
+        let wpa_target = format!(
+            "WPA*01*{}*{}*{}*{}***",
+            hex::encode(&wpa_pmkid[..16]),
+            hex::encode(&wpa_ap),
+            hex::encode(&wpa_client),
+            hex::encode(wpa_ssid),
+        );
+        assert!(encoded::verify_candidate("wpa_pmkid", wpa_password, &wpa_target).unwrap());
+
+        let mixed = format!(
+            "joomla_md5:{}\ndjango_sha1:{}\ndjango_pbkdf2_sha256:{}\ndjango_pbkdf2_sha1:{}\ndrupal7:{}\naspnet_identity_v3:{}\nnetntlmv2:{}\nwpa_pmkid:{}",
+            joomla_target, django_sha1_target, django_pbkdf2_sha256_target,
+            django_pbkdf2_sha1_target, drupal_target, aspnet_target,
+            netntlmv2_target, wpa_target,
+        );
+        let targets = parse_hashlist(&mixed, None).unwrap();
+        let words = vec![
+            "not-the-password".to_string(),
+            candidate.to_string(),
+            "Password".to_string(),
+            wpa_password.to_string(),
+        ];
+        let result = search_hashlist(&targets, &words).unwrap();
+        assert_eq!(result.matches.len(), 8);
+
+        let brute_digest = digest_hex("md5", b"absalt").unwrap();
+        let brute_target = format!("{}:salt", brute_digest);
+        let brute = search_bruteforce(
+            "joomla_md5", &brute_target, "ab", 1, 2, 6,
+        ).unwrap();
+        assert_eq!(brute.matches.len(), 1);
+        assert_eq!(brute.matches[0].candidate, "ab");
     }
 
     #[test]

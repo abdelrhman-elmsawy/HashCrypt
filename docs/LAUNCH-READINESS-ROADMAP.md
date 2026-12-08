@@ -48,6 +48,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
 - [x] Add bounded mutation expansion to Rust async job creation before worker execution and checkpoint fingerprinting; checkpoint resume binds the expanded ordered candidate list.
 - [x] Add matching Python/Rust history unlock and lock APIs with verified passphrases, 15-minute in-memory sessions, explicit plaintext opt-in, redacted defaults, and no-store responses; expose unlock/reveal/lock controls in the frontend.
 - [x] Align Python, Rust, and frontend capability metadata for actual salted/adaptive hashlist support. Python advertises single-format salted hashlists and keeps adaptive hashlists disabled; Rust advertises salted/adaptive hashlists with explicit target ceilings. The API now separates `hashlist_target_limit` from `candidate_limit`, and adapter/Python/Rust tests cover the backend differences.
+- [x] Add bounded Rust candidate search for Joomla salted MD5, Django SHA-1/PBKDF2-SHA1/PBKDF2-SHA256, Drupal 7, ASP.NET Identity V3, NetNTLMv2, and WPA PMKID. Encoded targets are search-only and capped at 128 targets/candidates; hash generation remains disabled. PR #13 CI passed before synchronization; rerun the full CI after integration.
 - [ ] Complete remaining progress/ETA/benchmark and audit filters/stats/CSV/JSON edge-case parity.
 - [ ] Expand frontend end-to-end coverage for major dashboard flows, accessibility, responsive behavior, theme persistence, validation/error paths, upload constraints, and backend adapter fallbacks.
 

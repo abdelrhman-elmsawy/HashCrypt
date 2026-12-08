@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from hashcrypt import cracker, identifier, storage
+from hashcrypt import cracker, identifier, storage, hashlist
 
 PASS, FAIL = 0, 0
 
