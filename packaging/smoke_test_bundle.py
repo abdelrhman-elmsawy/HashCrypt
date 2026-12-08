@@ -229,7 +229,7 @@ def main() -> int:
         # database remains readable after the application process exits.
         if not audit_db.is_file():
             raise SystemExit("audit database disappeared when the dashboard stopped")
-        with sqlite3.connect(audit_db) as connection:
+        with closing(sqlite3.connect(audit_db)) as connection:
             session_count = connection.execute(
                 "SELECT COUNT(*) FROM crack_sessions"
             ).fetchone()[0]
