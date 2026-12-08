@@ -1,17 +1,18 @@
 # HashCrypt launch readiness roadmap
 
 Last reviewed: 2026-12-08
-Release: [HashCrypt v2.3.0](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.3.0) — published 2026-12-08
-Release commit: `08b49367f90afa6beb2cb38f7434f836e49f5b46`
-Final CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964957420 (11/11 jobs successful)
-Final portable builds, clean-runner verification, checksum generation/validation, and publication: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964957396 (all 5 jobs successful)
+Release: [HashCrypt v2.4.0](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.4.0) — published 2026-12-08
+Release commit: `2f05d7be73ccd977d26035394d0d8ead54013966`
+Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275863 (11/11 jobs successful)
+Portable builds, clean-runner verification, checksum generation/validation, and publication: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275780 (all 5 jobs successful)
+GitHub Pages deployment: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275734 (1/1 job successful)
 Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- Latest post-release security-boundary CI passed on commit `685d501771c5c8d28e10747a83e16f574d0b4827`: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47971560103 (11/11 jobs successful). This run includes the isolated Rust legacy-crypto compatibility module, the Python MD4 compatibility-only annotation, and `packaging/check_legacy_crypto_boundary.py`; the guard passed on Python 3.9–3.13, Rust tests passed on Ubuntu and Windows, frontend browser tests passed, and source/wheel distributions built successfully. This CI guard is not a CodeQL scan and does not establish that any CodeQL alerts were closed or resolved.
-- Full CI passed on `df2ee1ba` (2026-12-08): Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile browser tests, source/wheel distribution builds, and release metadata consistency validation. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964021912 (11/11 jobs successful).
-- Portable release workflow passed on `df2ee1ba`: Windows x64 and Linux x86_64 executables built; bundled CLI/dashboard smoke tests passed; both uploaded archives were downloaded, extracted, and re-tested on fresh Windows and Linux runners. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964022039 (4 build/verification jobs successful; publish job skipped because this was a verification run).
+- The v2.4.0 release-source CI run `47984275863` passed all 11 jobs on commit `2f05d7be73ccd977d26035394d0d8ead54013966`: Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile Playwright tests, legacy-crypto boundary validation, source/wheel builds, and release metadata checks. This CI guard is not a CodeQL scan and does not establish that any CodeQL alerts were closed or resolved.
+- The portable release workflow `47984275780` passed Windows x64 and Linux x86_64 builds, packaged CLI/dashboard smoke tests, clean-runner extraction and re-verification, SHA-256 manifest generation/validation, and publication (5/5 jobs successful).
+- GitHub Pages deployment of `docs/site` completed successfully in run `47984275734` (1/1 job successful). The website obtains its download assets from the published GitHub Release; it does not host or emulate the local backend.
 - GitHub Actions produced Windows and Linux build artifacts with artifact-level SHA-256 digests. The release workflow independently generated SHA-256 checksums for both final distributable archives and the provenance manifest, verified the checksum manifest, then published all four assets.
 - The release metadata checker validates the Python version across `pyproject.toml`, `hashcrypt/__init__.py`, `README.md`, `README-RELEASE.md`, and `RELEASE-NOTES.md`, and validates SemVer independently for Rust and frontend packages. It is enforced by both CI and portable build workflows.
 - Portable smoke verification checks first-run audit database creation under the configured external user-data directory, the expected SQLite tables, and data-file survival after the dashboard process exits. The Windows test explicitly closes SQLite handles before temporary-directory cleanup.
@@ -36,7 +37,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
   - Audit databases use owner-only POSIX permissions; plaintext is not stored by default, and encrypted storage uses authenticated encryption.
   - Existing adversarial tests cover bad credentials, weak/missing protected-mode configuration, host allowlists, cross-origin mutations, oversized requests, upload quotas, path/symlink handling, candidate budgets, redaction, and token checks.
   - Operational caveat: do not expose the Rust API or local dashboard directly to a network; the Rust API has no remote deployment mode.
-- [x] Full CI and both portable archive smoke suites are green. The portable archive verification remains the successful `df2ee1ba` run above; the newer post-release security-boundary CI on `685d5017` also passed 11/11 jobs.
+- [x] Full CI and both portable archive smoke suites are green on the v2.4.0 release source: CI 11/11 jobs and portable build/clean-runner/publication workflow 5/5 jobs succeeded.
 
 ### P1 — feature parity (not required for a clearly scoped Python-led release)
 
@@ -48,27 +49,27 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ### P2 — release quality
 
-- [x] Prepare release notes/changelog and verify the Python package version (`pyproject.toml` and `hashcrypt/__init__.py` both `2.3.0`), README version, and portable release documentation. Frontend and Rust package versions remain independently `0.1.0`.
+- [x] Prepare release notes/changelog and verify the Python package version (`pyproject.toml` and `hashcrypt/__init__.py` both `2.4.0`), README version, and portable release documentation. Frontend and Rust package versions remain independently `0.1.0`.
 - [x] Add automated cross-file version consistency checks, including independent Cargo/frontend SemVer validation; enforced in CI and portable build workflows.
 - [x] Generate SHA-256 checksums for both distributable archives and verify the checksum manifest before release publication; attach a build provenance manifest identifying the source commit and workflow run.
-- [x] Verify published GitHub Release `v2.3.0` is immutable, targets the release commit, and contains both platform archives, `SHA256SUMS.txt`, and `BUILD-PROVENANCE.txt`. Publication workflow completed successfully after clean-runner verification and checksum validation: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964957396.
+- [x] Verify published GitHub Release `v2.4.0` is immutable, targets release commit `2f05d7be73ccd977d26035394d0d8ead54013966`, and contains Windows/Linux archives, `SHA256SUMS.txt`, and `BUILD-PROVENANCE.txt`. Publication completed after clean-runner verification and checksum validation: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275780.
 - [x] Document supported OS/architectures, portable (non-installer) behavior, local-only dashboard/API constraints, limitations, and authorized-use workflows in the README and release guide.
 - [ ] Keep remote Rust hosting disabled until independently reviewed TLS/reverse-proxy and token rotation design is implemented.
 
 ## Release gates
 
-All P0 engineering gates are verified for the published Python-led portable release. Windows/Linux clean-runner archive verification passed on `df2ee1ba`; the newer post-release security-boundary CI passed 11/11 jobs on `685d5017`. This is a scoped Python-led release, not full Python/Rust feature parity: the P1 items remain open. Keep Python as the default backend. The release workflow publishes only from an explicitly prefixed release commit on `main`, after both portable builds and clean-runner checks succeed.
+All P0 engineering gates are verified for the published Python-led portable release v2.4.0. The release-source CI passed 11/11 jobs and the Windows/Linux portable build, clean-runner verification, checksum, and publication workflow passed 5/5 jobs. This is a scoped Python-led release, not full Python/Rust feature parity: the P1 items remain open. Keep Python as the default backend. The release workflow publishes only from an explicitly prefixed release commit on `main`, after both portable builds and clean-runner checks succeed.
 
 ## Time estimate
 
-- Python-led stable portable release v2.3.0 was published on 2026-12-08; portable build verification, checksum validation, provenance generation, and publication completed successfully.
+- Python-led Beta portable release v2.4.0 was published on 2026-12-08; portable build verification, checksum validation, provenance generation, and publication completed successfully.
 - Full 43-format Python/Rust parity and comprehensive UI/API parity: a multi-week effort, depending on format compatibility findings and coverage depth.
 
 
 ## Integration continuation — 2026-12-08
 
-- Latest security-boundary CI run `47971560103` passed all 11/11 jobs on commit `685d501771c5c8d28e10747a83e16f574d0b4827`, including Rust tests on Ubuntu and Windows, Python 3.9–3.13, Windows Python compatibility, frontend build/browser tests, release distribution builds, and the legacy-crypto boundary guard.
+- Latest release-source CI run `47984275863` passed all 11/11 jobs on commit `2f05d7be73ccd977d26035394d0d8ead54013966`, including Rust tests on Ubuntu and Windows, Python 3.9–3.13, Windows Python compatibility, frontend build/browser tests, release distribution builds, and the legacy-crypto boundary guard.
 - This successful CI validates the current code and its guardrails; it does not close the P1 feature-parity items above or establish that CodeQL alerts are resolved.
 - Repository review found no open pull requests or issues. Several long-lived branches have diverged substantially from `main`; they are not safe to merge wholesale. Future work should be applied as small, reviewed commits directly to `main`, with CI required after each coherent change.
 - Current integration priorities: (1) make format capability metadata consistent across Python, Rust, and the frontend adapter; (2) define and test shared mutation/job capability contracts; (3) close the documented Python/Rust hashlist, adaptive/salted, history, and checkpoint differences; (4) add end-to-end frontend coverage for those flows; (5) implement missing candidate-search formats only with vetted encodings, resource limits, shared known-answer vectors, and negative tests.
-- No new release was published by this continuation. The published v2.3.0 remains the current release until a separate release request and release-gate review.
+- The v2.4.0 release is already published and immutable. No duplicate release is needed; the next release must follow a new scope and a fresh release-gate review.
