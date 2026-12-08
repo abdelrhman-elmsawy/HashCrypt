@@ -124,7 +124,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Compile and run Rust tests
         working-directory: rust
-        run: cargo test --all-targets
+        run: cargo test --all-targets -- --test-threads=1
       - name: Set up Python for SQLite interoperability
         if: runner.os == 'Linux'
         uses: actions/setup-python@v7.1.0
