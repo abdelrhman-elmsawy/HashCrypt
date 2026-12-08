@@ -1444,6 +1444,31 @@ def t_webapp():
           and v1_payload.get("candidates", [None])[0] == "sha256"
           and v1_payload.get("ambiguous") is True
           and set(v1_payload) == {"input", "candidates", "ambiguous"})
+    # Shared contract vectors are consumed by both Python and Rust tests.
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", "api-v1-shared-contract.json"), encoding="utf-8") as fixture_file:
+        shared_contract = json.load(fixture_file)
+    shared_hash = shared_contract["hash"]
+    shared_hash_response = client.post("/api/v1/hash", json={
+        "algorithm": shared_hash["algorithm"], "value": shared_hash["value"],
+    })
+    check("shared API v1 hash fixture matches the canonical response",
+          shared_hash_response.status_code == 200
+          and shared_hash_response.get_json() == shared_hash["response"])
+    shared_identify = shared_contract["identify"]
+    shared_identify_response = client.post("/api/v1/identify", json={"hash": shared_identify["hash"]})
+    shared_identify_payload = shared_identify_response.get_json(silent=True) or {}
+    check("shared API v1 identify fixture is backend-neutral",
+          shared_identify_response.status_code == 200
+          and shared_identify_payload.get("input") == shared_identify["hash"]
+          and shared_identify_payload.get("candidates", [None])[0] == shared_identify["candidate"]
+          and set(shared_identify_payload) == {"input", "candidates", "ambiguous"})
+    shared_invalid = shared_contract["invalid_hash"]
+    shared_invalid_response = client.post("/api/v1/hash", json=shared_invalid)
+    shared_invalid_payload = shared_invalid_response.get_json(silent=True) or {}
+    check("shared API v1 invalid request uses the versioned error envelope",
+          shared_invalid_response.status_code == 400
+          and shared_invalid_payload.get("api_version") == shared_contract["api_version"]
+          and isinstance(shared_invalid_payload.get("error"), str))
     v1_hash_response = client.post("/api/v1/hash", json={"algorithm": "SHA-256", "value": "abc"})
     v1_hash_payload = v1_hash_response.get_json(silent=True) or {}
     check("v1 hash computes a canonical raw digest",
