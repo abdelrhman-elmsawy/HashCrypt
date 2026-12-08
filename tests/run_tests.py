@@ -86,6 +86,9 @@ def t_identifier():
     recognition_only_cases = [
         ("$1$salt$" + "a" * 22, "MD5 crypt (md5crypt, Unix $1$)"),
         ("$5$salt$" + "a" * 43, "SHA-256 crypt (Unix $5$)"),
+        ("$pbkdf2-sha1$1000$c2FsdA$" + "A" * 28, "PBKDF2-SHA1"),
+        ("$pbkdf2-sha256$1000$c2FsdA$" + "A" * 44, "PBKDF2-SHA256"),
+        ("$pbkdf2-sha512$1000$c2FsdA$" + "A" * 88, "PBKDF2-SHA512"),
         ("$y$j9T$salt$" + "a" * 43, "yescrypt"),
         ("pbkdf2_sha256$260000$salt$" + "A" * 44, "Django PBKDF2-SHA256"),
         ("pbkdf2_sha1$100000$salt$" + "A" * 28, "Django PBKDF2-SHA1"),
