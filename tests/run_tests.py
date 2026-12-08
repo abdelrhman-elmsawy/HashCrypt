@@ -1463,6 +1463,40 @@ def t_webapp():
           })
     webapp._job.clear()
     webapp._job.update({"state": "idle"})
+    v1_mutation = client.post("/api/v1/mutate", json={
+        "words": ["dragon"], "rules": ["capitalize", "append-digits"],
+        "max_candidates": 120,
+    })
+    v1_mutation_payload = v1_mutation.get_json(silent=True) or {}
+    check("Python v1 mutation matches the shared Rust response contract",
+          v1_mutation.status_code == 200
+          and v1_mutation_payload.get("api_version") == 1
+          and v1_mutation_payload.get("rules") == ["capitalize", "append-digits"]
+          and v1_mutation_payload.get("candidate_count") == len(v1_mutation_payload.get("candidates", []))
+          and v1_mutation_payload.get("candidates", [None])[0] == "dragon"
+          and "Dragon" in v1_mutation_payload.get("candidates", [])
+          and "dragon99" in v1_mutation_payload.get("candidates", []))
+    for invalid_mutation in (
+        {"words": [], "rules": []},
+        {"words": ["x" * 257], "rules": []},
+        {"words": ["x"], "rules": ["unknown-rule"]},
+        {"words": ["x"], "rules": [], "max_candidates": True},
+        {"words": ["x"], "rules": [], "max_candidates": 50_001},
+        {"words": ["x"], "rules": [1]},
+    ):
+        invalid_response = client.post("/api/v1/mutate", json=invalid_mutation)
+        invalid_payload = invalid_response.get_json(silent=True) or {}
+        check("v1 mutation rejects invalid inputs with versioned error envelope",
+              invalid_response.status_code == 400
+              and invalid_payload.get("api_version") == 1
+              and isinstance(invalid_payload.get("error"), str))
+    oversized_mutation = client.post("/api/v1/mutate", json={
+        "words": ["dragon"], "rules": ["append-digits"], "max_candidates": 10,
+    })
+    check("v1 mutation enforces the candidate expansion limit",
+          oversized_mutation.status_code == 400
+          and (oversized_mutation.get_json(silent=True) or {}).get("api_version") == 1)
+
     v1_digest = hashlib.sha256(b"contract-test").hexdigest()
     v1_response = client.post("/api/v1/identify", json={"hash": v1_digest})
     v1_payload = v1_response.get_json(silent=True) or {}
