@@ -896,30 +896,25 @@ mod tests {
 
     #[test]
     fn lm_known_vectors_and_partial_hash_verification_work() {
-        assert_eq!(
-            compute_lm_hash("password").unwrap(),
-            "e52cac67419a9a224a3b108f3fa6cb6d"
-        );
-        assert_eq!(
-            compute_lm_hash("PASSWORD").unwrap(),
-            "e52cac67419a9a224a3b108f3fa6cb6d"
-        );
-        assert_eq!(
-            compute_lm_hash("").unwrap(),
-            "aad3b435b51404eeaad3b435b51404ee"
-        );
-        assert!(verify_lm_candidate(
-            "password",
-            "e52cac67419a9a22"
-        ).unwrap());
-        assert!(verify_lm_candidate(
-            "password",
-            "E52CAC67419A9A224A3B108F3FA6CB6D"
-        ).unwrap());
-        assert!(!verify_lm_candidate(
-            "wrong",
-            "e52cac67419a9a224a3b108f3fa6cb6d"
-        ).unwrap());
+        #[derive(serde::Deserialize)]
+        struct LmVectors {
+            password: String,
+            uppercase_password: String,
+            password_hash: String,
+            empty_password_hash: String,
+            invalid_cp437_password: String,
+            partial_hash: String,
+            uppercase_hash: String,
+            wrong_candidate: String,
+        }
+        let vectors: LmVectors = serde_json::from_str(include_str!("../tests/fixtures/lm-vectors.json"))
+            .expect("LM test vectors must be valid JSON");
+        assert_eq!(compute_lm_hash(&vectors.password).unwrap(), vectors.password_hash);
+        assert_eq!(compute_lm_hash(&vectors.uppercase_password).unwrap(), vectors.password_hash);
+        assert_eq!(compute_lm_hash("").unwrap(), vectors.empty_password_hash);
+        assert!(verify_lm_candidate(&vectors.password, &vectors.partial_hash).unwrap());
+        assert!(verify_lm_candidate(&vectors.password, &vectors.uppercase_hash).unwrap());
+        assert!(!verify_lm_candidate(&vectors.wrong_candidate, &vectors.uppercase_hash).unwrap());
     }
 
     #[test]
@@ -941,7 +936,12 @@ mod tests {
 
     #[test]
     fn lm_rejects_passwords_not_representable_in_cp437() {
-        assert!(compute_lm_hash("password🙂").is_err());
+        #[derive(serde::Deserialize)]
+        struct InvalidInput { password: String }
+        let vector: InvalidInput = serde_json::from_str(
+            include_str!("../tests/fixtures/lm-invalid-input.json")
+        ).expect("LM invalid-input fixture must be valid JSON");
+        assert!(compute_lm_hash(&vector.password).is_err());
     }
 
     #[test]
