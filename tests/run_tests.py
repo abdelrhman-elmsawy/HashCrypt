@@ -278,6 +278,7 @@ def t_engines():
         ("netntlmv2", "netntlmv2"),
         ("netntlmv1", "netntlmv1"),
         ("wpa_pmkid", "wpa_pmkid"), ("wpa", "wpa_pmkid"),
+        ("WPA PMKID (22000)", "wpa_pmkid"),
     ):
         try:
             resolved = cracker.resolve_algorithm(supplied)
