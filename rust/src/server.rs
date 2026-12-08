@@ -2367,6 +2367,32 @@ mod tests {
         let body = to_bytes(status.into_body(), usize::MAX).await.unwrap();
         let state: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(state["status"], "running");
+
+        let cancel = || Request::builder().method("POST")
+            .uri(format!("/api/v1/jobs/{id}/cancel"))
+            .body(Body::empty()).unwrap();
+        let (first_cancel, second_cancel) =
+            tokio::join!(router().oneshot(cancel()), router().oneshot(cancel()));
+        let cancel_statuses = [first_cancel.unwrap().status(), second_cancel.unwrap().status()];
+        assert_eq!(
+            cancel_statuses.iter().filter(|status| **status == StatusCode::OK).count(),
+            1,
+            "exactly one competing cancel transition should succeed"
+        );
+        assert_eq!(
+            cancel_statuses.iter().filter(|status| **status == StatusCode::CONFLICT).count(),
+            1,
+            "the duplicate cancel should observe the cancelled state"
+        );
+
+        let final_status = router().oneshot(
+            Request::builder().uri(format!("/api/v1/jobs/{id}"))
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(final_status.status(), StatusCode::OK);
+        let body = to_bytes(final_status.into_body(), usize::MAX).await.unwrap();
+        let final_state: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(final_state["status"], "cancelled");
     }
 
     #[tokio::test]
