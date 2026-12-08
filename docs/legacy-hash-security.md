@@ -6,7 +6,7 @@ not make those algorithms safe.
 
 ## Legacy-only algorithms
 
-MD4, MD5, SHA-1, RIPEMD-160, and LM/ DES are retained only for legacy-format
+MD4, MD5, SHA-1, RIPEMD-160, and LM/DES are retained only for legacy-format
 identification and candidate comparison. They must not be used for:
 
 - password storage or authentication;
