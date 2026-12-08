@@ -202,6 +202,8 @@ def analyze_hash(value: str) -> HashAnalysis:
                 "Django PBKDF2-SHA1": "django_pbkdf2_sha1",
                 "Django SHA-1": "django_sha1",
                 "Joomla salted MD5": "joomla_md5",
+                "scrypt": "scrypt",
+                "Argon2 (id|i|d)": "argon2",
             }
             analysis.crackable = structural_engines.get(best[0])
             return analysis
