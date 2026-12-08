@@ -293,6 +293,24 @@ def t_engines():
         check(f"{algorithm} rejects a wrong candidate",
               not cracker.verify_candidate("definitely-wrong", encoded, algorithm))
 
+    pbkdf2_cap_target = passlib_hash.pbkdf2_sha256.using(
+        salt=b"salt1234", rounds=1000,
+    ).hash("hashcrypt-format-test")
+    pbkdf2_over_limit = pbkdf2_cap_target.replace(
+        "$1000$", "$1000001$", 1,
+    )
+    check("PBKDF2 rejects encoded rounds above the work-factor ceiling",
+          not cracker.validate_hash_target(pbkdf2_over_limit, "pbkdf2_sha256"))
+
+    sha256crypt_cap_target = passlib_hash.sha256_crypt.using(
+        salt="salt1234", rounds=1000,
+    ).hash("hashcrypt-format-test")
+    sha256crypt_over_limit = sha256crypt_cap_target.replace(
+        "$5$rounds=1000$", "$5$rounds=1000001$", 1,
+    )
+    check("SHA-256-crypt rejects encoded rounds above the work-factor ceiling",
+          not cracker.validate_hash_target(sha256crypt_over_limit, "sha256crypt"))
+
     brute_encoded_target = passlib_hash.md5_crypt.using(
         salt="salt1234"
     ).hash("a")
