@@ -215,11 +215,26 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
-      - name: Generate SHA-256 checksums
+      - name: Generate build provenance and verify SHA-256 checksums
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
+          set -euo pipefail
           cd release-assets
-          sha256sum hashcrypt-*.zip hashcrypt-*.tar.gz > SHA256SUMS.txt
+          cat > BUILD-PROVENANCE.txt <<EOF
+          HashCrypt release build provenance
+          Version: ${RELEASE_VERSION}
+          Source repository: https://github.com/${GITHUB_REPOSITORY}
+          Source commit: ${GITHUB_SHA}
+          Workflow: ${GITHUB_WORKFLOW}
+          Workflow run ID: ${GITHUB_RUN_ID}
+          Workflow run attempt: ${GITHUB_RUN_ATTEMPT}
+          EOF
+          sha256sum hashcrypt-*.zip hashcrypt-*.tar.gz BUILD-PROVENANCE.txt > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
           cat SHA256SUMS.txt
+          cat BUILD-PROVENANCE.txt
       - name: Create or validate a draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
