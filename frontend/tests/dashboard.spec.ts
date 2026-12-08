@@ -115,24 +115,31 @@ test("supports keyboard-operable mobile navigation and Escape dismissal", async 
   await mockApi(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
+  // Wait for the client-side React island and its backend bootstrap to finish.
+  await expect(page.getByText("Connected · rust")).toBeVisible();
 
-  const openButton = page.getByRole("button", { name: "Open navigation" });
+  const toggle = page.getByRole("button", { name: "Toggle navigation" });
   const sidebar = page.locator("#primary-sidebar");
-  await expect(openButton).toHaveAttribute("aria-expanded", "false");
-  await openButton.focus();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.focus();
   await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(sidebar).toHaveClass(/mobile-open/);
   await expect(sidebar).toBeVisible();
-  await expect(openButton).toHaveAttribute("aria-expanded", "true");
 
   await page.getByRole("link", { name: "Hash analysis" }).focus();
   await page.keyboard.press("Escape");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(sidebar).toBeHidden();
-  await expect(page.getByRole("button", { name: "Open navigation" })).toBeFocused();
+  await expect(toggle).toBeFocused();
 
-  await page.getByRole("button", { name: "Open navigation" }).click();
+  await toggle.focus();
+  await page.keyboard.press("Space");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await page.getByRole("link", { name: "Hash analysis" }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#hash-analysis$/);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(sidebar).toBeHidden();
 });
 
