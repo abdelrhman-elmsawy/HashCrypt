@@ -47,6 +47,7 @@ All notable HashCrypt changes are documented here.
 ### Tests
 - Added coverage for CLI exports, clear-history transactions, format-catalog responses, candidate budgets, private uploads, pause/resume, and hashlist checkpoint recovery without plaintext persistence.
 - Verify restart-resume rejects changed or untrusted hashlist/wordlist inputs and validates saved matches against the original candidates.
+- Playwright coverage for the public website's mobile navigation, keyboard dismissal, and fallback release links.
 
 - Improve light-theme contrast for analytics, reports, security notes, filters, navigation hover states, and copy controls; keep disabled controls legible.
 - Stack audit controls and brute-force inputs cleanly on narrow 320–480px viewports, and make benchmark and analytics controls fill the available mobile width.
