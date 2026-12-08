@@ -1,42 +1,50 @@
-# HashCrypt 2.3.0
+# HashCrypt 2.4.0
 
-HashCrypt 2.3.0 is a feature release for Windows x64 and Linux x86_64.
+HashCrypt 2.4.0 is a feature release for Windows x64 and Linux x86_64. It advances the Python application and introduces an experimental native Rust backend while keeping Python as the default full-featured application.
 
 ## Downloads
 
-- **Windows x64:** `hashcrypt-2.3.0-windows-x64.zip` — portable `hashcrypt.exe`, `Start-HashCrypt.bat`, local dashboard, demo wordlist, README, and license.
-- **Linux x86_64:** `hashcrypt-2.3.0-linux-x86_64.tar.gz` — portable `hashcrypt` executable, local dashboard, demo wordlist, README, and license.
+- **Windows x64:** `hashcrypt-2.4.0-windows-x64.zip` — portable `hashcrypt.exe`, `Start-HashCrypt.bat`, local dashboard, demo wordlist, README, and license.
+- **Linux x86_64:** `hashcrypt-2.4.0-linux-x86_64.tar.gz` — portable `hashcrypt` executable, local dashboard, demo wordlist, README, and license.
 - **SHA-256:** `SHA256SUMS.txt` verifies both archives.
 - **Build provenance:** `BUILD-PROVENANCE.txt` records the source commit, package version, and GitHub Actions workflow run used to produce the release assets.
 
 ## New features
 
-- One-pass Hashlist mode is now available in the local Dashboard as well as the CLI.
-- Eight explicit salted fast-hash formats cover MD5, SHA-1, SHA-256, and SHA-512 using password+salt or salt+password order.
-- Optional Passlib-backed bcrypt, sha512crypt, and phpass verification, plus LM full and half hashes.
-- Work-factor validation rejects excessive bcrypt, sha512crypt, and phpass costs. Slow formats are limited to 128 candidates per run.
-- Dashboard ETA, bounded brute-force Auto-fit, mutation rule selection, and a remembered light/dark theme.
-- Windows one-click startup: double-click `Start-HashCrypt.bat` to launch the local Dashboard and browser.
-- Expanded structural hash-format identification for yescrypt, PBKDF2/Django, Drupal 7, Joomla, ASP.NET Identity V3, scrypt, Argon2 variants, NetNTLM, Kerberos 5, and WPA/WPA2 captures. These additions are identification-only and do not imply candidate-search support.
+- Experimental native Rust crate with digest generation, hash identification, bounded dictionary and brute-force searches for supported digest formats, mixed-format hashlists, a Clap CLI, and a loopback-only Axum API.
+- Shared SQLite audit writes and Python-compatible HCPT v1 AES-256-GCM encrypted-audit interoperability between Python and Rust.
+- Rust CLI filtered CSV/JSON history export and transactional `clear-history` command.
+- Python CLI audit-history export to CSV and JSON with algorithm, status, target-substring, and UTC date filters; recovered plaintext is excluded by default and CSV formula execution is mitigated.
+- Transactional clear-all audit history in SQLite, including cached wordlist metadata, exposed through a protected Dashboard action.
+- Server-authoritative `GET /api/formats` catalog with format families and hashlist capability metadata.
+- Bounded multipart wordlist and hashlist uploads to private local storage, with UTF-8 validation, file/entry limits, random filenames, and restrictive permissions.
+- Dashboard hashlist pause/resume and restart-safe checkpoints. Checkpoints retain verified candidate offsets and indexes, not recovered plaintext.
+- Configurable candidate budgets in CLI and Dashboard, defaulting to 1,000,000 planned brute-force candidates with a hard maximum of 10,000,000.
+- Cross-platform setup, launch, and uninstall scripts for Python, Rust, or both backends.
 
-## Security and quality
+## Improvements and security
 
-- The Dashboard keeps wordlist and hashlist file access inside server-indexed trusted directories.
-- Audit plaintext remains excluded unless explicitly enabled; hashlist entries are recorded as individual audit rows.
-- CI tests cover salted, LM, adaptive and hashlist paths across Python 3.9–3.13 and Windows compatibility jobs.
-- Portable builds are smoke-tested for version output, identification, multiprocessing, adaptive bcrypt, launcher behavior, Dashboard health/assets, and first-run audit database creation.
-- The Windows and Linux archives are downloaded, extracted, and re-tested on fresh runners; the audit database is verified to live outside the application folder and remain present after the Dashboard stops.
-- SHA-256 checksums are generated from the final distributable archives and verified before publication. A provenance manifest records the exact source commit and build workflow run.
-- Automated release metadata validation checks the Python version across package and release documentation files, and validates Rust/frontend package SemVer independently.
-- Portable upgrade/removal behavior is documented in the included README: replace application files to upgrade, and remove the extracted folder to uninstall while retaining per-user audit data unless the user separately deletes it.
+- Improved mixed-algorithm hashlist parsing with algorithm-qualified lines, optional fallback algorithm for legacy bare-hash files, and per-target algorithm metadata.
+- Shared candidate-pass accounting across algorithms, including optimized LM full/half-hash lookup.
+- Stronger checkpoint restore validation rejects changed or untrusted inputs and verifies saved matches against original candidates.
+- Improved light-theme contrast, narrow-screen layouts, accessible table scrolling, and safe Dashboard session-state handling.
+- Hashlist upload controls use the same local-only and same-origin protections as other Dashboard mutations.
+- Job controls and checkpoint operations are serialized to prevent overlapping state changes and stale responses.
+
+## Verification
+
+- CI includes regression coverage for CLI exports, transactional clear-history, format catalog, candidate budgets, private uploads, pause/resume, checkpoint recovery, and plaintext non-persistence.
+- Portable Windows and Linux builds are smoke-tested for CLI behavior, adaptive formats, Dashboard health and assets, launcher behavior, and first-run audit database creation.
+- Both extracted archives are verified again on clean runners before publication.
+- SHA-256 checksums are generated from the final archives and verified before upload. A provenance manifest records the exact source commit and workflow run.
 
 ## Important notes
 
 - These are portable console applications, not native desktop GUI installers.
-- Windows x64 executable is not code-signed; Windows SmartScreen may show an unknown-publisher warning.
+- The Windows x64 executable is not code-signed; Windows SmartScreen may show an unknown-publisher warning.
 - Linux executable is built on Ubuntu 22.04 and targets x86_64 systems with compatible glibc.
 - The Dashboard in each application binds to localhost by default. GitHub Pages is a separate static download website and does not run the Python backend.
-- This release includes the Python candidate-search backend; a Rust backend and GPU acceleration are not included.
+- The Rust backend is experimental and does not replace the default Python application. It has a narrower feature set; use Python for adaptive formats, LM, external-salt formats, the full Dashboard, and automatic Dashboard checkpoint restoration.
 - Recovered plaintext is not retained in audit history by default.
 
 Use HashCrypt only for coursework, controlled labs, and security assessments you own or are explicitly authorized to perform.

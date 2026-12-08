@@ -1,6 +1,6 @@
-# HashCrypt 2.3.0 — Portable Builds
+# HashCrypt 2.4.0 — Portable Builds
 
-This archive contains the HashCrypt command-line application and its local browser dashboard. Both portable builds include the optional Passlib-backed adaptive hash handlers.
+This archive contains the HashCrypt Python command-line application and its local browser dashboard. Both portable builds include the optional Passlib-backed adaptive hash handlers and the bundled runtime dependencies.
 
 ## Windows x64
 
@@ -31,14 +31,17 @@ Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop
 
 The Linux binary is built on Ubuntu 22.04. It targets x86_64 Linux systems with a compatible glibc.
 
-## New in 2.3
+## New in 2.4
 
-- Multi-target Hashlist mode from the local dashboard.
-- Eight explicit salted MD5/SHA-1/SHA-256/SHA-512 formats.
-- Optional bounded bcrypt, sha512crypt and phpass verification, plus LM support.
-- Dashboard ETA, brute-force Auto-fit, dictionary mutation controls, and light/dark theme.
-- Adaptive work factors and slow-format candidate counts are capped to protect local resources.
-- Structural identification-only recognition expanded for yescrypt, PBKDF2/Django, Drupal 7, Joomla, ASP.NET Identity V3, scrypt, Argon2 variants, NetNTLM, Kerberos 5, and WPA/WPA2 captures; these are recognized for format awareness and are not candidate-search engines.
+- Experimental native Rust crate with digest generation, hash identification, bounded dictionary and brute-force searches, mixed-format hashlists, a CLI, and a loopback-only Axum API. The Python application remains the default full-featured backend.
+- Shared SQLite audit storage and Python-compatible encrypted-audit interoperability between the Python and Rust engines.
+- Rust CLI support for filtered CSV/JSON history export and transactional clear-history operations.
+- Python CLI CSV/JSON audit-history export with algorithm, status, target-substring, and UTC date filters; recovered plaintext is excluded by default.
+- Dashboard hashlist pause/resume and restart-safe checkpoints, including validation of source-file signatures and recovered candidate indexes.
+- Server-authoritative format catalog, bounded private wordlist/hashlist uploads, transactional audit-history clearing, and packaged Dashboard changelog.
+- Configurable candidate budgets, with a default of 1,000,000 planned candidates and a hard maximum of 10,000,000.
+- Improved responsive Dashboard layouts, light-theme contrast, safe session-state handling, and serialized job controls.
+- Cross-platform setup, serve, and uninstall scripts for Python, Rust, or both backends.
 
 ## Data and privacy
 

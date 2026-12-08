@@ -4,13 +4,13 @@
 
 HashCrypt is designed for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. It does not decrypt hashes: it hashes candidate values and compares the resulting digests with the supplied targets.
 
-**Current version: 2.3.0** · Supports Python 3.9–3.13.
+**Current version: 2.4.0** · Supports Python 3.9–3.13.
 
 [![CI](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abdelrhman-elmsawy/HashCrypt/actions)
 
 > **Authorized-use notice:** HashCrypt is intended for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. Do not use it to access accounts, systems, or data without permission. You are responsible for complying with applicable laws and rules.
 
-> **Dashboard preview:** A refreshed HashCrypt v2.3.0 interface concept is being prepared for this README. The final preview is illustrative and does not represent live runtime statistics.
+> **Dashboard preview:** A refreshed HashCrypt v2.4.0 interface concept is being prepared for this README. The final preview is illustrative and does not represent live runtime statistics.
 
 ## Table of Contents
 
