@@ -902,7 +902,6 @@ mod tests {
             uppercase_password: String,
             password_hash: String,
             empty_password_hash: String,
-            invalid_cp437_password: String,
             partial_hash: String,
             uppercase_hash: String,
             wrong_candidate: String,
