@@ -3404,16 +3404,17 @@ def t_history_unlock_api():
                   denied.status_code == 401
                   and denied.get_json().get("api_version") == 1)
 
+            origin = {"Origin": "http://localhost"}
             bad = client.post("/api/v1/history/unlock", json={
                 "passphrase": "incorrect-history-passphrase",
-            })
+            }, headers=origin)
             check("Python history unlock rejects an incorrect passphrase",
                   bad.status_code == 401
                   and bad.get_json().get("api_version") == 1)
 
             unlocked = client.post("/api/v1/history/unlock", json={
                 "passphrase": passphrase,
-            })
+            }, headers=origin)
             unlock_payload = unlocked.get_json() or {}
             token = unlock_payload.get("session_token")
             check("Python history unlock returns a short-lived memory session",
@@ -3441,7 +3442,9 @@ def t_history_unlock_api():
                   exported.status_code == 200
                   and export_row.get("plaintext") == "session-unlocked-value")
 
-            locked_again = client.post("/api/v1/history/lock", headers=headers)
+            locked_again = client.post(
+                "/api/v1/history/lock", headers={**headers, **origin},
+            )
             check("Python history lock revokes the in-memory session",
                   locked_again.status_code == 200
                   and locked_again.get_json().get("locked") is True)
