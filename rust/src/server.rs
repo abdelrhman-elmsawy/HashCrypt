@@ -393,6 +393,7 @@ struct HistoryUnlockRequest {
 #[derive(Debug, Serialize)]
 struct HistoryUnlockResponse {
     api_version: u8,
+    backend: &'static str,
     unlocked: bool,
     session_token: String,
     expires_in_seconds: u64,
@@ -401,6 +402,7 @@ struct HistoryUnlockResponse {
 #[derive(Debug, Serialize)]
 struct HistoryLockResponse {
     api_version: u8,
+    backend: &'static str,
     locked: bool,
 }
 
@@ -1205,6 +1207,7 @@ async fn api_v1_history_unlock(
         .await.map_err(versioned_job_error)?;
     Ok((no_store_headers(), Json(HistoryUnlockResponse {
         api_version: 1,
+        backend: "rust",
         unlocked: true,
         session_token,
         expires_in_seconds: HISTORY_UNLOCK_TTL.as_secs(),
@@ -1222,6 +1225,7 @@ async fn api_v1_history_lock(
     }
     Ok((no_store_headers(), Json(HistoryLockResponse {
         api_version: 1,
+        backend: "rust",
         locked: true,
     })))
 }
