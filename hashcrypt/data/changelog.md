@@ -6,7 +6,7 @@ All notable HashCrypt changes are documented here.
 
 ### Added
 - Experimental native Rust crate with digest generation, bounded dictionary and brute-force searches, mixed-format hashlists, filtered CSV/JSON history export, a Clap CLI, a loopback-only Axum API, shared SQLite audit history, and verified Python-compatible HCPT v1 AES-256-GCM interoperability; broader engine feature parity remains incomplete.
-- Added bounded Python single-target candidate verification for MD5-crypt, SHA-256-crypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA1/SHA256, Django SHA-1, Drupal 7, Joomla salted MD5, scrypt, and Argon2; encoded formats retain a 128-candidate ceiling and explicit work-factor limits.
+- Added bounded Python single-target candidate verification for MD5-crypt, SHA-256-crypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA1/SHA256, Django SHA-1, Drupal 7, Joomla salted MD5, ASP.NET Identity V3, scrypt, and Argon2; encoded formats retain a 128-candidate ceiling and explicit work-factor limits.
 - CLI audit-history export to CSV and JSON with algorithm, status, target-substring, and UTC date filters; recovered plaintext is excluded by default and CSV text is protected against spreadsheet-formula execution.
 - Transactional clear-all audit history in SQLite, including cached wordlist metadata, exposed through a protected Dashboard action that refuses to run during an active job.
 - Server-authoritative `GET /api/formats` catalog used by Dashboard algorithm selectors, with format families and hashlist capability metadata.
