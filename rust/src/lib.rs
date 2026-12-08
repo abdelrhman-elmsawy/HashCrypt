@@ -811,50 +811,46 @@ mod tests {
 
     #[test]
     fn salted_formats_use_explicit_salt_and_expected_order() {
-        let pass = "hashcrypt";
-        let salt = "pepper";
-        assert_eq!(
-            salted_digest_hex("md5_pass_salt", pass, salt).unwrap(),
-            digest_hex("md5", b"hashcryptpepper").unwrap()
-        );
-        assert_eq!(
-            salted_digest_hex("md5_salt_pass", pass, salt).unwrap(),
-            digest_hex("md5", b"pepperhashcrypt").unwrap()
-        );
-        assert_eq!(
-            salted_digest_hex("sha1_pass_salt", pass, salt).unwrap(),
-            digest_hex("sha1", b"hashcryptpepper").unwrap()
-        );
-        assert_eq!(
-            salted_digest_hex("sha256_salt_pass", pass, salt).unwrap(),
-            digest_hex("sha256", b"pepperhashcrypt").unwrap()
-        );
-        assert_eq!(
-            salted_digest_hex("sha512_pass_salt", pass, salt).unwrap(),
-            digest_hex("sha512", b"hashcryptpepper").unwrap()
-        );
-        assert!(salted_digest_hex("sha256", pass, salt).is_err());
+        #[derive(serde::Deserialize)]
+        struct V { pass: String, salt: String }
+        let v: V = serde_json::from_str(include_str!("../tests/fixtures/salted-vectors.json")).unwrap();
+        assert_eq!(salted_digest_hex("md5_pass_salt", &v.pass, &v.salt).unwrap(),
+                   digest_hex("md5", format!("{}{}", v.pass, v.salt).as_bytes()).unwrap());
+        assert_eq!(salted_digest_hex("md5_salt_pass", &v.pass, &v.salt).unwrap(),
+                   digest_hex("md5", format!("{}{}", v.salt, v.pass).as_bytes()).unwrap());
+        assert_eq!(salted_digest_hex("sha1_pass_salt", &v.pass, &v.salt).unwrap(),
+                   digest_hex("sha1", format!("{}{}", v.pass, v.salt).as_bytes()).unwrap());
+        assert_eq!(salted_digest_hex("sha256_salt_pass", &v.pass, &v.salt).unwrap(),
+                   digest_hex("sha256", format!("{}{}", v.salt, v.pass).as_bytes()).unwrap());
+        assert_eq!(salted_digest_hex("sha512_pass_salt", &v.pass, &v.salt).unwrap(),
+                   digest_hex("sha512", format!("{}{}", v.pass, v.salt).as_bytes()).unwrap());
+        assert!(salted_digest_hex("sha256", &v.pass, &v.salt).is_err());
     }
 
     #[test]
     fn salted_wordlist_search_finds_candidate_and_reports_attempts() {
-        let words = vec!["wrong".to_string(), "hashcrypt".to_string(), "later".to_string()];
-        let target = salted_digest_hex("sha256_pass_salt", "hashcrypt", "pepper").unwrap();
-        let result = search_salted_wordlist("sha256_pass_salt", &target, "pepper", &words).unwrap();
+        #[derive(serde::Deserialize)]
+        struct V { candidates: Vec<String>, pass: String, salt: String }
+        let v: V = serde_json::from_str(include_str!("../tests/fixtures/salted-vectors.json")).unwrap();
+        let target = salted_digest_hex("sha256_pass_salt", &v.pass, &v.salt).unwrap();
+        let result = search_salted_wordlist("sha256_pass_salt", &target, &v.salt, &v.candidates).unwrap();
         assert_eq!(result.attempts, 2);
         assert_eq!(result.total_candidates, 3);
         assert_eq!(result.matches.len(), 1);
-        assert_eq!(result.matches[0].candidate, "hashcrypt");
+        assert_eq!(result.matches[0].candidate, v.pass);
         assert_eq!(result.matches[0].candidate_index, 1);
         assert!(result.unmatched.is_empty());
     }
 
     #[test]
     fn salted_wordlist_search_validates_format_salt_and_target() {
-        let words = vec!["candidate".to_string()];
-        assert!(search_salted_wordlist("md5", "0cc175b9c0f1b6a831c399e269772661", "salt", &words).is_err());
-        assert!(search_salted_wordlist("md5_pass_salt", "bad", "salt", &words).is_err());
-        assert!(search_salted_wordlist("md5_pass_salt", "0cc175b9c0f1b6a831c399e269772661", "", &words).is_err());
+        #[derive(serde::Deserialize)]
+        struct V { candidate: String, md5_target: String, salt: String, invalid_target: String }
+        let v: V = serde_json::from_str(include_str!("../tests/fixtures/salted-vectors.json")).unwrap();
+        let words = vec![v.candidate];
+        assert!(search_salted_wordlist("md5", &v.md5_target, &v.salt, &words).is_err());
+        assert!(search_salted_wordlist("md5_pass_salt", &v.invalid_target, &v.salt, &words).is_err());
+        assert!(search_salted_wordlist("md5_pass_salt", &v.md5_target, "", &words).is_err());
     }
 
     #[test]
@@ -918,19 +914,19 @@ mod tests {
 
     #[test]
     fn lm_dictionary_search_is_bounded_and_validates_targets() {
-        let target = "e52cac67419a9a224a3b108f3fa6cb6d";
-        let words = vec!["wrong".to_string(), "password".to_string(), "later".to_string()];
-        let result = search_lm_wordlist(target, &words).unwrap();
+        #[derive(serde::Deserialize)]
+        struct V { target: String, candidates: Vec<String>, invalid_targets: Vec<String>, oversized_candidate: String }
+        let v: V = serde_json::from_str(include_str!("../tests/fixtures/lm-vectors.json")).unwrap();
+        let result = search_lm_wordlist(&v.target, &v.candidates).unwrap();
         assert_eq!(result.attempts, 2);
         assert_eq!(result.total_candidates, 3);
-        assert_eq!(result.matches[0].candidate, "password");
+        assert_eq!(result.matches[0].candidate, v.candidates[1]);
         assert_eq!(result.matches[0].candidate_index, 1);
-
-        for invalid in ["", "abc", "0123456789abcdef0123456789abcdeg", "0123456789abcdef0123456789abcdef00"] {
+        for invalid in &v.invalid_targets {
             assert!(validate_lm_target(invalid).is_err());
         }
-        let oversized = vec!["password".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
-        assert!(search_lm_wordlist(target, &oversized).is_err());
+        let oversized = vec![v.oversized_candidate; MAX_ADAPTIVE_CANDIDATES + 1];
+        assert!(search_lm_wordlist(&v.target, &oversized).is_err());
     }
 
     #[test]
