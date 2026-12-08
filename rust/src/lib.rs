@@ -1274,7 +1274,7 @@ mod tests {
         pbkdf2::pbkdf2_hmac::<Sha1>(
             wpa_password.as_bytes(), wpa_ssid, 4_096, &mut wpa_pmk,
         );
-        let mut wpa_mac = HmacSha1::new_from_slice(&wpa_pmk).unwrap();
+        let mut wpa_mac = <HmacSha1 as Mac>::new_from_slice(&wpa_pmk).unwrap();
         wpa_mac.update(b"PMK Name");
         wpa_mac.update(&wpa_ap);
         wpa_mac.update(&wpa_client);
