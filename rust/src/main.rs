@@ -716,11 +716,17 @@ async fn run() -> Result<()> {
                     &target, &wordlist, db_path.as_deref(), encrypt_plaintext,
                 )?;
             } else if let Some(charset) = brute {
-                if salt.is_some() {
-                    return Err(anyhow!("--salt cannot be combined with --brute"));
-                }
+                let normalized = hashcrypt_rs::normalize_algorithm(&algo)?;
+                let salted_format = normalized.ends_with("_pass_salt")
+                    || normalized.ends_with("_salt_pass");
+                let target_for_search = match (salted_format, salt.as_deref()) {
+                    (true, Some(salt_value)) => format!("{salt_value}:{target}"),
+                    (true, None) => return Err(anyhow!("--salt is required for this salted format")),
+                    (false, Some(_)) => return Err(anyhow!("--salt is only valid for supported salted formats")),
+                    (false, None) => target.clone(),
+                };
                 execute_bruteforce(
-                    &algo, &target, &charset, &lengths, max_candidates,
+                    normalized, &target_for_search, &charset, &lengths, max_candidates,
                     db_path.as_deref(), encrypt_plaintext,
                 )?;
             } else if let Some(wordlist) = wordlist {
