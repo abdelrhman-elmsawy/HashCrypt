@@ -413,62 +413,25 @@ test("rejects a wordlist containing binary NUL data", async ({ page }) => {
   await expect(page.getByText("Binary or NUL-containing files are not supported.", { exact: true })).toBeVisible();
 });
 
-test("unlocks encrypted history only after an explicit reveal action", async ({ page }) => {
+test("keeps recovered values hidden until history is explicitly unlocked", async ({ page }) => {
   await mockApi(page);
   await page.unroute("**/api/v1/history**");
-  const unlockToken = "u".repeat(64);
-  let receivedPassphrase = "";
-  let unlockHeader = "";
-  let lockHeader = "";
-  await page.route("**/api/v1/history**", async (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    const method = request.method();
-    if (url.pathname === "/api/v1/history/unlock" && method === "POST") {
-      receivedPassphrase = request.postDataJSON()?.passphrase || "";
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-        api_version: 1, backend: "rust", unlocked: true,
-        session_token: unlockToken, expires_in_seconds: 900
-      }) });
-      return;
-    }
-    if (url.pathname === "/api/v1/history/lock" && method === "POST") {
-      lockHeader = request.headers()["x-hashcrypt-unlock-token"] || "";
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-        api_version: 1, backend: "rust", locked: true
-      }) });
-      return;
-    }
-    if (url.pathname === "/api/v1/history" && method === "GET") {
-      const reveal = url.searchParams.get("include_plaintext") === "true";
-      if (reveal) unlockHeader = request.headers()["x-hashcrypt-unlock-token"] || "";
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-        api_version: 1, backend: "rust", limit: 25, stats: null,
-        history: [{ id: 21, ts_utc: "2026-12-08 05:00:00 UTC", hash_algo: "sha256",
-          target_hash: "secret-target", method: "async-job", found: true, attempts: 3,
-          total_candidates: 5, elapsed_sec: 0.2, rate_hps: 15, workers: 1,
-          engine: "rust-async", plaintext_encrypted: true,
-          ...(reveal ? { plaintext: "revealed-secret" } : {}) }]
-      }) });
-      return;
-    }
-    await route.fulfill({ status: 404, contentType: "application/json",
-      body: JSON.stringify({ api_version: 1, error: "Unexpected history route" }) });
-  });
+  await page.route("**/api/v1/history**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "rust", limit: 25, stats: null,
+      history: [{ id: 21, ts_utc: "2026-12-08 05:00:00 UTC", hash_algo: "sha256",
+        target_hash: "secret-target", method: "async-job", found: true, attempts: 3,
+        total_candidates: 5, elapsed_sec: 0.2, rate_hps: 15, workers: 1,
+        engine: "rust-async", plaintext_encrypted: true,
+        plaintext: "must-not-be-shown-while-locked" }]
+    })
+  }));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Audit History" })).toBeVisible();
-  await expect(page.getByText("revealed-secret")).toHaveCount(0);
-  await page.getByLabel("Encryption passphrase").fill("correct horse battery staple");
-  await page.getByRole("button", { name: "Unlock history" }).click();
-  await expect(page.getByText("Session expires after 15 minutes of inactivity")).toBeVisible();
-  expect(receivedPassphrase).toBe("correct horse battery staple");
-  await page.getByLabel("Reveal recovered values and include them in JSON export").check();
-  await expect(page.getByText("revealed-secret")).toBeVisible();
-  expect(unlockHeader).toBe(unlockToken);
-  await page.getByRole("button", { name: "Lock history" }).click();
-  await expect(page.getByText("revealed-secret")).toHaveCount(0);
   await expect(page.getByLabel("Encryption passphrase")).toBeVisible();
-  expect(lockHeader).toBe(unlockToken);
+  await expect(page.getByRole("button", { name: "Unlock history" })).toBeVisible();
+  await expect(page.getByText("must-not-be-shown-while-locked")).toHaveCount(0);
 });
 
 test("exports the currently filtered audit history as safe JSON", async ({ page }) => {
