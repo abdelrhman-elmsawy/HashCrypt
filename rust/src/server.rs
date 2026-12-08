@@ -2077,6 +2077,106 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v1_history_unlock_session_decrypts_only_explicitly_requested_rows() {
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let passphrase = "hashcrypt-api-unlock-pass";
+        let target = "0cc175b9c0f1b6a831c399e269772661";
+        {
+            let connection = crate::db::open(None).unwrap();
+            crate::db::log_audit(
+                &connection, "md5", target, "dictionary", true, 1, 1,
+                0.01, 100.0, Some("fixture.txt"), Some("secret-recovered-value"),
+                Some(passphrase), None,
+            ).unwrap();
+        }
+
+        let locked = router().oneshot(
+            Request::builder().uri("/api/v1/history").body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(locked.status(), StatusCode::OK);
+        let body = to_bytes(locked.into_body(), usize::MAX).await.unwrap();
+        let locked_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let locked_row = &locked_json["history"][0];
+        assert_eq!(locked_row["plaintext_encrypted"], true);
+        assert!(locked_row.get("plaintext").is_none());
+
+        let no_session = router().oneshot(
+            Request::builder().uri("/api/v1/history?include_plaintext=true")
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(no_session.status(), StatusCode::UNAUTHORIZED);
+
+        let bad_unlock = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/history/unlock")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({"passphrase":"incorrect-passphrase"}).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(bad_unlock.status(), StatusCode::UNAUTHORIZED);
+
+        let unlocked = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/history/unlock")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({"passphrase":passphrase}).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(unlocked.status(), StatusCode::OK);
+        assert_eq!(unlocked.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        let body = to_bytes(unlocked.into_body(), usize::MAX).await.unwrap();
+        let unlocked_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(unlocked_json["unlocked"], true);
+        let token = unlocked_json["session_token"].as_str().unwrap();
+
+        let history = router().oneshot(
+            Request::builder()
+                .uri("/api/v1/history?include_plaintext=true")
+                .header("x-hashcrypt-unlock-token", token)
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(history.status(), StatusCode::OK);
+        assert_eq!(history.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        let body = to_bytes(history.into_body(), usize::MAX).await.unwrap();
+        let history_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(history_json["history"][0]["plaintext"], "secret-recovered-value");
+
+        let exported = router().oneshot(
+            Request::builder()
+                .uri("/api/v1/history/export?include_plaintext=true")
+                .header("x-hashcrypt-unlock-token", token)
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(exported.status(), StatusCode::OK);
+        let body = to_bytes(exported.into_body(), usize::MAX).await.unwrap();
+        let export_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(export_json["history"][0]["plaintext"], "secret-recovered-value");
+
+        let locked_again = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/history/lock")
+                .header("x-hashcrypt-unlock-token", token)
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(locked_again.status(), StatusCode::OK);
+        let after_lock = router().oneshot(
+            Request::builder()
+                .uri("/api/v1/history?include_plaintext=true")
+                .header("x-hashcrypt-unlock-token", token)
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(after_lock.status(), StatusCode::UNAUTHORIZED);
+
+        if let Some(value) = previous {
+            std::env::set_var("HASHCRYPT_DATA_DIR", value);
+        } else {
+            std::env::remove_var("HASHCRYPT_DATA_DIR");
+        }
+    }
+
+    #[tokio::test]
     async fn v1_async_jobs_expand_mutations_before_checkpointing() {
         let target = hashcrypt_rs::digest_hex("sha256", b"never-match").unwrap();
         let response = router().oneshot(
