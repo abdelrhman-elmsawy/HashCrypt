@@ -2035,6 +2035,9 @@ else:
                 "label": cracker.FRIENDLY_NAMES.get(name, name.upper()),
                 "family": family,
                 "mode": mode,
+                "supports_hashing": (
+                    name not in cracker.ADAPTIVE_ALGOS and name != "lm"
+                ),
                 "candidate_search": True,
                 "supports_hashlist": (
                     name not in cracker.ADAPTIVE_ALGOS
