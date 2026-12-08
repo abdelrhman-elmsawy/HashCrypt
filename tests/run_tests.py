@@ -289,6 +289,17 @@ def t_engines():
         check(f"{algorithm} rejects a wrong candidate",
               not cracker.verify_candidate("definitely-wrong", encoded, algorithm))
 
+    brute_encoded_target = passlib_hash.md5_crypt.using(
+        salt="salt1234"
+    ).hash("a")
+    brute_encoded_result = cracker.crack_bruteforce(
+        brute_encoded_target, "md5crypt", "ab", 1, 6, workers=1,
+    )
+    check("md5crypt bounded brute-force candidate verification",
+          brute_encoded_result.get("found")
+          and brute_encoded_result.get("plaintext") == "a",
+          str(brute_encoded_result))
+
     joomla_salt = "salt1234"
     joomla_password = "hashcrypt-format-test"
     joomla_target = hashlib.md5(
