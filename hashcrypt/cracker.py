@@ -555,6 +555,8 @@ def _verify_netntlmv2_candidate(candidate: str, target_hash: str) -> bool:
     if parameters is None:
         return False
     username, domain, server_challenge, expected_proof, blob = parameters
+    if len(candidate.encode("utf-16-le", "replace")) > 512:
+        return False
     nt_hash = bytes.fromhex(compute_digest(candidate, "ntlm"))
     identity = (username.upper() + domain).encode("utf-16-le", "replace")
     response_key = hmac.new(nt_hash, identity, hashlib.md5).digest()
