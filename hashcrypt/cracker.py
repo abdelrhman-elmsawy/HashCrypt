@@ -187,11 +187,16 @@ def resolve_algorithm(name: str) -> str:
         "md5crypt": "md5crypt",
         "sha256crypt": "sha256crypt",
         "pbkdf2sha1": "pbkdf2_sha1",
+        "pbkdf2hmacsha1": "pbkdf2_sha1",
         "pbkdf2sha256": "pbkdf2_sha256",
+        "pbkdf2hmacsha256": "pbkdf2_sha256",
         "pbkdf2sha512": "pbkdf2_sha512",
+        "pbkdf2hmacsha512": "pbkdf2_sha512",
         "djangopbkdf2sha256": "django_pbkdf2_sha256",
         "djangopbkdf2sha1": "django_pbkdf2_sha1",
         "djangosha1": "django_sha1",
+        "joomla": "joomla_md5",
+        "joomlasaltedmd5": "joomla_md5",
         "joomlamd5": "joomla_md5",
     }
 
