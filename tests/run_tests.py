@@ -3240,7 +3240,9 @@ def t_webapp_history_filters_and_export():
         seed_db._conn.commit()
         seed_db.close()
 
-        webapp.storage.AuditDB = lambda: original_audit_db(db_path)
+        webapp.storage.AuditDB = lambda *args, **kwargs: original_audit_db(
+            db_path, *args, **kwargs,
+        )
         try:
             client = webapp.app.test_client()
 
