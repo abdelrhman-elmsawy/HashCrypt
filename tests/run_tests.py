@@ -83,6 +83,33 @@ def t_identifier():
     check("truncated DCC2 digest is not identified",
           malformed_dcc2.best != "MS Cache 2 (DCC2)")
 
+    recognition_only_cases = [
+        ("$1$salt$" + "a" * 22, "MD5 crypt (md5crypt, Unix $1$)"),
+        ("$5$salt$" + "a" * 43, "SHA-256 crypt (Unix $5$)"),
+        ("$pbkdf2-sha1$1000$c2FsdA$" + "A" * 28, "PBKDF2-SHA1"),
+        ("$pbkdf2-sha256$1000$c2FsdA$" + "A" * 44, "PBKDF2-SHA256"),
+        ("$pbkdf2-sha512$1000$c2FsdA$" + "A" * 88, "PBKDF2-SHA512"),
+        ("$y$j9T$salt$" + "a" * 43, "yescrypt"),
+        ("pbkdf2_sha256$260000$salt$" + "A" * 44, "Django PBKDF2-SHA256"),
+        ("pbkdf2_sha1$100000$salt$" + "A" * 28, "Django PBKDF2-SHA1"),
+        ("sha1$salt$" + "a" * 40, "Django SHA-1"),
+        ("$S$D12345678" + "a" * 43, "Drupal 7"),
+        ("a" * 32 + ":salt", "Joomla salted MD5"),
+        ("AQAAAA" + "A" * 40, "ASP.NET Identity V3"),
+        ("$scrypt$ln=15,r=8,p=1$c2FsdA$" + "A" * 32, "scrypt"),
+        ("$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$" + "A" * 32, "Argon2 (id|i|d)"),
+        ("user::DOMAIN:" + "a" * 16 + ":" + "b" * 48, "NetNTLMv1"),
+        ("user::DOMAIN:" + "a" * 32 + ":" + "b" * 48, "NetNTLMv2"),
+        ("$krb5tgs$23$user$realm$spn$" + "a" * 32 + "$" + "b" * 64, "Kerberos 5 TGS-REP"),
+        ("$krb5asrep$23$user@REALM:" + "a" * 64, "Kerberos 5 AS-REP"),
+        ("WPA*01*" + "a" * 32 + "*" + "b" * 12 + "*" + "c" * 12 + "*ssid*", "WPA/WPA2 capture (22000)"),
+    ]
+    for sample, expected in recognition_only_cases:
+        result = identifier.analyze_hash(sample)
+        check(f"recognition-only format identified: {expected}",
+              result.best == expected and result.crackable is None,
+              f"got {result.best}, crackable={result.crackable}")
+
     # Matching digest length without a hexadecimal digest must not select
     # a built-in cracking engine.
     non_hex = identifier.analyze_hash("g" * 64)
@@ -130,7 +157,7 @@ def t_identifier():
     pbkdf2 = identifier.analyze_hash(
         "$pbkdf2-sha256$29000$c2FsdA$Y2hlY2tzdW0")
     check("complete PBKDF2 structure is identified",
-          pbkdf2.best == "PBKDF2")
+          pbkdf2.best == "PBKDF2-SHA256")
     malformed_pbkdf2 = identifier.analyze_hash(
         "$pbkdf2-sha256$not-a-round-count$c2FsdA$Y2hlY2tzdW0")
     check("malformed PBKDF2 rounds are not identified",
