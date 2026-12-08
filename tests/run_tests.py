@@ -3871,7 +3871,7 @@ def t_dashboard_input_uploads():
 
             stored_path = os.path.join(
                 webapp._dashboard_upload_root(),
-                f"wordlist-{saved.get('id')}-{saved.get('name')}",
+                f"wordlist-{saved.get('id')}.txt",
             )
             if os.name == "posix" and os.path.exists(stored_path):
                 check("v1 wordlist library stores files with private permissions",
