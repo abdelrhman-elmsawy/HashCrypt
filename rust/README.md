@@ -31,7 +31,10 @@ hashcrypt-rs crack <LM_HASH> --algo lm --wordlist small-words.txt
 hashcrypt-rs crack <BCRYPT_HASH> --algo bcrypt --brute ab --lengths 1 2 --max-candidates 6
 hashcrypt-rs crack <SHA512CRYPT_HASH> --algo sha512crypt --brute ab --lengths 1 2 --max-candidates 6
 hashcrypt-rs crack <HASH> --algo sha256 --brute abc --lengths 1 5 --max-candidates 1000000
+hashcrypt-rs crack <JOOMLA_TARGET> --algo joomla_md5 --wordlist small-words.txt
+hashcrypt-rs crack <WPA_22000_TARGET> --algo wpa_pmkid --wordlist small-words.txt
 hashcrypt-rs hashlist --file targets.txt --wordlist words.txt
+hashcrypt-rs hashlist --file encoded-targets.txt --wordlist small-words.txt
 hashcrypt-rs hashlist --file salted-targets.txt --wordlist words.txt
 hashcrypt-rs hashlist --file targets.txt --wordlist words.txt --rules capitalize,append-years
 hashcrypt-rs crack <HASH> --algo sha256_pass_salt --salt pepper --wordlist words.txt
