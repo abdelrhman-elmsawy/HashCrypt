@@ -290,7 +290,7 @@ test("manages persistent wordlists through the versioned backend adapter", async
   await assert.rejects(adapter.deleteWordlist("../escape"), /32-character hexadecimal/);
 });
 
-test("reads versioned Rust and legacy Python audit history through one adapter contract", async () => {
+test("reads versioned Python and Rust audit history through one adapter contract", async () => {
   const calls = [];
   const adapter = createBackendAdapter({
     fetchImpl: async (url) => {
@@ -304,13 +304,14 @@ test("reads versioned Rust and legacy Python audit history through one adapter c
           history: [{ id: 7, ts_utc: "2026-12-07 10:00:00 UTC", hash_algo: "sha256",
             target_hash: "abc", method: "async-job", found: true, attempts: 12,
             total_candidates: 20, elapsed_sec: 1.5, rate_hps: 8, workers: 1, engine: "rust-async",
-            plaintext: "must-not-be-exposed" }]
+            plaintext_encrypted: true }]
         } : {
-          limit: 25,
+          api_version: 1, backend: "python", limit: 25,
+          stats: { sessions: 1, recovered: 0, attempts: 3 },
           history: [{ id: 8, ts_utc: "2026-12-06 10:00:00 UTC", hash_algo: "md5",
             target_hash: "def", method: "dictionary", found: false, attempts: 3,
             total_candidates: 9, elapsed_sec: 0.4, rate_hps: 7.5, workers: 1, engine: "python",
-            plaintext: "must-not-be-exposed" }]
+            plaintext_encrypted: true }]
         }
       };
     }
@@ -322,10 +323,60 @@ test("reads versioned Rust and legacy Python audit history through one adapter c
   assert.equal("plaintext" in rust.history[0], false);
 
   const python = await adapter.getHistory({ algorithm: "md5", status: "failed", limit: 25 }, "python");
-  assert.equal(calls[1], "/history?algo=md5&status=failed&limit=25");
+  assert.equal(calls[1], "/api/v1/history?algo=md5&status=failed&limit=25");
   assert.equal(python.backend, "python");
   assert.equal(python.history[0].hash_algo, "md5");
   assert.equal("plaintext" in python.history[0], false);
+});
+
+test("history unlock tokens stay in memory and gate plaintext reads and exports", async () => {
+  const calls = [];
+  const adapter = createBackendAdapter({
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      if (url.endsWith("/api/v1/history/unlock")) {
+        return { ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "rust", unlocked: true,
+          session_token: "a".repeat(64), expires_in_seconds: 900
+        }) };
+      }
+      if (url.includes("/api/v1/history?")) {
+        return { ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "rust", limit: 25, stats: {},
+          history: [{ id: 1, hash_algo: "sha256", target_hash: "abc",
+            found: true, plaintext: "recovered-secret", plaintext_encrypted: true }]
+        }) };
+      }
+      if (url.includes("/api/v1/history/export?")) {
+        return { ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "rust", exported_at: "2026-12-08T00:00:00Z",
+          count: 1, filters: {},
+          history: [{ id: 1, hash_algo: "sha256", target_hash: "abc",
+            found: true, plaintext: "recovered-secret", plaintext_encrypted: true }]
+        }) };
+      }
+      if (url.endsWith("/api/v1/history/lock")) {
+        return { ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "rust", locked: true
+        }) };
+      }
+      throw new Error("unexpected request: " + url);
+    }
+  });
+  const unlocked = await adapter.unlockHistory("correct horse battery staple", "rust");
+  assert.equal(unlocked.unlocked, true);
+  assert.equal(adapter.isHistoryUnlocked("rust"), true);
+  const history = await adapter.getHistory({}, "rust", true);
+  assert.equal(history.history[0].plaintext, "recovered-secret");
+  assert.equal(calls[1].url, "/api/v1/history?limit=25&include_plaintext=true");
+  assert.equal(calls[1].init.headers["X-HashCrypt-Unlock-Token"], "a".repeat(64));
+  const exported = await adapter.exportHistory({}, "rust", true);
+  assert.equal(exported.history[0].plaintext, "recovered-secret");
+  assert.equal(calls[2].init.headers["X-HashCrypt-Unlock-Token"], "a".repeat(64));
+  const locked = await adapter.lockHistory("rust");
+  assert.equal(locked.locked, true);
+  assert.equal(adapter.isHistoryUnlocked("rust"), false);
+  assert.equal(calls[3].init.headers["X-HashCrypt-Unlock-Token"], "a".repeat(64));
 });
 
 test("exports bounded versioned audit history without sensitive columns", async () => {
@@ -353,7 +404,7 @@ test("exports bounded versioned audit history without sensitive columns", async 
   assert.equal(result.count, 1);
   assert.equal(result.history[0].target_hash, "abc");
   assert.equal("plaintext" in result.history[0], false);
-  assert.equal("plaintext_encrypted" in result.history[0], false);
+  assert.equal(result.history[0].plaintext_encrypted, true);
   assert.equal("wordlist" in result.history[0], false);
 });
 
