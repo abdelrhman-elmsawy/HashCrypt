@@ -102,8 +102,10 @@ STRUCTURAL_MARKERS: list[tuple[str, str, float]] = [
                                         "Kerberos 5 TGS-REP",                      0.95),
     (r"^\$krb5asrep\$\d+\$[^$]+@[^$]+:[A-Fa-f0-9]+$",
                                         "Kerberos 5 AS-REP",                       0.95),
-    (r"^WPA\*0[12]\*[A-Fa-f0-9]{32}\*[A-Fa-f0-9]{12}\*[A-Fa-f0-9]{12}\*",
-                                        "WPA/WPA2 capture (22000)",                0.95),
+    (r"^WPA\*01\*[A-Fa-f0-9]{32}\*[A-Fa-f0-9]{12}\*[A-Fa-f0-9]{12}\*[A-Fa-f0-9]{2,64}\*\*\*$",
+                                        "WPA PMKID (22000)",                       0.99),
+    (r"^WPA\*02\*",
+                                        "WPA EAPOL (22000)",                       0.95),
     (r"^\$argon2(id|i|d)\$(?:v=\d+\$)?m=\d+,t=\d+,p=\d+\$[^$]+\$[^$]+$",
                                         "Argon2 (id|i|d)",                         0.99),
     (r"^\$pbkdf2-sha1\$\d+\$[./0-9A-Za-z+_-]+\$[./0-9A-Za-z+_-]+$",
@@ -208,6 +210,7 @@ def analyze_hash(value: str) -> HashAnalysis:
                 "ASP.NET Identity V3": "aspnet_identity_v3",
                 "NetNTLMv1": "netntlmv1",
                 "NetNTLMv2": "netntlmv2",
+                "WPA PMKID (22000)": "wpa_pmkid",
             }
             analysis.crackable = structural_engines.get(best[0])
             return analysis
