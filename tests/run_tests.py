@@ -267,9 +267,9 @@ def t_engines():
     encoded_cases = (
         ("md5crypt", "md5_crypt", {"salt": "salt1234"}),
         ("sha256crypt", "sha256_crypt", {"salt": "salt1234", "rounds": 1000}),
-        ("pbkdf2_sha1", "pbkdf2_sha1", {"salt": "salt1234", "rounds": 1000}),
-        ("pbkdf2_sha256", "pbkdf2_sha256", {"salt": "salt1234", "rounds": 1000}),
-        ("pbkdf2_sha512", "pbkdf2_sha512", {"salt": "salt1234", "rounds": 1000}),
+        ("pbkdf2_sha1", "pbkdf2_sha1", {"salt": b"salt1234", "rounds": 1000}),
+        ("pbkdf2_sha256", "pbkdf2_sha256", {"salt": b"salt1234", "rounds": 1000}),
+        ("pbkdf2_sha512", "pbkdf2_sha512", {"salt": b"salt1234", "rounds": 1000}),
         ("django_pbkdf2_sha256", "django_pbkdf2_sha256", {"salt": "salt1234", "rounds": 1000}),
         ("django_pbkdf2_sha1", "django_pbkdf2_sha1", {"salt": "salt1234", "rounds": 1000}),
         ("django_sha1", "django_salted_sha1", {"salt": "salt1234"}),
