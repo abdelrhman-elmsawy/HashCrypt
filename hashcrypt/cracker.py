@@ -535,7 +535,7 @@ def _netntlmv2_target_parameters(target_hash: str):
         return None
     if len(challenge_hex) != 16 or len(proof_hex) != 32:
         return None
-    if len(blob_hex) < 56 or len(blob_hex) > 8192 or len(blob_hex) % 2:
+    if len(blob_hex) < 64 or len(blob_hex) > 8192 or len(blob_hex) % 2:
         return None
     if not blob_hex.lower().startswith("01010000"):
         return None
