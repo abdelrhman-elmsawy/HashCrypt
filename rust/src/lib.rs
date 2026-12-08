@@ -1114,6 +1114,27 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_targets_work_in_hashlist_and_bruteforce_search() {
+        let target = bcrypt::hash("ab", 4).unwrap();
+        let targets = parse_hashlist(&format!("bcrypt:{target}"), None).unwrap();
+        assert_eq!(targets.len(), 1);
+        let words = vec!["wrong".to_string(), "ab".to_string()];
+        let list_result = search_hashlist(&targets, &words).unwrap();
+        assert_eq!(list_result.matches.len(), 1);
+        assert_eq!(list_result.matches[0].candidate, "ab");
+
+        let brute_result = search_bruteforce("bcrypt", &target, "ab", 1, 2, 6).unwrap();
+        assert_eq!(brute_result.matches.len(), 1);
+        assert_eq!(brute_result.matches[0].candidate, "ab");
+
+        let oversized = vec!["candidate".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
+        assert!(search_hashlist(&targets, &oversized).is_err());
+        assert!(search_bruteforce(
+            "bcrypt", &target, "ab", 1, 7, 254,
+        ).is_err());
+    }
+
+    #[test]
     fn brute_force_search_is_bounded_and_finds_candidates() {
         let target = digest_hex("md5", b"cab").unwrap();
         let result = search_bruteforce("md5", &target, "abc", 1, 3, 39).unwrap();
