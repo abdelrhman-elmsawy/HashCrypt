@@ -107,7 +107,7 @@ Install the optional adaptive extra to verify bcrypt, sha512crypt, and phpass ha
 
 ### Identification only
 
-The identifier also recognizes Unix `md5crypt` / `sha256crypt`, Apache APR1, Argon2, PBKDF2, SCRAM, MS Cache 2 (DCC2), and selected MySQL formats. These remain identification-only in this release. bcrypt, sha512crypt, phpass, and LM have the bounded candidate-verification support described above.
+The identifier also recognizes Unix `md5crypt` / `sha256crypt`, yescrypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA256 and SHA-1, Drupal 7, Joomla salted MD5, ASP.NET Identity V3, scrypt, Argon2 variants, NetNTLMv1/v2, Kerberos 5 TGS-REP / AS-REP, WPA/WPA2 22000 captures, Apache APR1, SCRAM, MS Cache 2 (DCC2), and selected MySQL formats. These remain identification-only unless explicitly listed as candidate-search capable above; recognition does not mean HashCrypt can verify or search candidates for them. bcrypt, sha512crypt, phpass, and LM have the bounded candidate-verification support described above.
 
 > Hash identification is heuristic. Different algorithms can produce strings with the same length and character set (for example, MD5 and NTLM are both commonly represented by 32 hexadecimal characters, while SHA-1 and RIPEMD-160 are both 40 hex characters). Scores for length/character-set matches are ranking hints, not calibrated probabilities; complete structural formats receive higher confidence. Use `--algo ripemd160` when a 40-character target is known to be RIPEMD-160.
 
