@@ -248,6 +248,13 @@ def t_engines():
         ("sha512_salt_pass", "sha512_salt_pass"),
         ("bcrypt", "bcrypt"), ("sha512crypt", "sha512crypt"),
         ("phpass", "phpass"), ("lm", "lm"),
+        ("md5crypt", "md5crypt"), ("sha256crypt", "sha256crypt"),
+        ("pbkdf2_sha1", "pbkdf2_sha1"),
+        ("pbkdf2_sha256", "pbkdf2_sha256"),
+        ("pbkdf2_sha512", "pbkdf2_sha512"),
+        ("django_pbkdf2_sha256", "django_pbkdf2_sha256"),
+        ("django_pbkdf2_sha1", "django_pbkdf2_sha1"),
+        ("django_sha1", "django_sha1"), ("joomla_md5", "joomla_md5"),
     ):
         try:
             resolved = cracker.resolve_algorithm(supplied)
