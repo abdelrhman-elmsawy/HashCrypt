@@ -453,7 +453,7 @@ The public static website is published from `docs/site` at [https://abdelrhman-e
 
 **GitHub Pages does not run the Python/Flask application, cracking engine, SQLite database, or background jobs.** The full dashboard is included in the Windows and Linux portable applications and runs locally at `http://127.0.0.1:5000`. The website is a static download and documentation portal only.
 
-The Pages deployment workflow is `.github/workflows/pages.yml`. For the first deployment, set the repository's Pages source to **GitHub Actions** in Settings → Pages. Subsequent changes to `docs/site` on `main` deploy automatically. To publish downloadable binaries, create a GitHub Release (for example `v2.3.0`); the existing release workflow builds the Windows/Linux archives and attaches their SHA-256 checksums.
+The Pages deployment workflow is `.github/workflows/pages.yml`. For the first deployment, set the repository's Pages source to **GitHub Actions** in Settings → Pages. Subsequent changes to `docs/site` on `main` deploy automatically. To publish downloadable binaries, create a GitHub Release from the matching version tag (for example `v2.4.0`); the existing release workflow builds the Windows/Linux archives and attaches their SHA-256 checksums.
 
 ## Audit Database
 
