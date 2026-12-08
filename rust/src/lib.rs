@@ -8,6 +8,7 @@ use std::time::Instant;
 
 pub mod crypto;
 mod legacy_hash_compat;
+mod encoded;
 /// Legacy digest entry points for compatibility and offline hash-format analysis only.
 ///
 /// **Security warning:** MD4, MD5, SHA-1, RIPEMD-160, and LM are weak legacy
@@ -26,6 +27,10 @@ pub const FORMATS: &[&str] = &[
 ];
 
 pub const ADAPTIVE_FORMATS: &[&str] = &["bcrypt", "sha512crypt", "phpass", "lm"];
+pub const ENCODED_FORMATS: &[&str] = &[
+    "joomla_md5", "django_sha1", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
+    "drupal7", "aspnet_identity_v3", "netntlmv2", "wpa_pmkid",
+];
 
 
 pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
@@ -61,9 +66,17 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         "sha512crypt" => "sha512crypt",
         "phpass" => "phpass",
         "lm" => "lm",
+        "joomlamd5" => "joomla_md5",
+        "djangosha1" => "django_sha1",
+        "djangopbkdf2sha256" => "django_pbkdf2_sha256",
+        "djangopbkdf2sha1" => "django_pbkdf2_sha1",
+        "drupal7" => "drupal7",
+        "aspnetidentityv3" => "aspnet_identity_v3",
+        "netntlmv2" => "netntlmv2",
+        "wpapmkid" => "wpa_pmkid",
         _ => return Err(anyhow!("unsupported Rust hash format: {input}")),
     };
-    FORMATS.iter().chain(ADAPTIVE_FORMATS.iter()).copied()
+    FORMATS.iter().chain(ADAPTIVE_FORMATS.iter()).chain(ENCODED_FORMATS.iter()).copied()
         .find(|item| *item == canonical)
         .ok_or_else(|| anyhow!("unsupported Rust hash format: {input}"))
 }
@@ -111,6 +124,8 @@ pub fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -> Resul
         "sha512crypt" => verify_sha512crypt_candidate(candidate, target),
         "phpass" => verify_phpass_candidate(candidate, target),
         "lm" => verify_lm_candidate(candidate, target),
+        algorithm if ENCODED_FORMATS.contains(&algorithm) =>
+            encoded::verify_candidate(algorithm, candidate, target),
         _ => Ok(digest_hex(canonical, candidate.as_bytes())? == target.to_ascii_lowercase()),
     }
 }
@@ -150,6 +165,9 @@ pub fn expected_hex_len(algorithm: &str) -> Result<usize> {
         "sha512" | "sha3_512" | "blake2b" | "sha512_pass_salt" | "sha512_salt_pass" => 128,
         "bcrypt" | "sha512crypt" | "phpass" | "lm" =>
             return Err(anyhow!("{canonical} uses an encoded target, not a fixed-length digest")),
+        "joomla_md5" | "django_sha1" | "django_pbkdf2_sha256" | "django_pbkdf2_sha1"
+        | "drupal7" | "aspnet_identity_v3" | "netntlmv2" | "wpa_pmkid" =>
+            return Err(anyhow!("{canonical} uses a structured target, not a fixed-length digest")),
         _ => unreachable!(),
     })
 }
@@ -171,6 +189,7 @@ pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Ve
         };
         let is_salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
         let is_adaptive = ADAPTIVE_FORMATS.contains(&algorithm);
+        let is_encoded = ENCODED_FORMATS.contains(&algorithm);
         let target = if is_salted {
             let (salt, digest) = target.split_once(':')
                 .ok_or_else(|| anyhow!("line {} requires salt:digest syntax for {algorithm}", line_number + 1))?;
@@ -179,6 +198,9 @@ pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Ve
                 return Err(anyhow!("line {} contains an invalid salted {algorithm} target", line_number + 1));
             }
             format!("{salt}:{}", digest.to_ascii_lowercase())
+        } else if is_encoded {
+            encoded::validate_target(algorithm, target)?;
+            target.to_string()
         } else if is_adaptive {
             match algorithm {
                 "bcrypt" => { validate_bcrypt_target(target)?; }
@@ -215,12 +237,17 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
         target.algorithm.ends_with("_pass_salt") || target.algorithm.ends_with("_salt_pass")
     });
     let has_adaptive = targets.iter().any(|target| ADAPTIVE_FORMATS.contains(&target.algorithm.as_str()));
+    let has_encoded = targets.iter().any(|target| ENCODED_FORMATS.contains(&target.algorithm.as_str()));
     if has_salted && targets.len() > 128 {
         return Err(anyhow!("salted hashlist search is limited to 128 targets per run"));
     }
     if has_adaptive && (targets.len() > MAX_ADAPTIVE_CANDIDATES
         || words.len() > MAX_ADAPTIVE_CANDIDATES) {
         return Err(anyhow!("adaptive hashlist search is limited to 128 targets and candidates"));
+    }
+    if has_encoded && (targets.len() > MAX_ADAPTIVE_CANDIDATES
+        || words.len() > MAX_ADAPTIVE_CANDIDATES) {
+        return Err(anyhow!("encoded hashlist search is limited to 128 targets and candidates"));
     }
     let started = Instant::now();
     let total = words.len();
@@ -238,7 +265,8 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
         let mut computed = HashMap::new();
         for algorithm in active_algorithms {
             if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass")
-                || ADAPTIVE_FORMATS.contains(&algorithm.as_str()) {
+                || ADAPTIVE_FORMATS.contains(&algorithm.as_str())
+                || ENCODED_FORMATS.contains(&algorithm.as_str()) {
                 continue;
             }
             computed.insert(algorithm.clone(), digest_hex(&algorithm, candidate.as_bytes())?);
@@ -246,7 +274,8 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
         let mut found = Vec::new();
         for (algorithm, target) in &unmatched {
             let matched = if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass")
-                || ADAPTIVE_FORMATS.contains(&algorithm.as_str()) {
+                || ADAPTIVE_FORMATS.contains(&algorithm.as_str())
+                || ENCODED_FORMATS.contains(&algorithm.as_str()) {
                 verify_candidate(algorithm, candidate, target)?
             } else {
                 computed.get(algorithm).map(|digest| digest == target).unwrap_or(false)
@@ -737,6 +766,9 @@ pub fn search_bruteforce(
     let total = brute_force_keyspace_size(characters.len(), min_length, max_length)?;
     if ADAPTIVE_FORMATS.contains(&algorithm) && total > MAX_ADAPTIVE_CANDIDATES {
         return Err(anyhow!("adaptive brute-force search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates"));
+    }
+    if ENCODED_FORMATS.contains(&algorithm) && total > MAX_ADAPTIVE_CANDIDATES {
+        return Err(anyhow!("encoded brute-force search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates"));
     }
     if total > candidate_budget {
         return Err(anyhow!(
