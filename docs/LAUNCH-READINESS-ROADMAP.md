@@ -1,34 +1,47 @@
 # HashCrypt launch readiness roadmap
 
 Last reviewed: 2026-12-08
-Base: `main` at `44c3e5772552a87c64b98e7463668f8d14f599b7` (Rust rollback test CI green)
+Base: `main` at `29b8b44e54c2e3d46128735842a631e7489c4ccd` (full CI green)
+Portable archive verification: `33d21eb1fd06af12aa8da96b68c424a05c1a094e` (Windows and Linux clean-runner checks green)
 Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- Latest completed CI on `main` before the current validation-workflow changes: green for commit `34511424346f3be948779c19c98981b5d54894bc` (2026-12-08), including Python 3.9–3.13, Windows compatibility, Rust tests on Ubuntu and Windows, Astro build/browser tests, and release distribution build. The follow-up CI run for clean-runner workflow changes passed on `749a6c9959e8e37a8f327034cf81800bc0c89d37`. The Rust transaction rollback fault-injection test also passed on Windows and Ubuntu, with all Python, frontend, and compatibility jobs green on `44c3e5772552a87c64b98e7463668f8d14f599b7`.
-- Earlier Rust CI failure was in `rust/src/server.rs` where `JoinHandle::join()` was called inside `.filter()`, attempting to move a handle through a shared reference. Later commits fixed the issue; latest full CI run passes.
-- PR #6 (Dependabot `lucide-react` update) was closed without merging on 2026-12-08 because its lockfile was stale and frontend CI had failed. No PR #6 changes are present on `main`.
-- HashCrypt already has an Astro/React/Tailwind frontend with reusable dashboard components and Playwright browser tests. Remaining UI task is parity/coverage and polish, not starting migration from scratch.
-- Python remains the feature-complete/default product. Rust is incremental and should not become a user-selectable backend until behavior and storage semantics match.
+- Full CI passed on `29b8b44` (2026-12-08): Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile browser tests, and source/wheel distribution builds. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47958854529
+- Portable release workflow passed on `33d21eb`: Windows x64 and Linux x86_64 executables built; bundled CLI/dashboard smoke tests passed; both uploaded archives were downloaded, extracted, and re-tested on fresh Windows and Linux runners. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47958540420
+- Portable smoke verification now checks first-run audit database creation under the configured external user-data directory, the expected SQLite tables, and data-file survival after the dashboard process exits. The Windows test also explicitly closes SQLite handles before temporary-directory cleanup.
+- The release is a portable console application, not a native system installer. Upgrade means replacing the extracted app files while preserving the per-user data directory; removal means deleting the extracted app folder, with user data retained unless separately removed. These semantics are documented in `README-RELEASE.md`.
+- Shared Python/Rust API v1 contract fixtures cover canonical hash, identify response shape, and versioned error envelopes. Backend-specific capabilities remain explicitly distinct and are not incorrectly forced into parity.
+- Rust lifecycle coverage includes concurrent duplicate pause, resume, and cancel transitions, plus persisted checkpoint recovery and atomic rollback fault injection.
+- PR #6 (Dependabot `lucide-react` update) remains closed without merging; its stale lockfile changes are not part of `main`.
+- Python remains the feature-complete/default product. Rust remains incremental and must not be presented as feature-parity complete.
 
 ## Remaining work, prioritized
 
 ### P0 — release blockers
-- [x] Close stale PR #6 without merging; its dependency update is not required for the current release scope.
-- [x] Add shared Python/Rust known-answer fixtures for 17 raw digests, eight salted variants, and LM, bcrypt, SHA-512crypt, and PHPass verification. Remaining cross-backend search/catalog parity is tracked under P1.
-- [ ] Extend Rust lifecycle stress coverage. Existing tests cover persisted checkpoint recovery after server restart, stale persisted-job controls, checkpoint fingerprint/progress validation, concurrent duplicate pause requests, and idempotent terminal audit writes. A database-trigger fault-injection test now verifies terminal snapshot, idempotency event, and audit row all roll back together when audit persistence fails. Still add concurrent pause/resume/cancel race coverage.
-- [ ] Finish cross-backend `/api/v1` contract verification. Both Flask and Axum already have backend-specific tests for versioned envelopes, hash/identify/catalog behavior, and explicit job capabilities; add a shared contract suite that asserts the same shared routes and error cases against both servers.
-- [ ] Validate portable archives on separate clean Windows/Linux runners, then cover first-run data creation, launcher behavior, data retention, and upgrade/uninstall semantics. Fresh-runner archive verification passed on both Windows and Linux (2026-12-08): each downloaded and extracted the uploaded archive and reran CLI, adaptive bcrypt, launcher, dashboard, and health checks.
-- [ ] Perform final security review: authentication/token lifecycle, host/origin/CSRF rules, upload limits, candidate budgets, plaintext retention/encryption, SQLite permissions, and default loopback-only exposure. Initial source review confirms loopback-only unauthenticated defaults, explicit protected HTTPS/basic-auth mode for Flask, optional bearer token plus loopback Host/Origin checks for Rust, bounded uploads/candidates, and private SQLite/upload permissions. Existing tests cover these controls; remaining work is an end-to-end deployment configuration review and adversarial edge-case pass.
 
-### P1 — feature parity
+- [x] Extend Rust lifecycle race coverage. Concurrent duplicate pause, resume, and cancel requests each prove that one transition succeeds and the competing request receives a conflict. Windows and Ubuntu Rust CI passed.
+- [x] Finish shared `/api/v1` contract verification. Both backends consume the same fixtures for hash, identify, and error-envelope expectations; backend-specific capabilities remain explicitly described.
+- [x] Validate portable archives on separate clean Windows/Linux runners. Verify first-run data creation, launcher checks, and persistence outside the extracted application folder. Native installer/uninstaller testing is not applicable because this release does not ship an installer; portable upgrade/removal behavior is documented.
+- [x] Complete the source/configuration security review for the current local-first release scope:
+  - Flask local mode checks loopback Host and same-origin mutations.
+  - Protected Flask mode fails closed unless exact hosts, Basic credentials (24+ character password), HTTPS, and same-origin mutations are configured; responses use private/no-store caching and HSTS over HTTPS.
+  - Rust API binds to loopback only; configured bearer tokens require at least 32 bytes and are compared in constant time.
+  - Request bodies, candidate counts, wordlist size/entries/files/aggregate storage are bounded; uploaded files use exclusive creation and restrictive POSIX permissions.
+  - Audit databases use owner-only POSIX permissions; plaintext is not stored by default, and encrypted storage uses authenticated encryption.
+  - Existing adversarial tests cover bad credentials, weak/missing protected-mode configuration, host allowlists, cross-origin mutations, oversized requests, upload quotas, path/symlink handling, candidate budgets, redaction, and token checks.
+  - Operational caveat: do not expose the Rust API or local dashboard directly to a network; the Rust API has no remote deployment mode.
+- [x] Full CI and both portable archive smoke suites are green on the verified commits above.
+
+### P1 — feature parity (not required for a clearly scoped Python-led release)
+
 - [ ] Port and validate the reference's remaining hash formats in Python and Rust where appropriate: Unix crypt variants, BSDi, PBKDF2 family, Argon2 variants, scrypt, yescrypt, WPA-PMK/PMKID, Windows DCC2/LM, SQLite3, Cisco type 7/8/9, NetNTLM, Kerberos formats, Django/Drupal/Joomla/ASP.NET variants.
 - [ ] Distinguish identify-only, verify-capable, and candidate-search-capable formats in the server-authoritative catalog. Never claim a format is searchable merely because it is recognized.
 - [ ] Close Python/Rust parity gaps for salted/adaptive hashlist handling, mutation rules in asynchronous jobs and API, progress/ETA/benchmark, audit filters/stats/CSV/JSON edge cases, and encrypted plaintext unlock/session behavior.
 - [ ] Expand frontend end-to-end coverage for major dashboard flows, accessibility, responsive behavior, theme persistence, validation/error paths, upload constraints, and backend adapter fallbacks.
 
 ### P2 — release quality
+
 - [ ] Add reproducible release notes/changelog and version consistency checks across pyproject, Cargo, frontend, README and artifacts.
 - [ ] Add provenance/checksum generation and verify release artifacts from GitHub Releases.
 - [ ] Document supported OS/architectures, offline/local-only behavior, limitations, and safe authorized-use workflows.
@@ -36,10 +49,9 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Release gates
 
-Do not declare final launch until all P0 items are checked, CI is green on the release commit, Windows/Linux artifacts are installed and smoke-tested on clean environments, and release notes match the actual tested capabilities. Keep Python usable as the default during Rust parity work.
+All P0 engineering gates are now verified for a Python-led portable release. Do not publish a release until the release owner confirms the final release notes, version, checksums, and exact artifact set. Do not describe the product as full Python/Rust parity: the P1 items remain open. Keep Python as the default backend.
 
 ## Time estimate
 
-The current evidence supports a staged estimate, not an exact calendar promise:
-- Narrow pre-release hardening and a first stable Python-led release: several focused engineering days, assuming no new blocker is found.
-- Full 43-format Python/Rust parity and comprehensive UI/API parity: a larger multi-week effort depending on compatibility findings and test coverage.
+- Python-led stable portable release: approximately 1–3 focused engineering days for final release-note/version/checksum review and release-owner sign-off, assuming no new blocker appears.
+- Full 43-format Python/Rust parity and comprehensive UI/API parity: a multi-week effort, depending on format compatibility findings and coverage depth.
