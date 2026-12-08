@@ -90,7 +90,7 @@ EXTENDED_ALGOS = {
     "md5crypt", "sha256crypt", "pbkdf2_sha1", "pbkdf2_sha256",
     "pbkdf2_sha512", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
     "django_sha1", "joomla_md5", "scrypt", "argon2", "drupal7",
-    "aspnet_identity_v3", "netntlmv2",
+    "aspnet_identity_v3", "netntlmv2", "netntlmv1",
 }
 ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"} | EXTENDED_ALGOS
 SLOW_ALGOS = ADAPTIVE_ALGOS | {"lm"}
@@ -142,6 +142,7 @@ FRIENDLY_NAMES: dict[str, str] = {
     "drupal7": "Drupal 7",
     "aspnet_identity_v3": "ASP.NET Identity V3",
     "netntlmv2": "NetNTLMv2",
+    "netntlmv1": "NetNTLMv1",
     "crc32": "CRC32",
 }
 
@@ -213,6 +214,7 @@ def resolve_algorithm(name: str) -> str:
         "aspnetidentityv3": "aspnet_identity_v3",
         "aspnet": "aspnet_identity_v3",
         "netntlmv2": "netntlmv2",
+        "netntlmv1": "netntlmv1",
     }
 
     key = aliases.get(compact)
@@ -523,6 +525,70 @@ def _verify_aspnet_identity_v3(candidate: str, target_hash: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
+def _netntlmv1_target_parameters(target_hash: str):
+    """Parse Hashcat-style NetNTLMv1 records, including ESS challenges."""
+    if not isinstance(target_hash, str) or len(target_hash) > 2048:
+        return None
+    parts = target_hash.split(":")
+    if len(parts) != 5 or parts[1] != "":
+        return None
+    username, _, domain, challenge_hex, response_hex = parts
+    if not username or len(username) > 256 or len(domain) > 256:
+        return None
+    if len(challenge_hex) not in (16, 32) or len(response_hex) != 48:
+        return None
+    if any(ch not in "0123456789abcdefABCDEF"
+           for ch in challenge_hex + response_hex):
+        return None
+    challenge_data = bytes.fromhex(challenge_hex)
+    if len(challenge_data) == 8:
+        challenge = challenge_data
+    else:
+        challenge = hashlib.md5(challenge_data).digest()[:8]
+    return username, domain, challenge, bytes.fromhex(response_hex)
+
+
+def _expand_des_key(key7: bytes) -> bytes:
+    """Expand a 56-bit NTLM DES key into the 64-bit DES key representation."""
+    if len(key7) != 7:
+        raise ValueError("DES key material must be exactly seven bytes")
+    b = key7
+    return bytes((
+        b[0] & 0xfe,
+        ((b[0] << 7) | (b[1] >> 1)) & 0xfe,
+        ((b[1] << 6) | (b[2] >> 2)) & 0xfe,
+        ((b[2] << 5) | (b[3] >> 3)) & 0xfe,
+        ((b[3] << 4) | (b[4] >> 4)) & 0xfe,
+        ((b[4] << 3) | (b[5] >> 5)) & 0xfe,
+        ((b[5] << 2) | (b[6] >> 6)) & 0xfe,
+        (b[6] << 1) & 0xfe,
+    ))
+
+
+def _verify_netntlmv1_candidate(candidate: str, target_hash: str) -> bool:
+    parameters = _netntlmv1_target_parameters(target_hash)
+    if parameters is None:
+        return False
+    try:
+        from Crypto.Cipher import DES
+    except ImportError as exc:
+        raise RuntimeError(
+            "NetNTLMv1 verification requires PyCryptodome; install the [adaptive] extra"
+        ) from exc
+    _, _, challenge, expected_response = parameters
+    password_bytes = candidate.encode("utf-16-le", "replace")
+    if len(password_bytes) > 512:
+        return False
+    nt_hash = bytes.fromhex(compute_digest(candidate, "ntlm"))
+    padded_hash = nt_hash + b"\\x00" * 5
+    response = b"".join(
+        DES.new(_expand_des_key(padded_hash[offset:offset + 7]), DES.MODE_ECB)
+        .encrypt(challenge)
+        for offset in (0, 7, 14)
+    )
+    return hmac.compare_digest(response, expected_response)
+
+
 def _netntlmv2_target_parameters(target_hash: str):
     """Parse a bounded Hashcat-style NetNTLMv2 challenge/response record."""
     if not isinstance(target_hash, str) or len(target_hash) > 16_384:
@@ -642,6 +708,8 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
                 return _aspnet_identity_v3_parameters(target_hash) is not None
             if algorithm == "netntlmv2":
                 return _netntlmv2_target_parameters(target_hash) is not None
+            if algorithm == "netntlmv1":
+                return _netntlmv1_target_parameters(target_hash) is not None
             handler = _adaptive_handler(algorithm)
             try:
                 if not handler.identify(target_hash):
@@ -699,6 +767,8 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
         return _verify_aspnet_identity_v3(candidate, target_hash)
     if algorithm == "netntlmv2":
         return _verify_netntlmv2_candidate(candidate, target_hash)
+    if algorithm == "netntlmv1":
+        return _verify_netntlmv1_candidate(candidate, target_hash)
     if algorithm in ADAPTIVE_ALGOS:
         handler = _adaptive_handler(algorithm)
         try:
