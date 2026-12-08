@@ -197,7 +197,10 @@ fn print_formats() {
     println!("  sha512crypt (adaptive)");
     println!("  phpass (adaptive)");
     println!("  lm (legacy adaptive)");
-    println!("\nNote: bcrypt, sha512crypt, phpass, and LM support bounded dictionary, hashlist, and brute-force candidate search (128 candidates per target); bcrypt cost is capped at 12, sha512crypt rounds at 1,000,000, and phpass rounds at 13. LM is legacy-only and accepts full or first-half hashes.");
+    for format in hashcrypt_rs::ENCODED_FORMATS {
+        println!("  {format} (encoded candidate search)");
+    }
+    println!("\nNote: bcrypt, sha512crypt, phpass, and LM support bounded dictionary, hashlist, and brute-force candidate search (128 candidates per target); bcrypt cost is capped at 12, sha512crypt rounds at 1,000,000, and phpass rounds at 13. Encoded formats are also limited to 128 candidates per target. LM is legacy-only and accepts full or first-half hashes.");
 }
 
 fn print_history(rows: &[db::AuditRow], include_plaintext: bool) {
@@ -679,7 +682,10 @@ async fn run() -> Result<()> {
                 }).unwrap_or(false);
                 let adaptive = ["bcrypt", "sha512crypt", "phpass", "lm"]
                     .iter().any(|name| algo.eq_ignore_ascii_case(name));
-                if brute.is_some() || salted || adaptive {
+                let encoded = normalized.map(|name| {
+                    hashcrypt_rs::ENCODED_FORMATS.contains(&name)
+                }).unwrap_or(false);
+                if brute.is_some() || salted || adaptive || encoded {
                     return Err(anyhow!(
                         "--rules is supported only for digest dictionary and hashlist searches"
                     ));
@@ -777,8 +783,9 @@ async fn run() -> Result<()> {
                 target.algorithm.ends_with("_pass_salt")
                     || target.algorithm.ends_with("_salt_pass")
                     || hashcrypt_rs::ADAPTIVE_FORMATS.contains(&target.algorithm.as_str())
+                    || hashcrypt_rs::ENCODED_FORMATS.contains(&target.algorithm.as_str())
             }) {
-                return Err(anyhow!("--rules is not supported with salted or adaptive hashlist targets"));
+                return Err(anyhow!("--rules is not supported with salted, adaptive, or encoded hashlist targets"));
             }
             execute_search(
                 targets, &wordlist, db_path.as_deref(),
