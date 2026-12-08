@@ -847,6 +847,8 @@ mod tests {
             "dictionary", true, 1, 2, 0.01, 100.0, Some("fixture.txt"),
             Some("recovered"), Some("hashcrypt-db-test-pass"), None,
         ).unwrap();
+        verify_encryption_passphrase(&connection, "hashcrypt-db-test-pass").unwrap();
+        assert!(verify_encryption_passphrase(&connection, "incorrect-passphrase").is_err());
         let decrypted = history_decrypted(
             &connection, Some(10), "hashcrypt-db-test-pass",
         ).unwrap();
