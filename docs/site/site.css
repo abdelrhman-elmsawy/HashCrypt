@@ -107,3 +107,102 @@ body{background:radial-gradient(ellipse at 82% 0%,#ef69650b,transparent 30%),var
 .command-tabs{background:#171b25;border-bottom-color:#303744}
 .command-tabs .active{color:#78dcb6}
 .steps-grid code{color:#78dcb6;background:#15382f}
+
+/* Site-wide accent audit: one consistent role for each accent */
+:root{
+  --bg:#0b0e14;
+  --surface:#171b25;
+  --line:#292f3b;
+  --text:#edf0f5;
+  --muted:#929baa;
+  --green:#42c99b;
+  --green-soft:#15382f;
+  --coral:#ef6965;
+  --orange:#f39a72;
+}
+body{
+  background:radial-gradient(ellipse at 82% 0%,#ef69650b,transparent 30%),var(--bg);
+  color:var(--text);
+}
+.nav-links a:hover,.footer-links a:hover{color:var(--coral)}
+.pulse{background:var(--green);box-shadow:0 0 10px #42c99b55}
+.hero-glow{
+  background-image:linear-gradient(#ef696507 1px,transparent 1px),linear-gradient(90deg,#ef696507 1px,transparent 1px);
+}
+.trust-strip{background:#11151e;border-color:#292f3b}
+.trust-strip strong{color:#edf0f5}
+.trust-strip span{color:#929baa}
+.about-card,.feature-card,.format-card{
+  background:#151923;
+  border-color:#292f3b;
+}
+.about-number,.feature-icon{
+  background:#30201f;
+  border:1px solid #6d3c3a;
+  color:#f39a72;
+}
+.about-card h3,.feature-card h3,.format-card h3{color:#edf0f5}
+.about-card p,.feature-card p,.format-card p{color:#a0a9b7}
+.feature-card>span{color:#f39a72}
+.important-note{
+  background:#ef9a7209;
+  border-color:#805b4b66;
+}
+.important-note strong{color:#f0a27f}
+.important-note p{color:#b7a99f}
+.workflow{
+  background:#151923;
+  border-color:#292f3b;
+}
+.workflow-step>span{
+  background:#30201f;
+  border:1px solid #6d3c3a;
+  color:#f39a72;
+}
+.workflow-line{border-left-color:#3a414e}
+.workflow-step p{color:#a0a9b7}
+.format-card{background:#151923}
+.format-card h3{color:#edf0f5}
+.format-footnote{color:#929baa}
+.download-section{
+  background:radial-gradient(ellipse at 50% 0%,#ef69650b,transparent 58%),#11151e;
+  border-color:#303744;
+}
+.download-card{background:#171b25;border-color:#303744}
+.button-download,.button-download.ready{
+  background:linear-gradient(135deg,#ef7770,#df5d62);
+  border:1px solid #f08078;
+  color:#fff;
+  box-shadow:0 7px 20px #df5d621c;
+}
+.button-download:hover,.button-download.ready:hover{
+  background:linear-gradient(135deg,#f1847d,#e66a6e);
+  border-color:#f49a91;
+}
+.button-download.disabled{
+  background:#202530;
+  border-color:#343b48;
+  color:#818b99;
+  box-shadow:none;
+}
+.platform-icon{color:#ef8179}
+.linux-icon{color:#c7b58b}
+.download-card li:before{color:var(--green)}
+.checksum-icon{color:var(--green);background:var(--green-soft)}
+.checksum-row a,.docs-link a{color:#f39a72}
+.command-panel{background:#171b25;border-color:#303744}
+.command-tabs{background:#171b25;border-bottom-color:#303744}
+.command-tabs .active{color:#78dcb6}
+.command-panel pre{color:#dce2eb}
+.command-note strong,.steps-grid code{color:#78dcb6}
+.steps-grid code{background:#15382f}
+.notice-section{background:#ef9a7208;border-color:#805b4b66}
+.notice-mark,.notice-section h3{color:#f0a27f}
+.notice-section p{color:#b7a99f}
+.footer{border-top-color:#292f3b}
+.footer>p,.footer>small{color:#8792a2}
+.footer-links a{color:#a4adba}
+@media(max-width:700px){
+ .hero-glow{display:none}
+ .download-section{background:#11151e}
+}
