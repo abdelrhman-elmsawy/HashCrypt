@@ -82,6 +82,16 @@ The following are not automatically considered security vulnerabilities:
 - Issues requiring physical access to a user's machine without demonstrating an additional security impact.
 - Vulnerabilities in unrelated third-party software without a demonstrated impact on HashCrypt.
 
+## Legacy Hash Algorithm Boundary
+
+HashCrypt deliberately computes legacy digests (including MD4, MD5, SHA-1, LM, and NTLM) only to identify and verify existing hash formats during explicitly authorized offline audits. These algorithms are not approved for protecting new passwords, authenticating users, signing data, encrypting data, or storing secrets.
+
+The digest engine is a compatibility/verifier boundary: it accepts a candidate and computes the exact legacy digest required to compare it with a supplied target. It does not create password-storage records. New audit plaintext encryption uses AES-256-GCM with a random 128-bit salt, a random 96-bit nonce, and PBKDF2-HMAC-SHA-256 with 600,000 iterations. The KDF work factor is bounded when reading stored envelopes.
+
+Static analyzers may report legacy digest calls as weak password hashing because candidate strings are password-like inputs. In this application those calls are the core verification operation, not a password-storage mechanism. Such findings must be reviewed against this boundary and must never be dismissed if a weak digest is introduced into authentication, credential storage, integrity protection, or any other security-sensitive feature.
+
+The same distinction applies to LM/DES compatibility: it exists solely to audit old LM hashes and must never be used to protect new data.
+
 ## Important Security Considerations
 
 HashCrypt is an educational password-auditing tool intended for coursework, controlled laboratories, and explicitly authorized security assessments.
