@@ -1230,6 +1230,10 @@ mod tests {
         let drupal_checksum = encoded::drupal7_crypt64(&drupal_digest);
         let drupal_target = format!("$S$5salt1234{}", &drupal_checksum[..43]);
         assert!(encoded::verify_candidate("drupal7", candidate, &drupal_target).unwrap());
+        let drupal_known_target = "$S$5salt12341zDM9SJXzT3my1FDohdKj5WkfpDpl0yrQ96sinG0B3T";
+        assert!(encoded::verify_candidate(
+            "drupal7", "hashcrypt-format-test", drupal_known_target,
+        ).unwrap());
 
         let aspnet_salt = b"HashCryptSalt123";
         let mut aspnet_subkey = [0u8; 32];
