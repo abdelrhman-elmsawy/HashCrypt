@@ -14,6 +14,7 @@ import json
 import os
 import re
 import hmac
+import secrets
 import threading
 import time
 import uuid
@@ -51,6 +52,80 @@ else:
     _job_lock = threading.Lock()
     _job: dict[str, Any] = {"state": "idle"}
 
+    _HISTORY_UNLOCK_TTL_SECONDS = 15 * 60
+    _HISTORY_UNLOCK_MAX_SESSIONS = 16
+    _history_unlock_lock = threading.Lock()
+    _history_unlock_sessions: dict[str, dict[str, Any]] = {}
+
+    def _purge_history_unlock_sessions(now: float | None = None) -> None:
+        current = time.monotonic() if now is None else now
+        expired = [
+            token for token, session in _history_unlock_sessions.items()
+            if session["expires_at"] <= current
+        ]
+        for token in expired:
+            session = _history_unlock_sessions.pop(token)
+            secret = session.get("passphrase")
+            if isinstance(secret, bytearray):
+                secret[:] = b"\\x00" * len(secret)
+
+    def _create_history_unlock_session(passphrase: str) -> str | None:
+        now = time.monotonic()
+        with _history_unlock_lock:
+            _purge_history_unlock_sessions(now)
+            if len(_history_unlock_sessions) >= _HISTORY_UNLOCK_MAX_SESSIONS:
+                return None
+            token = secrets.token_urlsafe(32)
+            _history_unlock_sessions[token] = {
+                "passphrase": bytearray(passphrase.encode("utf-8")),
+                "expires_at": now + _HISTORY_UNLOCK_TTL_SECONDS,
+            }
+            return token
+
+    def _get_history_unlock_passphrase(token: str | None) -> str | None:
+        if not isinstance(token, str) or not token or len(token) > 128:
+            return None
+        now = time.monotonic()
+        with _history_unlock_lock:
+            _purge_history_unlock_sessions(now)
+            session = _history_unlock_sessions.get(token)
+            if session is None:
+                return None
+            session["expires_at"] = now + _HISTORY_UNLOCK_TTL_SECONDS
+            try:
+                return bytes(session["passphrase"]).decode("utf-8")
+            except (KeyError, UnicodeDecodeError):
+                return None
+
+    def _revoke_history_unlock_session(token: str | None) -> bool:
+        if not isinstance(token, str) or not token or len(token) > 128:
+            return False
+        with _history_unlock_lock:
+            session = _history_unlock_sessions.pop(token, None)
+            if session is None:
+                return False
+            secret = session.get("passphrase")
+            if isinstance(secret, bytearray):
+                secret[:] = b"\\x00" * len(secret)
+            return True
+
+    def _history_passphrase_for_request(include_plaintext: bool) -> tuple[str | None, str | None]:
+        if not include_plaintext:
+            return None, None
+        token = request.headers.get("X-HashCrypt-Unlock-Token")
+        if token:
+            passphrase = _get_history_unlock_passphrase(token)
+            if passphrase is None:
+                return None, "history unlock session is missing or expired"
+            return passphrase, None
+        configured = os.environ.get("HASHCRYPT_ENCRYPTION_PASSPHRASE")
+        if configured:
+            try:
+                storage._validate_encryption_passphrase(configured)
+            except storage.AuditEncryptionError:
+                return None, "configured history encryption passphrase is invalid"
+            return configured, None
+        return None, "unlock history before requesting plaintext"
 
     _CHECKPOINT_PATH = os.path.join(storage._default_data_dir(), "dashboard_checkpoint.json")
 
