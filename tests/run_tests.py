@@ -122,6 +122,7 @@ def t_identifier():
         "Argon2 (id|i|d)": "argon2",
         "Drupal 7": "drupal7",
         "ASP.NET Identity V3": "aspnet_identity_v3",
+        "NetNTLMv1": "netntlmv1",
         "NetNTLMv2": "netntlmv2",
     }
     for sample, expected in recognition_only_cases:
@@ -273,6 +274,7 @@ def t_engines():
         ("aspnet_identity_v3", "aspnet_identity_v3"),
         ("aspnet", "aspnet_identity_v3"),
         ("netntlmv2", "netntlmv2"),
+        ("netntlmv1", "netntlmv1"),
     ):
         try:
             resolved = cracker.resolve_algorithm(supplied)
@@ -456,6 +458,65 @@ def t_engines():
     check("NetNTLMv2 rejects malformed capture records",
           not cracker.validate_hash_target(
               netntlm_target.rsplit(":", 1)[0] + ":xyz", "netntlmv2",
+          ))
+
+    from Crypto.Cipher import DES
+    netntlm1_password = "hashcrypt-format-test"
+    netntlm1_challenge = bytes.fromhex("0123456789abcdef")
+    netntlm1_nt_hash = bytes.fromhex(
+        cracker.compute_digest(netntlm1_password, "ntlm")
+    )
+    netntlm1_padded = netntlm1_nt_hash + b"\\x00" * 5
+    netntlm1_response = b"".join(
+        DES.new(
+            cracker._expand_des_key(netntlm1_padded[offset:offset + 7]),
+            DES.MODE_ECB,
+        ).encrypt(netntlm1_challenge)
+        for offset in (0, 7, 14)
+    )
+    netntlm1_target = (
+        "hashcrypt-user::HASHCRYPT:"
+        + netntlm1_challenge.hex() + ":" + netntlm1_response.hex()
+    )
+    check("NetNTLMv1 validates a complete challenge-response record",
+          cracker.validate_hash_target(netntlm1_target, "netntlmv1"))
+    check("NetNTLMv1 verifies its candidate",
+          cracker.verify_candidate(
+              netntlm1_password, netntlm1_target, "netntlmv1",
+          ))
+    check("NetNTLMv1 rejects a wrong candidate",
+          not cracker.verify_candidate(
+              "definitely-wrong", netntlm1_target, "netntlmv1",
+          ))
+    netntlm1_dictionary = cracker.crack_dictionary(
+        netntlm1_target, "netntlmv1",
+        ["definitely-wrong", netntlm1_password], workers=1,
+    )
+    check("NetNTLMv1 dictionary candidate verification",
+          netntlm1_dictionary.get("found")
+          and netntlm1_dictionary.get("plaintext") == netntlm1_password,
+          str(netntlm1_dictionary))
+
+    netntlm1_server = bytes.fromhex("1122334455667788")
+    netntlm1_client = bytes.fromhex("8877665544332211")
+    netntlm1_ess_challenge = hashlib.md5(
+        netntlm1_server + netntlm1_client
+    ).digest()[:8]
+    netntlm1_ess_response = b"".join(
+        DES.new(
+            cracker._expand_des_key(netntlm1_padded[offset:offset + 7]),
+            DES.MODE_ECB,
+        ).encrypt(netntlm1_ess_challenge)
+        for offset in (0, 7, 14)
+    )
+    netntlm1_ess_target = (
+        "hashcrypt-user::HASHCRYPT:"
+        + (netntlm1_server + netntlm1_client).hex()
+        + ":" + netntlm1_ess_response.hex()
+    )
+    check("NetNTLMv1 extended-session-security challenge verification",
+          cracker.verify_candidate(
+              netntlm1_password, netntlm1_ess_target, "netntlmv1",
           ))
 
     brute_encoded_target = passlib_hash.md5_crypt.using(
