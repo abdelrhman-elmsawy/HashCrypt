@@ -4219,8 +4219,22 @@ def t_dashboard_formats_and_clear_history():
                   encoded_format.get("candidate_search") is True
                   and encoded_format.get("supports_hashing") is False
                   and encoded_format.get("supports_hashlist") is False
+                  and encoded_format.get("hashlist_target_limit") is None
                   and encoded_format.get("candidate_limit")
                   == cracker.MAX_ADAPTIVE_CANDIDATES)
+            salted_format = v1_formats.get("sha256_pass_salt", {})
+            check("Python catalog advertises supported single-format salted hashlists",
+                  salted_format.get("candidate_search") is True
+                  and salted_format.get("supports_hashing") is True
+                  and salted_format.get("supports_hashlist") is True
+                  and salted_format.get("hashlist_target_limit") == hashlist.MAX_HASHES
+                  and salted_format.get("candidate_limit") is None)
+            adaptive_format = v1_formats.get("bcrypt", {})
+            check("Python catalog keeps unsupported adaptive hashlists disabled",
+                  adaptive_format.get("candidate_search") is True
+                  and adaptive_format.get("supports_hashlist") is False
+                  and adaptive_format.get("hashlist_target_limit") is None
+                  and adaptive_format.get("candidate_limit") == cracker.MAX_ADAPTIVE_CANDIDATES)
 
             webapp._job.clear()
             webapp._job.update({"state": "running"})
