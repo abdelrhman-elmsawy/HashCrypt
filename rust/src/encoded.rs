@@ -62,7 +62,7 @@ fn drupal7_parameters(target: &str) -> Result<(u32, &str, &str)> {
     Ok((count_log2, salt, checksum))
 }
 
-fn drupal7_crypt64(data: &[u8]) -> String {
+pub(crate) fn drupal7_crypt64(data: &[u8]) -> String {
     let mut output = String::new();
     let mut index = 0usize;
     while index < data.len() {
