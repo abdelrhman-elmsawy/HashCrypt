@@ -35,7 +35,8 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ### P1 — feature parity (not required for a clearly scoped Python-led release)
 
-- [ ] Port and validate the reference's remaining hash formats in Python and Rust where appropriate: Unix crypt variants, BSDi, PBKDF2 family, Argon2 variants, scrypt, yescrypt, WPA-PMK/PMKID, Windows DCC2/LM, SQLite3, Cisco type 7/8/9, NetNTLM, Kerberos formats, Django/Drupal/Joomla/ASP.NET variants.
+- Current inventory against the reference README's 43-format table: HashCrypt has 29 candidate-search formats in both Python and Rust; 25 overlap the reference table, while SHA3-224, SHA3-384, BLAKE2b, and BLAKE2s are additional HashCrypt formats. The 18 reference formats not yet implemented for candidate search are: md5crypt, sha256crypt, yescrypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA256, Django SHA-1, Drupal 7, Joomla, ASP.NET Identity V3, scrypt, Argon2id, NetNTLMv1, NetNTLMv2, Kerberos 5 TGS-REP, Kerberos 5 AS-REP, and WPA/WPA2 PMKID/EAPOL.
+- [ ] Port and validate those 18 missing formats in Python and Rust where appropriate. Separately evaluate formats outside the reference's 43-format table (for example BSDi, SQLite3, Cisco type 7/8/9, and DCC2) as future scope rather than counting them as current reference-parity blockers.
 - [ ] Distinguish identify-only, verify-capable, and candidate-search-capable formats in the server-authoritative catalog. Never claim a format is searchable merely because it is recognized.
 - [ ] Close Python/Rust parity gaps for salted/adaptive hashlist handling, mutation rules in asynchronous jobs and API, progress/ETA/benchmark, audit filters/stats/CSV/JSON edge cases, and encrypted plaintext unlock/session behavior.
 - [ ] Expand frontend end-to-end coverage for major dashboard flows, accessibility, responsive behavior, theme persistence, validation/error paths, upload constraints, and backend adapter fallbacks.
