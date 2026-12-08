@@ -84,9 +84,15 @@ SALTED_ALGORITHMS = {
     "sha512_pass_salt": ("sha512", "append"),
     "sha512_salt_pass": ("sha512", "prepend"),
 }
-ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"}
+EXTENDED_ALGOS = {
+    "md5crypt", "sha256crypt", "pbkdf2_sha1", "pbkdf2_sha256",
+    "pbkdf2_sha512", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
+    "django_sha1", "joomla_md5",
+}
+ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"} | EXTENDED_ALGOS
 SLOW_ALGOS = ADAPTIVE_ALGOS | {"lm"}
 MAX_ADAPTIVE_CANDIDATES = 128
+MAX_ADAPTIVE_ROUNDS = 1_000_000
 _ADAPTIVE_HANDLERS: dict = {}
 
 FRIENDLY_NAMES: dict[str, str] = {
@@ -119,6 +125,15 @@ FRIENDLY_NAMES: dict[str, str] = {
     "sha512crypt": "sha512crypt",
     "phpass": "phpass",
     "lm": "LM",
+    "md5crypt": "MD5 crypt (Unix $1$)",
+    "sha256crypt": "SHA-256 crypt (Unix $5$)",
+    "pbkdf2_sha1": "PBKDF2-HMAC-SHA1",
+    "pbkdf2_sha256": "PBKDF2-HMAC-SHA256",
+    "pbkdf2_sha512": "PBKDF2-HMAC-SHA512",
+    "django_pbkdf2_sha256": "Django PBKDF2-SHA256",
+    "django_pbkdf2_sha1": "Django PBKDF2-SHA1",
+    "django_sha1": "Django SHA-1",
+    "joomla_md5": "Joomla salted MD5",
     "crc32": "CRC32",
 }
 
@@ -169,6 +184,15 @@ def resolve_algorithm(name: str) -> str:
         "sha512crypt": "sha512crypt",
         "phpass": "phpass",
         "lm": "lm",
+        "md5crypt": "md5crypt",
+        "sha256crypt": "sha256crypt",
+        "pbkdf2sha1": "pbkdf2_sha1",
+        "pbkdf2sha256": "pbkdf2_sha256",
+        "pbkdf2sha512": "pbkdf2_sha512",
+        "djangopbkdf2sha256": "django_pbkdf2_sha256",
+        "djangopbkdf2sha1": "django_pbkdf2_sha1",
+        "djangosha1": "django_sha1",
+        "joomlamd5": "joomla_md5",
     }
 
     key = aliases.get(compact)
@@ -375,20 +399,30 @@ def _ripemd160(data: bytes) -> bytes:
 
 
 def _adaptive_handler(algorithm: str):
-    """Load optional Passlib verifiers only when adaptive formats are selected."""
+    """Load optional Passlib verifiers only when encoded formats are selected."""
     if algorithm not in _ADAPTIVE_HANDLERS:
         try:
-            from passlib.hash import bcrypt, lmhash, phpass, sha512_crypt
+            from passlib import hash as passlib_hash
         except ImportError as exc:
             raise RuntimeError(
-                "adaptive hash support requires Passlib; install HashCrypt with the [adaptive] extra"
+                "encoded hash support requires Passlib; install HashCrypt with the [adaptive] extra"
             ) from exc
-        _ADAPTIVE_HANDLERS.update({
-            "bcrypt": bcrypt,
-            "sha512crypt": sha512_crypt,
-            "phpass": phpass,
-            "lm": lmhash,
-        })
+        handlers = {
+            "bcrypt": "bcrypt",
+            "sha512crypt": "sha512_crypt",
+            "phpass": "phpass",
+            "lm": "lmhash",
+            "md5crypt": "md5_crypt",
+            "sha256crypt": "sha256_crypt",
+            "pbkdf2_sha1": "pbkdf2_sha1",
+            "pbkdf2_sha256": "pbkdf2_sha256",
+            "pbkdf2_sha512": "pbkdf2_sha512",
+            "django_pbkdf2_sha256": "django_pbkdf2_sha256",
+            "django_pbkdf2_sha1": "django_pbkdf2_sha1",
+            "django_sha1": "django_salted_sha1",
+        }
+        for name, handler_name in handlers.items():
+            _ADAPTIVE_HANDLERS[name] = getattr(passlib_hash, handler_name)
     return _ADAPTIVE_HANDLERS[algorithm]
 
 
@@ -428,6 +462,21 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
             except (TypeError, ValueError, AttributeError):
                 return False
             return bool(handler.identify(target_hash))
+        elif algorithm in EXTENDED_ALGOS:
+            if algorithm == "joomla_md5":
+                match = re.fullmatch(r"([0-9a-fA-F]{32}):([^:\\r\\n]{1,64})", target_hash)
+                return match is not None
+            handler = _adaptive_handler(algorithm)
+            try:
+                if not handler.identify(target_hash):
+                    return False
+                parsed = handler.from_string(target_hash)
+                rounds = getattr(parsed, "rounds", None)
+                if rounds is not None and not 1 <= int(rounds) <= MAX_ADAPTIVE_ROUNDS:
+                    return False
+                return True
+            except (TypeError, ValueError, AttributeError):
+                return False
         try:
             return bool(_adaptive_handler(algorithm).identify(target_hash))
         except (TypeError, ValueError):
@@ -447,6 +496,13 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
     if algorithm == "lm":
         full_digest = _adaptive_handler("lm").hash(candidate).lower()
         return full_digest[:len(target_hash)] == target_hash.lower()
+    if algorithm == "joomla_md5":
+        match = re.fullmatch(r"([0-9a-fA-F]{32}):([^:\\r\\n]{1,64})", target_hash)
+        if not match:
+            return False
+        digest, salt = match.groups()
+        actual = hashlib.md5((salt + candidate).encode("utf-8", "surrogatepass")).hexdigest()
+        return actual.lower() == digest.lower()
     if algorithm in ADAPTIVE_ALGOS:
         handler = _adaptive_handler(algorithm)
         try:
