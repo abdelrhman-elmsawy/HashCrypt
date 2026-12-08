@@ -87,7 +87,7 @@ SALTED_ALGORITHMS = {
 EXTENDED_ALGOS = {
     "md5crypt", "sha256crypt", "pbkdf2_sha1", "pbkdf2_sha256",
     "pbkdf2_sha512", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
-    "django_sha1", "joomla_md5",
+    "django_sha1", "joomla_md5", "scrypt", "argon2",
 }
 ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"} | EXTENDED_ALGOS
 SLOW_ALGOS = ADAPTIVE_ALGOS | {"lm"}
@@ -134,6 +134,8 @@ FRIENDLY_NAMES: dict[str, str] = {
     "django_pbkdf2_sha1": "Django PBKDF2-SHA1",
     "django_sha1": "Django SHA-1",
     "joomla_md5": "Joomla salted MD5",
+    "scrypt": "scrypt",
+    "argon2": "Argon2 (id|i|d)",
     "crc32": "CRC32",
 }
 
@@ -198,6 +200,9 @@ def resolve_algorithm(name: str) -> str:
         "joomla": "joomla_md5",
         "joomlasaltedmd5": "joomla_md5",
         "joomlamd5": "joomla_md5",
+        "scrypt": "scrypt",
+        "argon2": "argon2",
+        "argon2id": "argon2",
     }
 
     key = aliases.get(compact)
@@ -425,6 +430,8 @@ def _adaptive_handler(algorithm: str):
             "django_pbkdf2_sha256": "django_pbkdf2_sha256",
             "django_pbkdf2_sha1": "django_pbkdf2_sha1",
             "django_sha1": "django_salted_sha1",
+            "scrypt": "scrypt",
+            "argon2": "argon2",
         }
         for name, handler_name in handlers.items():
             _ADAPTIVE_HANDLERS[name] = getattr(passlib_hash, handler_name)
@@ -479,6 +486,20 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
                 rounds = getattr(parsed, "rounds", None)
                 if rounds is not None and not 1 <= int(rounds) <= MAX_ADAPTIVE_ROUNDS:
                     return False
+                if algorithm == "scrypt":
+                    block_size = int(getattr(parsed, "block_size", 0))
+                    parallelism = int(getattr(parsed, "parallelism", 0))
+                    if not (1 <= int(rounds or 0) <= 16
+                            and 1 <= block_size <= 8
+                            and 1 <= parallelism <= 2):
+                        return False
+                elif algorithm == "argon2":
+                    memory_cost = int(getattr(parsed, "memory_cost", 0))
+                    parallelism = int(getattr(parsed, "parallelism", 0))
+                    if not (1 <= int(rounds or 0) <= 3
+                            and 1 <= memory_cost <= 65_536
+                            and 1 <= parallelism <= 4):
+                        return False
                 return True
             except (TypeError, ValueError, AttributeError):
                 return False
