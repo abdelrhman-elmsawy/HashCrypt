@@ -1,14 +1,9 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use digest::Digest;
-use hmac::{Hmac, Mac};
-use md5::Md5;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
 
 use anyhow::{anyhow, Result};
-
-type HmacMd5 = Hmac<Md5>;
-type HmacSha1 = Hmac<Sha1>;
 
 const DRUPAL7_ITOA64: &[u8] =
     b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -196,14 +191,16 @@ pub(crate) fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -
             let mut input = Vec::with_capacity(candidate.len() + salt.len());
             input.extend_from_slice(candidate.as_bytes());
             input.extend_from_slice(salt.as_bytes());
-            Ok(constant_time_eq(&Md5::digest(input), &decode_hex(expected)?))
+            let actual = crate::legacy_hash_compat::digest_hex("md5", &input)?;
+            Ok(constant_time_eq(&decode_hex(&actual)?, &decode_hex(expected)?))
         }
         "django_sha1" => {
             let parts: Vec<&str> = target.split('$').collect();
             let mut input = Vec::with_capacity(parts[1].len() + candidate.len());
             input.extend_from_slice(parts[1].as_bytes());
             input.extend_from_slice(candidate.as_bytes());
-            Ok(constant_time_eq(&Sha1::digest(input), &decode_hex(parts[2])?))
+            let actual = crate::legacy_hash_compat::digest_hex("sha1", &input)?;
+            Ok(constant_time_eq(&decode_hex(&actual)?, &decode_hex(parts[2])?))
         }
         "django_pbkdf2_sha256" | "django_pbkdf2_sha1" => {
             let parts: Vec<&str> = target.split('$').collect();
@@ -270,13 +267,11 @@ pub(crate) fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -
             let identity = format!("{}{}", username.to_uppercase(), domain);
             let identity_utf16: Vec<u8> = identity.encode_utf16()
                 .flat_map(u16::to_le_bytes).collect();
-            let mut response_key = HmacMd5::new_from_slice(&nt_hash)?;
-            response_key.update(&identity_utf16);
-            let response_key = response_key.finalize().into_bytes();
-            let mut proof = HmacMd5::new_from_slice(&response_key)?;
-            proof.update(&challenge);
-            proof.update(&blob);
-            Ok(constant_time_eq(&proof.finalize().into_bytes(), &expected))
+            let response_key = crate::legacy_hash_compat::hmac_md5(&nt_hash, &identity_utf16)?;
+            let mut proof_input = challenge;
+            proof_input.extend_from_slice(&blob);
+            let actual = crate::legacy_hash_compat::hmac_md5(&response_key, &proof_input)?;
+            Ok(constant_time_eq(&actual, &expected))
         }
         "wpa_pmkid" => {
             let parts: Vec<&str> = target.split('*').collect();
@@ -294,11 +289,11 @@ pub(crate) fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -
                 }
                 pbkdf2::pbkdf2_hmac::<Sha1>(password, &ssid, 4096, &mut pmk);
             }
-            let mut mac = HmacSha1::new_from_slice(&pmk)?;
-            mac.update(b"PMK Name");
-            mac.update(&ap_mac);
-            mac.update(&client_mac);
-            Ok(constant_time_eq(&mac.finalize().into_bytes()[..16], &expected))
+            let mut pmkid_input = b"PMK Name".to_vec();
+            pmkid_input.extend_from_slice(&ap_mac);
+            pmkid_input.extend_from_slice(&client_mac);
+            let actual = crate::legacy_hash_compat::hmac_sha1(&pmk, &pmkid_input)?;
+            Ok(constant_time_eq(&actual[..16], &expected))
         }
         _ => Err(anyhow!("unsupported encoded Rust format: {algorithm}")),
     }
