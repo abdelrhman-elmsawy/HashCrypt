@@ -90,7 +90,7 @@ EXTENDED_ALGOS = {
     "md5crypt", "sha256crypt", "pbkdf2_sha1", "pbkdf2_sha256",
     "pbkdf2_sha512", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
     "django_sha1", "joomla_md5", "scrypt", "argon2", "drupal7",
-    "aspnet_identity_v3",
+    "aspnet_identity_v3", "netntlmv2",
 }
 ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"} | EXTENDED_ALGOS
 SLOW_ALGOS = ADAPTIVE_ALGOS | {"lm"}
@@ -141,6 +141,7 @@ FRIENDLY_NAMES: dict[str, str] = {
     "argon2": "Argon2 (id|i|d)",
     "drupal7": "Drupal 7",
     "aspnet_identity_v3": "ASP.NET Identity V3",
+    "netntlmv2": "NetNTLMv2",
     "crc32": "CRC32",
 }
 
@@ -211,6 +212,7 @@ def resolve_algorithm(name: str) -> str:
         "drupal7": "drupal7",
         "aspnetidentityv3": "aspnet_identity_v3",
         "aspnet": "aspnet_identity_v3",
+        "netntlmv2": "netntlmv2",
     }
 
     key = aliases.get(compact)
@@ -521,6 +523,47 @@ def _verify_aspnet_identity_v3(candidate: str, target_hash: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
+def _netntlmv2_target_parameters(target_hash: str):
+    """Parse a bounded Hashcat-style NetNTLMv2 challenge/response record."""
+    if not isinstance(target_hash, str) or len(target_hash) > 16_384:
+        return None
+    parts = target_hash.split(":")
+    if len(parts) != 6 or parts[1] != "":
+        return None
+    username, _, domain, challenge_hex, proof_hex, blob_hex = parts
+    if not username or len(username) > 256 or len(domain) > 256:
+        return None
+    if len(challenge_hex) != 16 or len(proof_hex) != 32:
+        return None
+    if len(blob_hex) < 56 or len(blob_hex) > 8192 or len(blob_hex) % 2:
+        return None
+    if not blob_hex.lower().startswith("01010000"):
+        return None
+    if any(ch not in "0123456789abcdefABCDEF"
+           for ch in challenge_hex + proof_hex + blob_hex):
+        return None
+    return (
+        username, domain,
+        bytes.fromhex(challenge_hex),
+        bytes.fromhex(proof_hex),
+        bytes.fromhex(blob_hex),
+    )
+
+
+def _verify_netntlmv2_candidate(candidate: str, target_hash: str) -> bool:
+    parameters = _netntlmv2_target_parameters(target_hash)
+    if parameters is None:
+        return False
+    username, domain, server_challenge, expected_proof, blob = parameters
+    nt_hash = bytes.fromhex(compute_digest(candidate, "ntlm"))
+    identity = (username.upper() + domain).encode("utf-16-le", "replace")
+    response_key = hmac.new(nt_hash, identity, hashlib.md5).digest()
+    actual_proof = hmac.new(
+        response_key, server_challenge + blob, hashlib.md5,
+    ).digest()
+    return hmac.compare_digest(actual_proof, expected_proof)
+
+
 def _adaptive_handler(algorithm: str):
     """Load optional Passlib verifiers only when encoded formats are selected."""
     if algorithm not in _ADAPTIVE_HANDLERS:
@@ -595,6 +638,8 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
                 return _drupal7_target_parameters(target_hash) is not None
             if algorithm == "aspnet_identity_v3":
                 return _aspnet_identity_v3_parameters(target_hash) is not None
+            if algorithm == "netntlmv2":
+                return _netntlmv2_target_parameters(target_hash) is not None
             handler = _adaptive_handler(algorithm)
             try:
                 if not handler.identify(target_hash):
@@ -650,6 +695,8 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
         return _verify_drupal7_candidate(candidate, target_hash)
     if algorithm == "aspnet_identity_v3":
         return _verify_aspnet_identity_v3(candidate, target_hash)
+    if algorithm == "netntlmv2":
+        return _verify_netntlmv2_candidate(candidate, target_hash)
     if algorithm in ADAPTIVE_ALGOS:
         handler = _adaptive_handler(algorithm)
         try:
