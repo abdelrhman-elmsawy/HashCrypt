@@ -4,9 +4,11 @@ Self-test suite for HashCrypt. Run: python3 tests/run_tests.py
 Exercises all 4 phases: identification, engines, storage, and MD4 fallback.
 """
 
+import base64
 import csv
 import hashlib
 import io
+import struct
 import json
 import os
 import re
@@ -117,6 +119,7 @@ def t_identifier():
         "scrypt": "scrypt",
         "Argon2 (id|i|d)": "argon2",
         "Drupal 7": "drupal7",
+        "ASP.NET Identity V3": "aspnet_identity_v3",
     }
     for sample, expected in recognition_only_cases:
         result = identifier.analyze_hash(sample)
@@ -264,6 +267,8 @@ def t_engines():
         ("joomla_md5", "joomla_md5"),
         ("scrypt", "scrypt"), ("argon2", "argon2"), ("argon2id", "argon2"),
         ("drupal7", "drupal7"),
+        ("aspnet_identity_v3", "aspnet_identity_v3"),
+        ("aspnet", "aspnet_identity_v3"),
     ):
         try:
             resolved = cracker.resolve_algorithm(supplied)
@@ -355,6 +360,56 @@ def t_engines():
           drupal7_result.get("found")
           and drupal7_result.get("plaintext") == "hashcrypt-format-test",
           str(drupal7_result))
+
+    aspnet_targets = {}
+    for prf_id, prf_name in enumerate(("sha1", "sha256", "sha512")):
+        aspnet_salt = b"HashCryptSalt123"
+        aspnet_password = b"hashcrypt-format-test"
+        aspnet_iterations = 1000
+        aspnet_subkey = hashlib.pbkdf2_hmac(
+            prf_name, aspnet_password, aspnet_salt, aspnet_iterations, dklen=32,
+        )
+        aspnet_payload = (
+            b"\\x01"
+            + struct.pack(">III", prf_id, aspnet_iterations, len(aspnet_salt))
+            + aspnet_salt + aspnet_subkey
+        )
+        aspnet_target = base64.b64encode(aspnet_payload).decode("ascii")
+        aspnet_targets[prf_id] = aspnet_target
+        check(f"ASP.NET Identity V3 validates PRF {prf_name}",
+              cracker.validate_hash_target(aspnet_target, "aspnet_identity_v3"))
+        check(f"ASP.NET Identity V3 verifies PRF {prf_name}",
+              cracker.verify_candidate(
+                  "hashcrypt-format-test", aspnet_target, "aspnet_identity_v3",
+              ))
+        check(f"ASP.NET Identity V3 rejects wrong PRF {prf_name} candidate",
+              not cracker.verify_candidate(
+                  "definitely-wrong", aspnet_target, "aspnet_identity_v3",
+              ))
+
+    aspnet_dictionary = cracker.crack_dictionary(
+        aspnet_targets[1], "aspnet_identity_v3",
+        ["definitely-wrong", "hashcrypt-format-test"], workers=1,
+    )
+    check("ASP.NET Identity V3 dictionary candidate verification",
+          aspnet_dictionary.get("found")
+          and aspnet_dictionary.get("plaintext") == "hashcrypt-format-test",
+          str(aspnet_dictionary))
+
+    aspnet_bad_prf = bytearray(base64.b64decode(aspnet_targets[1]))
+    aspnet_bad_prf[4] = 3
+    check("ASP.NET Identity V3 rejects unknown PRF identifiers",
+          not cracker.validate_hash_target(
+              base64.b64encode(aspnet_bad_prf).decode("ascii"),
+              "aspnet_identity_v3",
+          ))
+    aspnet_bad_iterations = bytearray(base64.b64decode(aspnet_targets[1]))
+    aspnet_bad_iterations[5:9] = struct.pack(">I", 1_000_001)
+    check("ASP.NET Identity V3 rejects excessive PBKDF2 iterations",
+          not cracker.validate_hash_target(
+              base64.b64encode(aspnet_bad_iterations).decode("ascii"),
+              "aspnet_identity_v3",
+          ))
 
     brute_encoded_target = passlib_hash.md5_crypt.using(
         salt="salt1234"
