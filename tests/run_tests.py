@@ -285,7 +285,7 @@ def t_engines():
     joomla_salt = "salt1234"
     joomla_password = "hashcrypt-format-test"
     joomla_target = hashlib.md5(
-        (joomla_salt + joomla_password).encode("utf-8")
+        (joomla_password + joomla_salt).encode("utf-8")
     ).hexdigest() + ":" + joomla_salt
     check("joomla salted MD5 validates its encoded target",
           cracker.validate_hash_target(joomla_target, "joomla_md5"))
