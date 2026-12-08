@@ -415,13 +415,17 @@ test("rejects a wordlist containing binary NUL data", async ({ page }) => {
 
 test("unlocks encrypted history only after an explicit reveal action", async ({ page }) => {
   await mockApi(page);
+  await page.unroute("**/api/v1/history**");
   const unlockToken = "u".repeat(64);
+  let receivedPassphrase = "";
+  let unlockHeader = "";
+  let lockHeader = "";
   await page.route("**/api/v1/history**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();
     if (url.pathname === "/api/v1/history/unlock" && method === "POST") {
-      expect(request.postDataJSON().passphrase).toBe("correct horse battery staple");
+      receivedPassphrase = request.postDataJSON()?.passphrase || "";
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
         api_version: 1, backend: "rust", unlocked: true,
         session_token: unlockToken, expires_in_seconds: 900
@@ -429,7 +433,7 @@ test("unlocks encrypted history only after an explicit reveal action", async ({ 
       return;
     }
     if (url.pathname === "/api/v1/history/lock" && method === "POST") {
-      expect(request.headers()["x-hashcrypt-unlock-token"]).toBe(unlockToken);
+      lockHeader = request.headers()["x-hashcrypt-unlock-token"] || "";
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
         api_version: 1, backend: "rust", locked: true
       }) });
@@ -437,7 +441,7 @@ test("unlocks encrypted history only after an explicit reveal action", async ({ 
     }
     if (url.pathname === "/api/v1/history" && method === "GET") {
       const reveal = url.searchParams.get("include_plaintext") === "true";
-      if (reveal) expect(request.headers()["x-hashcrypt-unlock-token"]).toBe(unlockToken);
+      if (reveal) unlockHeader = request.headers()["x-hashcrypt-unlock-token"] || "";
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
         api_version: 1, backend: "rust", limit: 25, stats: null,
         history: [{ id: 21, ts_utc: "2026-12-08 05:00:00 UTC", hash_algo: "sha256",
@@ -457,11 +461,14 @@ test("unlocks encrypted history only after an explicit reveal action", async ({ 
   await page.getByLabel("Encryption passphrase").fill("correct horse battery staple");
   await page.getByRole("button", { name: "Unlock history" }).click();
   await expect(page.getByText("Session expires after 15 minutes of inactivity")).toBeVisible();
+  expect(receivedPassphrase).toBe("correct horse battery staple");
   await page.getByLabel("Reveal recovered values and include them in JSON export").check();
   await expect(page.getByText("revealed-secret")).toBeVisible();
+  expect(unlockHeader).toBe(unlockToken);
   await page.getByRole("button", { name: "Lock history" }).click();
   await expect(page.getByText("revealed-secret")).toHaveCount(0);
   await expect(page.getByLabel("Encryption passphrase")).toBeVisible();
+  expect(lockHeader).toBe(unlockToken);
 });
 
 test("exports the currently filtered audit history as safe JSON", async ({ page }) => {
