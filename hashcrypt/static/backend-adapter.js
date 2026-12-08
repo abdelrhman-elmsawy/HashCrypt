@@ -369,7 +369,7 @@
             workers: Number.isFinite(Number(row.workers)) ? Number(row.workers) : 0,
             engine: typeof row.engine === "string" ? row.engine : ""
           };
-          if (typeof row.plaintext === "string") normalized.plaintext = row.plaintext;
+          if (includePlaintext === true && typeof row.plaintext === "string") normalized.plaintext = row.plaintext;
           return Object.freeze(normalized);
         });
         return Object.freeze({
@@ -424,6 +424,7 @@
           }
           const safe = {};
           allowed.forEach((key) => {
+            if (key === "plaintext" && includePlaintext !== true) return;
             if (Object.prototype.hasOwnProperty.call(row, key)) safe[key] = row[key];
           });
           return Object.freeze(safe);
