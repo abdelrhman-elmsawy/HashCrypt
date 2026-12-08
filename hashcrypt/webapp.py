@@ -2336,6 +2336,116 @@ else:
         return jsonify(history=[dict(r) for r in rows], limit=options["limit"])
 
 
+    @app.route("/api/v1/history/unlock", methods=["POST"])
+    def api_v1_history_unlock():
+        payload = request.get_json(silent=True)
+        passphrase = payload.get("passphrase") if isinstance(payload, dict) else None
+        if not isinstance(passphrase, str) or not passphrase:
+            return jsonify(api_version=1, error="passphrase is required"), 400
+        if len(passphrase) > 1024:
+            return jsonify(api_version=1, error="history passphrase is too long"), 400
+        db = None
+        try:
+            db = storage.AuditDB(
+                encryption_passphrase=passphrase,
+                use_env_passphrase=False,
+            )
+            db.verify_encryption_passphrase()
+        except storage.AuditEncryptionError:
+            return jsonify(api_version=1,
+                           error="history passphrase is incorrect or encrypted audit data is damaged"), 401
+        except Exception:
+            app.logger.exception("History unlock verification failed")
+            return jsonify(api_version=1, error="history could not be unlocked"), 503
+        finally:
+            if db is not None:
+                db.close()
+        token = _create_history_unlock_session(passphrase)
+        if token is None:
+            return jsonify(api_version=1,
+                           error="too many active history unlock sessions"), 429
+        response = jsonify(
+            api_version=1,
+            unlocked=True,
+            session_token=token,
+            expires_in_seconds=_HISTORY_UNLOCK_TTL_SECONDS,
+        )
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+    @app.route("/api/v1/history/lock", methods=["POST"])
+    def api_v1_history_lock():
+        token = request.headers.get("X-HashCrypt-Unlock-Token")
+        if not token:
+            return jsonify(api_version=1, error="history unlock token header is required"), 400
+        if not _revoke_history_unlock_session(token):
+            return jsonify(api_version=1,
+                           error="history unlock session is missing or expired"), 401
+        response = jsonify(api_version=1, locked=True)
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+    def _api_v1_include_plaintext():
+        raw = request.args.get("include_plaintext", "false").strip().lower()
+        if raw in {"true", "1"}:
+            return True, None
+        if raw in {"false", "0", ""}:
+            return False, None
+        return False, "include_plaintext must be true or false"
+
+
+    def _api_v1_history_row(row: dict[str, Any], include_plaintext: bool) -> dict[str, Any]:
+        fields = (
+            "id", "ts_utc", "hash_algo", "target_hash", "method", "found",
+            "attempts", "total_candidates", "elapsed_sec", "rate_hps",
+            "workers", "engine",
+        )
+        source = dict(row)
+        result = {key: source.get(key) for key in fields}
+        result["plaintext_encrypted"] = bool(source.get("plaintext_encrypted"))
+        if include_plaintext:
+            result["plaintext"] = source.get("plaintext")
+        return result
+
+
+    @app.route("/api/v1/history")
+    def api_v1_history():
+        options, error = _history_options()
+        if error:
+            return jsonify(api_version=1, error=error), 400
+        try:
+            limit = int(request.args.get("limit", "25"))
+        except (TypeError, ValueError):
+            return jsonify(api_version=1, error="history limit must be an integer"), 400
+        if not 1 <= limit <= 100:
+            return jsonify(api_version=1, error="history limit must be between 1 and 100"), 400
+        include_plaintext, error = _api_v1_include_plaintext()
+        if error:
+            return jsonify(api_version=1, error=error), 400
+        passphrase, error = _history_passphrase_for_request(include_plaintext)
+        if error:
+            return jsonify(api_version=1, error=error), 401
+        options["limit"] = limit
+        rows, stats, failure = _api_v1_history_data(options, passphrase)
+        if failure:
+            response, status = failure
+            return response, status
+        response = jsonify(
+            api_version=1,
+            backend="python",
+            limit=limit,
+            stats=stats,
+            history=[_api_v1_history_row(row, include_plaintext) for row in rows],
+        )
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
     @app.route("/api/v1/history/export")
     def api_v1_export_history():
         options, error = _history_options()
@@ -2347,24 +2457,17 @@ else:
             return jsonify(api_version=1, error="history export limit must be an integer"), 400
         if not 1 <= limit <= 1000:
             return jsonify(api_version=1, error="history export limit must be between 1 and 1000"), 400
+        include_plaintext, error = _api_v1_include_plaintext()
+        if error:
+            return jsonify(api_version=1, error=error), 400
+        passphrase, error = _history_passphrase_for_request(include_plaintext)
+        if error:
+            return jsonify(api_version=1, error=error), 401
         options["limit"] = limit
-        rows, failure = _history_rows(options)
+        rows, _stats, failure = _api_v1_history_data(options, passphrase)
         if failure:
-            response, status = failure
-            payload = response.get_json(silent=True) or {"error": "audit history is temporarily unavailable"}
-            return jsonify(api_version=1, **payload), status
-
-        # Export only the same non-sensitive allowlist as the versioned history API.
-        safe_fields = (
-            "id", "ts_utc", "hash_algo", "target_hash", "method", "found",
-            "attempts", "total_candidates", "elapsed_sec", "rate_hps",
-            "workers", "engine",
-        )
-        history_rows = []
-        for row in rows:
-            source = dict(row)
-            history_rows.append({key: source.get(key) for key in safe_fields})
-
+            return failure
+        history_rows = [_api_v1_history_row(row, include_plaintext) for row in rows]
         response = jsonify(
             api_version=1,
             backend="python",
