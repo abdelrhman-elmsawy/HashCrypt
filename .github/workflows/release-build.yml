@@ -128,7 +128,7 @@ jobs:
       - name: Extract archive
         shell: pwsh
         run: |
-          $archive = Get-ChildItem portable\\*.zip | Select-Object -First 1
+          $archive = Get-ChildItem portable/*.zip | Select-Object -First 1
           if (-not $archive) { throw "Windows portable ZIP was not uploaded" }
           Expand-Archive -LiteralPath $archive.FullName -DestinationPath extracted
           $exe = Get-ChildItem extracted -Filter hashcrypt.exe -Recurse | Select-Object -First 1
