@@ -1,18 +1,12 @@
 use anyhow::{anyhow, Result};
-use blake2::{Blake2b512, Blake2s256};
-use digest::Digest;
-use md4::Md4;
-use md5::Md5;
-use ripemd::Ripemd160;
 use serde::{Deserialize, Serialize};
-use sha1::Sha1;
-use sha2::{Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256};
-use sha3::{Sha3_224, Sha3_256, Sha3_384, Sha3_512};
 use sha_crypt::{password_hash::PasswordVerifier, ShaCrypt};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 pub mod crypto;
+mod legacy_hash_compat;
+pub use legacy_hash_compat::{compute_lm_hash, digest_hex};
 pub mod mutations;
 
 pub const FORMATS: &[&str] = &[
@@ -55,37 +49,6 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         _ => return Err(anyhow!("unsupported Rust hash format: {input}")),
     };
     Ok(FORMATS.iter().copied().find(|item| *item == canonical).unwrap())
-}
-
-pub fn digest_hex(algorithm: &str, value: &[u8]) -> Result<String> {
-    let algorithm = normalize_algorithm(algorithm)?;
-    let digest = match algorithm {
-        "md4" => Md4::digest(value).to_vec(),
-        "md5" => Md5::digest(value).to_vec(),
-        "ntlm" => {
-            let utf16le: Vec<u8> = String::from_utf8_lossy(value)
-                .encode_utf16()
-                .flat_map(u16::to_le_bytes)
-                .collect();
-            Md4::digest(utf16le).to_vec()
-        }
-        "sha1" => Sha1::digest(value).to_vec(),
-        "sha224" => Sha224::digest(value).to_vec(),
-        "sha256" => Sha256::digest(value).to_vec(),
-        "sha384" => Sha384::digest(value).to_vec(),
-        "sha512" => Sha512::digest(value).to_vec(),
-        "sha512_224" => Sha512_224::digest(value).to_vec(),
-        "sha512_256" => Sha512_256::digest(value).to_vec(),
-        "sha3_224" => Sha3_224::digest(value).to_vec(),
-        "sha3_256" => Sha3_256::digest(value).to_vec(),
-        "sha3_384" => Sha3_384::digest(value).to_vec(),
-        "sha3_512" => Sha3_512::digest(value).to_vec(),
-        "ripemd160" => Ripemd160::digest(value).to_vec(),
-        "blake2b" => Blake2b512::digest(value).to_vec(),
-        "blake2s" => Blake2s256::digest(value).to_vec(),
-        _ => return Err(anyhow!("unsupported Rust hash format: {algorithm}")),
-    };
-    Ok(hex::encode(digest))
 }
 
 /// Compute one of the supported pass/salt concatenation formats.
@@ -346,51 +309,6 @@ pub fn search_bcrypt_wordlist(target: &str, words: &[String]) -> Result<SearchRe
 
 pub const MAX_SHA512CRYPT_ROUNDS: u32 = 1_000_000;
 pub const MAX_PHPASS_ROUNDS: u32 = 13;
-
-use des::{
-    cipher::{generic_array::GenericArray, BlockEncrypt, KeyInit},
-    Des,
-};
-
-fn lm_des_key(key: &[u8; 7]) -> [u8; 8] {
-    [
-        key[0] & 0xfe,
-        ((key[0] << 7) | (key[1] >> 1)) & 0xfe,
-        ((key[1] << 6) | (key[2] >> 2)) & 0xfe,
-        ((key[2] << 5) | (key[3] >> 3)) & 0xfe,
-        ((key[3] << 4) | (key[4] >> 4)) & 0xfe,
-        ((key[4] << 3) | (key[5] >> 5)) & 0xfe,
-        ((key[5] << 2) | (key[6] >> 6)) & 0xfe,
-        (key[6] << 1) & 0xfe,
-    ]
-}
-
-/// Compute the legacy LM hash using Passlib-compatible uppercase then CP437 encoding.
-pub fn compute_lm_hash(password: &str) -> Result<String> {
-    let uppercase = password.to_uppercase();
-    let encoded = oem_cp::encode_string_checked(
-        &uppercase,
-        &oem_cp::code_table::ENCODING_TABLE_CP437,
-    )
-    .ok_or_else(|| anyhow!("LM password contains characters not representable in CP437"))?;
-
-    let mut padded = [0u8; 14];
-    let length = encoded.len().min(14);
-    padded[..length].copy_from_slice(&encoded[..length]);
-
-    let magic = *b"KGS!@#$%";
-    let mut digest = [0u8; 16];
-    for (index, chunk) in padded.chunks_exact(7).enumerate() {
-        let key_bytes: [u8; 7] = chunk.try_into().expect("seven-byte LM key chunk");
-        let key = lm_des_key(&key_bytes);
-        let cipher = Des::new_from_slice(&key)
-            .map_err(|error| anyhow!("invalid LM DES key: {error}"))?;
-        let mut block = GenericArray::clone_from_slice(&magic);
-        cipher.encrypt_block(&mut block);
-        digest[index * 8..(index + 1) * 8].copy_from_slice(&block);
-    }
-    Ok(hex::encode(digest))
-}
 
 /// Validate a full LM hash or its first 16-hex-character half.
 pub fn validate_lm_target(target: &str) -> Result<()> {
