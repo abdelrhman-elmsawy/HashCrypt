@@ -73,3 +73,37 @@ body{background:radial-gradient(ellipse at 82% 0%,#ef69650b,transparent 30%),var
 .preview-metrics>div:first-child strong em{font-size:10px;font-style:normal;color:#a6afbd;margin-left:2px}
 .preview-metrics>div:first-child>em{display:block;color:#42c99b;font-style:normal;font-size:7px;letter-spacing:.1em;margin-top:4px}
 @media(max-width:700px){.config-field{padding:6px 7px}.metric-line{padding:6px 0}}
+
+/* Final palette pass: coral for primary actions, green for status */
+.download-section{
+  background:radial-gradient(ellipse at 50% 0%,#ef69650b,transparent 58%),#11151e;
+  border-color:#303744;
+}
+.download-card{background:#171b25;border-color:#303744}
+.button-download,
+.button-download.ready{
+  background:linear-gradient(135deg,#ef7770,#df5d62);
+  border:1px solid #f08078;
+  color:#fff;
+  box-shadow:0 7px 20px #df5d621c;
+}
+.button-download:hover,
+.button-download.ready:hover{
+  background:linear-gradient(135deg,#f1847d,#e66a6e);
+  border-color:#f49a91;
+}
+.button-download.disabled{
+  background:#202530;
+  border-color:#343b48;
+  color:#818b99;
+  box-shadow:none;
+}
+.platform-icon{color:#ef8179}
+.linux-icon{color:#c7b58b}
+.download-card li:before{color:#42c99b}
+.checksum-icon{color:#42c99b;background:#15382f}
+.checksum-row a,.docs-link a,.command-note strong{color:#78dcb6}
+.command-panel{background:#171b25;border-color:#303744}
+.command-tabs{background:#171b25;border-bottom-color:#303744}
+.command-tabs .active{color:#78dcb6}
+.steps-grid code{color:#78dcb6;background:#15382f}
