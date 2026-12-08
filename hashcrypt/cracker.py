@@ -640,10 +640,10 @@ def _wpa_pmkid_target_parameters(target_hash: str):
     if not isinstance(target_hash, str) or len(target_hash) > 512:
         return None
     parts = target_hash.split("*")
-    if len(parts) != 8 or parts[0] != "WPA" or parts[1] != "01":
+    if len(parts) != 9 or parts[0] != "WPA" or parts[1] != "01":
         return None
-    _, _, pmkid_hex, ap_hex, client_hex, ssid_hex, tail1, tail2 = parts
-    if tail1 or tail2:
+    _, _, pmkid_hex, ap_hex, client_hex, ssid_hex, tail1, tail2, tail3 = parts
+    if tail1 or tail2 or tail3:
         return None
     if len(pmkid_hex) != 32 or len(ap_hex) != 12 or len(client_hex) != 12:
         return None
