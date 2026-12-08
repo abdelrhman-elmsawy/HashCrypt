@@ -94,7 +94,7 @@ STRUCTURAL_MARKERS: list[tuple[str, str, float]] = [
                                         "ASP.NET Identity V3",                     0.90),
     (r"^\$scrypt\$ln=\d+,r=\d+,p=\d+\$[^$]+\$[^$]+$",
                                         "scrypt",                                  0.99),
-    (r"^[^:\r\n]+::[^:\r\n]*:[A-Fa-f0-9]{16}:[A-Fa-f0-9]{48}$",
+    (r"^[^:\r\n]+::[^:\r\n]*:[A-Fa-f0-9]{16}(?:[A-Fa-f0-9]{16})?:[A-Fa-f0-9]{48}$",
                                         "NetNTLMv1",                               0.96),
     (r"^[^:\r\n]+::[^:\r\n]*:[A-Fa-f0-9]{16}:[A-Fa-f0-9]{32}:[A-Fa-f0-9]{64,}$",
                                         "NetNTLMv2",                               0.96),
@@ -206,6 +206,8 @@ def analyze_hash(value: str) -> HashAnalysis:
                 "Argon2 (id|i|d)": "argon2",
                 "Drupal 7": "drupal7",
                 "ASP.NET Identity V3": "aspnet_identity_v3",
+                "NetNTLMv1": "netntlmv1",
+                "NetNTLMv2": "netntlmv2",
             }
             analysis.crackable = structural_engines.get(best[0])
             return analysis
