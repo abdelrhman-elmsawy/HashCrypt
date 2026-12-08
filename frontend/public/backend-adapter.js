@@ -10,13 +10,19 @@
     const baseUrl = String(config.baseUrl || "").replace(/\/+$/, "");
     const fetchImpl = config.fetchImpl || root.fetch;
     const token = typeof config.token === "string" ? config.token : null;
+    const historyUnlockTokens = new Map();
 
     if (typeof fetchImpl !== "function") {
       throw new TypeError("A Fetch-compatible function is required");
     }
 
-    async function request(path, method, payload) {
+    async function request(path, method, payload, extraHeaders) {
       const headers = { Accept: "application/json" };
+      if (extraHeaders && typeof extraHeaders === "object") {
+        Object.entries(extraHeaders).forEach(([name, value]) => {
+          if (typeof value === "string" && value) headers[name] = value;
+        });
+      }
       const init = { method: method || "GET", headers };
       if (payload !== undefined) {
         headers["Content-Type"] = "application/json";
@@ -264,7 +270,53 @@
         });
       },
 
-      async getHistory(filters, backend) {
+      async unlockHistory(passphrase, backend) {
+        const selectedBackend = backend || (await readCapabilities()).backend;
+        if (selectedBackend !== "rust" && selectedBackend !== "python") {
+          throw new Error("Unsupported HashCrypt history backend");
+        }
+        if (typeof passphrase !== "string" || passphrase.length < 12 || passphrase.length > 1024) {
+          throw new TypeError("history passphrase must contain 12 to 1024 characters");
+        }
+        const payload = await request("/api/v1/history/unlock", "POST", { passphrase });
+        if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
+            payload.unlocked !== true || typeof payload.session_token !== "string" ||
+            payload.session_token.length < 32 || !Number.isInteger(payload.expires_in_seconds)) {
+          throw new Error("HashCrypt history unlock response has an invalid shape");
+        }
+        historyUnlockTokens.set(selectedBackend, payload.session_token);
+        return Object.freeze({
+          backend: selectedBackend, unlocked: true,
+          expires_in_seconds: payload.expires_in_seconds
+        });
+      },
+
+      async lockHistory(backend) {
+        const selectedBackend = backend || (await readCapabilities()).backend;
+        if (selectedBackend !== "rust" && selectedBackend !== "python") {
+          throw new Error("Unsupported HashCrypt history backend");
+        }
+        const unlockToken = historyUnlockTokens.get(selectedBackend);
+        if (!unlockToken) {
+          throw new Error("History is not unlocked for the selected backend");
+        }
+        const payload = await request(
+          "/api/v1/history/lock", "POST", undefined,
+          { "X-HashCrypt-Unlock-Token": unlockToken }
+        );
+        if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
+            payload.locked !== true) {
+          throw new Error("HashCrypt history lock response has an invalid shape");
+        }
+        historyUnlockTokens.delete(selectedBackend);
+        return Object.freeze({ backend: selectedBackend, locked: true });
+      },
+
+      isHistoryUnlocked(backend) {
+        return historyUnlockTokens.has(backend);
+      },
+
+      async getHistory(filters, backend, includePlaintext) {
         const selectedBackend = backend || (await readCapabilities()).backend;
         if (selectedBackend !== "rust" && selectedBackend !== "python") {
           throw new Error("Unsupported HashCrypt history backend");
@@ -282,10 +334,19 @@
           }
         });
         if (!params.has("limit")) params.set("limit", "25");
-        const path = selectedBackend === "rust" ? "/api/v1/history" : "/history";
-        const payload = await request(path + "?" + params.toString());
-        if (!payload || !Array.isArray(payload.history) ||
-            (selectedBackend === "rust" && payload.api_version !== 1)) {
+        if (includePlaintext === true) params.set("include_plaintext", "true");
+        const unlockToken = includePlaintext === true
+          ? historyUnlockTokens.get(selectedBackend) : null;
+        const headers = unlockToken ? { "X-HashCrypt-Unlock-Token": unlockToken } : undefined;
+        let payload;
+        try {
+          payload = await request("/api/v1/history?" + params.toString(), "GET", undefined, headers);
+        } catch (error) {
+          if (error && error.status === 401 && unlockToken) historyUnlockTokens.delete(selectedBackend);
+          throw error;
+        }
+        if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
+            !Array.isArray(payload.history)) {
           throw new Error("HashCrypt audit history response has an invalid shape");
         }
         const history = payload.history.map((row) => {
@@ -300,6 +361,8 @@
             target_hash: row.target_hash,
             method: typeof row.method === "string" ? row.method : "",
             found: row.found,
+            plaintext: typeof row.plaintext === "string" ? row.plaintext : null,
+            plaintext_encrypted: row.plaintext_encrypted === true,
             attempts: Number.isFinite(Number(row.attempts)) ? Number(row.attempts) : 0,
             total_candidates: Number.isFinite(Number(row.total_candidates)) ? Number(row.total_candidates) : 0,
             elapsed_sec: Number.isFinite(Number(row.elapsed_sec)) ? Number(row.elapsed_sec) : 0,
@@ -316,7 +379,7 @@
         });
       },
 
-      async exportHistory(filters, backend) {
+      async exportHistory(filters, backend, includePlaintext) {
         const selectedBackend = backend || (await readCapabilities()).backend;
         if (selectedBackend !== "rust" && selectedBackend !== "python") {
           throw new Error("Unsupported HashCrypt history backend");
@@ -334,14 +397,25 @@
           }
         });
         if (!params.has("limit")) params.set("limit", "1000");
-        const payload = await request("/api/v1/history/export?" + params.toString());
+        if (includePlaintext === true) params.set("include_plaintext", "true");
+        const unlockToken = includePlaintext === true
+          ? historyUnlockTokens.get(selectedBackend) : null;
+        const headers = unlockToken ? { "X-HashCrypt-Unlock-Token": unlockToken } : undefined;
+        let payload;
+        try {
+          payload = await request("/api/v1/history/export?" + params.toString(), "GET", undefined, headers);
+        } catch (error) {
+          if (error && error.status === 401 && unlockToken) historyUnlockTokens.delete(selectedBackend);
+          throw error;
+        }
         if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
             !Array.isArray(payload.history) || !Number.isInteger(payload.count) ||
             payload.count !== payload.history.length || typeof payload.exported_at !== "string") {
           throw new Error("HashCrypt audit history export has an invalid shape");
         }
         const allowed = ["id", "ts_utc", "hash_algo", "target_hash", "method", "found",
-          "attempts", "total_candidates", "elapsed_sec", "rate_hps", "workers", "engine"];
+          "attempts", "total_candidates", "elapsed_sec", "rate_hps", "workers", "engine",
+          "plaintext", "plaintext_encrypted"];
         const history = payload.history.map((row) => {
           if (!row || !Number.isInteger(row.id) || typeof row.hash_algo !== "string" ||
               typeof row.target_hash !== "string" || typeof row.found !== "boolean") {
