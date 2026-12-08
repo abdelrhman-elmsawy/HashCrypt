@@ -114,6 +114,8 @@ def t_identifier():
         "Django PBKDF2-SHA1": "django_pbkdf2_sha1",
         "Django SHA-1": "django_sha1",
         "Joomla salted MD5": "joomla_md5",
+        "scrypt": "scrypt",
+        "Argon2 (id|i|d)": "argon2",
     }
     for sample, expected in recognition_only_cases:
         result = identifier.analyze_hash(sample)
@@ -259,6 +261,7 @@ def t_engines():
         ("django_pbkdf2_sha1", "django_pbkdf2_sha1"),
         ("django_sha1", "django_sha1"), ("joomla", "joomla_md5"),
         ("joomla_md5", "joomla_md5"),
+        ("scrypt", "scrypt"), ("argon2", "argon2"), ("argon2id", "argon2"),
     ):
         try:
             resolved = cracker.resolve_algorithm(supplied)
@@ -277,6 +280,12 @@ def t_engines():
         ("django_pbkdf2_sha256", "django_pbkdf2_sha256", {"salt": "salt1234", "rounds": 1000}),
         ("django_pbkdf2_sha1", "django_pbkdf2_sha1", {"salt": "salt1234", "rounds": 1000}),
         ("django_sha1", "django_salted_sha1", {"salt": "salt1234"}),
+        ("scrypt", "scrypt", {
+            "salt": "salt1234", "rounds": 15, "block_size": 8, "parallelism": 1,
+        }),
+        ("argon2", "argon2", {
+            "salt": "salt1234", "rounds": 2, "memory_cost": 65536, "parallelism": 2,
+        }),
     )
     for algorithm, handler_name, settings in encoded_cases:
         handler = getattr(passlib_hash, handler_name)
@@ -310,6 +319,20 @@ def t_engines():
     )
     check("SHA-256-crypt rejects encoded rounds above the work-factor ceiling",
           not cracker.validate_hash_target(sha256crypt_over_limit, "sha256crypt"))
+
+    scrypt_cap_target = passlib_hash.scrypt.using(
+        salt="salt1234", rounds=15, block_size=8, parallelism=1,
+    ).hash("hashcrypt-format-test")
+    scrypt_over_limit = scrypt_cap_target.replace("ln=15", "ln=17", 1)
+    check("scrypt rejects excessive memory-cost parameters",
+          not cracker.validate_hash_target(scrypt_over_limit, "scrypt"))
+
+    argon2_cap_target = passlib_hash.argon2.using(
+        salt="salt1234", rounds=2, memory_cost=65536, parallelism=2,
+    ).hash("hashcrypt-format-test")
+    argon2_over_limit = argon2_cap_target.replace("m=65536", "m=131072", 1)
+    check("Argon2 rejects memory cost above 65,536 KiB",
+          not cracker.validate_hash_target(argon2_over_limit, "argon2"))
 
     brute_encoded_target = passlib_hash.md5_crypt.using(
         salt="salt1234"
