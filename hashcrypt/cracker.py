@@ -273,10 +273,15 @@ def _pure_md4(message: bytes) -> bytes:
 
 
 def _md4(data: bytes) -> bytes:
+    """Return MD4 only for legacy MD4/NTLM digest comparison.
+
+    The digest is intentionally weak and is never suitable for credentials,
+    signatures, integrity protection, or newly generated security tokens.
+    """
     try:
-        # Legacy compatibility only: verifies existing MD4/NTLM targets; never stores credentials.
+        # Offline legacy-format verification only; not a security primitive.
         # codeql[py/weak-sensitive-data-hashing]
-        return hashlib.new("md4", data).digest()
+        return hashlib.new("md4", data, usedforsecurity=False).digest()
     except (ValueError, TypeError, AttributeError):
         return _pure_md4(data)
 
