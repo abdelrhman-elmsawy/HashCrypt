@@ -29,7 +29,7 @@ type HmacSha1 = Hmac<Sha1>;
 
 /// HMAC-MD5 used only to verify legacy NetNTLMv2 challenge-response captures.
 pub fn hmac_md5(key: &[u8], value: &[u8]) -> Result<Vec<u8>> {
-    let mut mac = HmacMd5::new_from_slice(key)
+    let mut mac = <HmacMd5 as Mac>::new_from_slice(key)
         .map_err(|_| anyhow!("invalid HMAC-MD5 key"))?;
     mac.update(value);
     Ok(mac.finalize().into_bytes().to_vec())
@@ -37,7 +37,7 @@ pub fn hmac_md5(key: &[u8], value: &[u8]) -> Result<Vec<u8>> {
 
 /// HMAC-SHA1 used only to verify legacy WPA PMKID capture records.
 pub fn hmac_sha1(key: &[u8], value: &[u8]) -> Result<Vec<u8>> {
-    let mut mac = HmacSha1::new_from_slice(key)
+    let mut mac = <HmacSha1 as Mac>::new_from_slice(key)
         .map_err(|_| anyhow!("invalid HMAC-SHA1 key"))?;
     mac.update(value);
     Ok(mac.finalize().into_bytes().to_vec())
