@@ -73,6 +73,31 @@ test("keeps the dashboard usable on a mobile viewport", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Backend capabilities" })).toBeVisible();
 });
 
+test("supports keyboard-operable mobile navigation and Escape dismissal", async ({ page }) => {
+  await mockApi(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+
+  const openButton = page.getByRole("button", { name: "Open navigation" });
+  const sidebar = page.locator("#primary-sidebar");
+  await expect(openButton).toHaveAttribute("aria-expanded", "false");
+  await openButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(sidebar).toBeVisible();
+  await expect(openButton).toHaveAttribute("aria-expanded", "true");
+
+  await page.getByRole("link", { name: "Hash analysis" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(sidebar).toBeHidden();
+  await expect(page.getByRole("button", { name: "Open navigation" })).toBeFocused();
+
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("link", { name: "Hash analysis" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#hash-analysis$/);
+  await expect(sidebar).toBeHidden();
+});
+
 
 test("respects Python read-only job capabilities and missing job identifiers", async ({ page }) => {
   await page.route("**/api/v1/formats", (route) => route.fulfill({

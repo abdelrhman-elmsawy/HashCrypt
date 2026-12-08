@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import AuditJobs from "./AuditJobs.jsx";
 import AuditHistory from "./AuditHistory.jsx";
 import Wordlists from "./Wordlists.jsx";
 import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2 } from "lucide-react";
 const navigation = [{ label: "Overview", icon: Gauge, active: true, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }];
 export default function DashboardShell() {
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mobileNavTriggerRef = useRef(null);
   const [data, setData] = useState({ loading: true, error: "", backend: "", formats: [], jobs: [], capabilities: null });
   const [refreshing, setRefreshing] = useState(false);
   const [wordlist, setWordlist] = useState(null);
@@ -60,13 +62,13 @@ export default function DashboardShell() {
     finally { setHashLoading(false); }
   };
   return <div className="app-shell">
-    <aside className="sidebar">
+    <aside id="primary-sidebar" className={"sidebar" + (mobileNavOpen ? " mobile-open" : "")} onKeyDown={(event) => { if (event.key === "Escape") { setMobileNavOpen(false); mobileNavTriggerRef.current?.focus(); } }}>
       <a className="brand" href="/" aria-label="HashCrypt home"><span className="brand-mark">H</span><span className="brand-name">HashCrypt</span></a>
-      <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (item.active ? " active" : "")} href={item.href} key={item.label} aria-current={item.active ? "page" : undefined}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
-      <div><div className="nav-label">Security</div><nav className="nav-list"><a className="nav-link" href="#security"><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
+      <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (item.active ? " active" : "")} href={item.href} key={item.label} aria-current={item.active ? "page" : undefined} onClick={() => setMobileNavOpen(false)}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
+      <div><div className="nav-label">Security</div><nav className="nav-list"><a className="nav-link" href="#security" onClick={() => setMobileNavOpen(false)}><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
       <div className="sidebar-footer"><strong style={{ color: "#dce7ef" }}>Local-first workspace</strong><br />Audit data stays in your configured environment.</div>
     </aside>
-    <main className="main-area" id="overview"><header className="topbar"><div className="mobile-brand"><span className="brand-mark">H</span>HashCrypt</div><div className="eyebrow">Workspace / Overview</div><div className={data.error ? "status-pill status-warning" : "status-pill"}><span className="status-dot" />{data.loading ? "Connecting…" : data.error ? "Connection issue" : "Connected · " + data.backend}</div></header>
+    <main className="main-area" id="overview"><header className="topbar"><div className="mobile-brand"><span className="mobile-brand-title"><span className="brand-mark">H</span>HashCrypt</span><button ref={mobileNavTriggerRef} className="mobile-nav-toggle" type="button" aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"} aria-expanded={mobileNavOpen} aria-controls="primary-sidebar" onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? "Close" : "Menu"}</button></div><div className="eyebrow">Workspace / Overview</div><div className={data.error ? "status-pill status-warning" : "status-pill"}><span className="status-dot" />{data.loading ? "Connecting…" : data.error ? "Connection issue" : "Connected · " + data.backend}</div></header>
       <section className="content"><div className="page-heading"><div><div className="eyebrow" style={{ marginBottom: 9 }}>SECURITY OPERATIONS</div><h1>Overview</h1><p>Your hash auditing workspace at a glance.</p></div><button className="refresh-button" type="button" onClick={load} disabled={refreshing || data.loading}><RefreshCw size={14} className={refreshing ? "spin" : ""} /> Refresh data</button></div>
         {data.error && <div className="error-banner" role="alert"><AlertCircle size={17} /><span>{data.error} Check that the selected HashCrypt v1 API is reachable.</span></div>}
         <div className="metric-grid" aria-label="Workspace summary"><article className="panel metric"><div className="metric-label">Active audit jobs</div><div className="metric-value">{data.loading ? "…" : data.error ? "—" : activeJobs}</div><div className="metric-note">Queued, running or paused jobs</div></article><article className="panel metric"><div className="metric-label">Supported formats</div><div className="metric-value">{data.loading ? "…" : data.error ? "—" : data.formats.length}</div><div className="metric-note">Reported by the selected backend</div></article><article className="panel metric"><div className="metric-label">Jobs in history</div><div className="metric-value">{data.loading ? "…" : data.error ? "—" : data.jobs.length}</div><div className="metric-note">Available v1 job snapshots</div></article></div>

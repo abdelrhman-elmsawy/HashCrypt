@@ -200,3 +200,31 @@ a { color: inherit; text-decoration: none; }
   .wordlist-library-item, .wordlist-loaded-head { align-items: flex-start; flex-direction: column; }
   .wordlist-actions { width: 100%; }
 }
+
+/* A compact, keyboard-operable navigation drawer for small screens. */
+.mobile-nav-toggle { display: none; align-items: center; justify-content: center; border: 1px solid #304252; border-radius: 9px; background: #14212d; color: #dce7ef; padding: 8px 11px; font-size: 11px; font-weight: 700; cursor: pointer; }
+.mobile-brand-title { display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; }
+@media (max-width: 640px) {
+  .mobile-brand { flex: 1; min-width: 0; justify-content: space-between; gap: 8px; }
+  .mobile-nav-toggle { display: inline-flex; }
+  .topbar > .eyebrow { display: none; }
+  .sidebar.mobile-open {
+    display: flex;
+    position: fixed;
+    z-index: 40;
+    top: 62px;
+    bottom: 0;
+    left: 0;
+    width: min(280px, 85vw);
+    align-items: stretch;
+    padding: 22px 18px;
+    overflow-y: auto;
+    box-shadow: 12px 0 34px #0008;
+  }
+  .sidebar.mobile-open .brand { align-self: flex-start; padding: 0 10px; }
+  .sidebar.mobile-open .brand-name,
+  .sidebar.mobile-open .nav-label,
+  .sidebar.mobile-open .nav-link span,
+  .sidebar.mobile-open .sidebar-footer { display: initial; }
+  .sidebar.mobile-open .nav-link { justify-content: flex-start; }
+}
