@@ -157,7 +157,7 @@ def t_identifier():
     pbkdf2 = identifier.analyze_hash(
         "$pbkdf2-sha256$29000$c2FsdA$Y2hlY2tzdW0")
     check("complete PBKDF2 structure is identified",
-          pbkdf2.best == "PBKDF2")
+          pbkdf2.best == "PBKDF2-SHA256")
     malformed_pbkdf2 = identifier.analyze_hash(
         "$pbkdf2-sha256$not-a-round-count$c2FsdA$Y2hlY2tzdW0")
     check("malformed PBKDF2 rounds are not identified",
