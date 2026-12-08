@@ -1,4 +1,6 @@
 use anyhow::{anyhow, Result};
+use digest::Digest;
+use md5::Md5;
 use serde::{Deserialize, Serialize};
 use sha_crypt::{password_hash::PasswordVerifier, ShaCrypt};
 use std::collections::{HashMap, HashSet};
