@@ -2114,9 +2114,9 @@ else:
                     name not in cracker.ADAPTIVE_ALGOS and name != "lm"
                 ),
                 "candidate_search": True,
-                "supports_hashlist": (
-                    name not in cracker.ADAPTIVE_ALGOS
-                    and name not in cracker.SALTED_ALGORITHMS
+                "supports_hashlist": name not in cracker.ADAPTIVE_ALGOS,
+                "hashlist_target_limit": (
+                    hashlist.MAX_HASHES if name not in cracker.ADAPTIVE_ALGOS else None
                 ),
                 "candidate_limit": (
                     cracker.MAX_ADAPTIVE_CANDIDATES
