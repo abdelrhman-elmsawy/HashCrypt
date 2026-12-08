@@ -313,8 +313,16 @@ fn execute_bruteforce(
         algorithm, target, charset, lengths[0], lengths[1], candidate_budget,
     )?;
     let canonical = hashcrypt_rs::normalize_algorithm(algorithm)?;
-    let target_record = parse_hashlist(&format!("{canonical}:{target}"), None)?
+    let parsed_target = parse_hashlist(&format!("{canonical}:{target}"), None)?
         .into_iter().next().ok_or_else(|| anyhow!("invalid target"))?;
+    let (target_hash, salt_used) = if canonical.ends_with("_pass_salt")
+        || canonical.ends_with("_salt_pass") {
+        let (salt, digest) = parsed_target.target.split_once(':')
+            .ok_or_else(|| anyhow!("salted target must use salt:digest syntax"))?;
+        (digest.to_string(), Some(salt.to_string()))
+    } else {
+        (parsed_target.target.clone(), None)
+    };
     let passphrase = if encrypt_plaintext && !result.matches.is_empty() {
         Some(encryption_passphrase()?)
     } else {
@@ -324,8 +332,8 @@ fn execute_bruteforce(
     let recovered = result.matches.first();
     db::log_audit(
         &connection,
-        &target_record.algorithm,
-        &target_record.target,
+        canonical,
+        &target_hash,
         "bruteforce",
         recovered.is_some(),
         result.attempts,
@@ -335,15 +343,15 @@ fn execute_bruteforce(
         None,
         recovered.map(|item| item.candidate.as_str()),
         passphrase.as_deref(),
-        None,
+        salt_used.as_deref(),
     )?;
     if let Some(item) = recovered {
         println!(
             "[recovered] {}:{} -> {} (candidate #{})",
-            item.algorithm, item.target, item.candidate, item.candidate_index + 1
+            item.algorithm, target_hash, item.candidate, item.candidate_index + 1
         );
     } else {
-        println!("[not recovered] {}:{}", target_record.algorithm, target_record.target);
+        println!("[not recovered] {}:{}", canonical, target_hash);
     }
     println!(
         "{} candidates checked in {:.3}s ({:.1} candidates/s)",
