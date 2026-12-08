@@ -9,24 +9,51 @@
   const windowsFile = document.getElementById("windows-file");
   const linuxFile = document.getElementById("linux-file");
   const checksumLink = document.getElementById("checksum-link");
+  const mobileMenuToggle = document.getElementById("mobile-menu-toggle");
+  const primaryNavigation = document.getElementById("primary-navigation");
+
+  if (mobileMenuToggle && primaryNavigation) {
+    const closeMobileMenu = () => {
+      primaryNavigation.classList.remove("open");
+      mobileMenuToggle.setAttribute("aria-expanded", "false");
+      mobileMenuToggle.setAttribute("aria-label", "Open navigation");
+    };
+
+    mobileMenuToggle.addEventListener("click", () => {
+      const opening = mobileMenuToggle.getAttribute("aria-expanded") !== "true";
+      primaryNavigation.classList.toggle("open", opening);
+      mobileMenuToggle.setAttribute("aria-expanded", String(opening));
+      mobileMenuToggle.setAttribute("aria-label", opening ? "Close navigation" : "Open navigation");
+    });
+
+    primaryNavigation.addEventListener("click", (event) => {
+      if (event.target.closest("a")) closeMobileMenu();
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && primaryNavigation.classList.contains("open")) {
+        closeMobileMenu();
+        mobileMenuToggle.focus();
+      }
+    });
+  }
 
   const fallback = (message) => {
+    status.classList.remove("live");
     status.innerHTML = '<span class="status-dot"></span><span></span>';
     status.querySelector("span:last-child").textContent = message;
     for (const button of [windowsButton, linuxButton]) {
-      button.removeAttribute("href");
-      button.classList.remove("ready");
-      button.classList.add("disabled");
-      button.setAttribute("aria-disabled", "true");
-      button.removeAttribute("target");
-      button.removeAttribute("rel");
+      button.href = releasesUrl;
+      button.target = "_blank";
+      button.rel = "noreferrer";
+      button.classList.remove("ready", "disabled");
+      button.removeAttribute("aria-disabled");
+      button.innerHTML = 'View GitHub Releases <span>↗</span>';
     }
-    windowsButton.textContent = "Release pending";
-    linuxButton.textContent = "Release pending";
-    windowsFile.textContent = "Downloads activate when v2.4.0 is published";
-    linuxFile.textContent = "Downloads activate when v2.4.0 is published";
+    windowsFile.textContent = "Automatic lookup unavailable; choose the latest Windows archive on GitHub Releases.";
+    linuxFile.textContent = "Automatic lookup unavailable; choose the latest Linux archive on GitHub Releases.";
     checksumLink.href = releasesUrl;
-    checksumLink.textContent = "Release page ↗";
+    checksumLink.textContent = "Open GitHub Releases ↗";
   };
 
   fetch(apiUrl, { headers: { Accept: "application/vnd.github+json" } })
@@ -68,5 +95,5 @@
         checksumLink.textContent = "Download SHA-256 ↗";
       }
     })
-    .catch(() => fallback("No published release yet · release assets will appear here automatically"));
+    .catch(() => fallback("GitHub release lookup is unavailable · use the release page for downloads"));
 })();
