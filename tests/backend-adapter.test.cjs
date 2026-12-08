@@ -125,7 +125,15 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
   };
   const adapter = createBackendAdapter({ fetchImpl });
   const created = await adapter.createJob({
-    algorithm: "sha256", target: "abc", candidates: ["one", "two"]
+    algorithm: "sha256", target: "abc", candidates: ["one", "two"],
+    rules: ["capitalize", "append-years"], max_candidates: 50000
+  });
+  const createCall = calls.find((call) =>
+    call.url.endsWith("/api/v1/jobs") && call.init.method === "POST"
+  );
+  assert.deepEqual(JSON.parse(createCall.init.body), {
+    algorithm: "sha256", target: "abc", candidates: ["one", "two"],
+    rules: ["capitalize", "append-years"], max_candidates: 50000
   });
   assert.equal(created.id, "job-1");
   assert.deepEqual(created.progress, { completed: 0, total: 2, percent: 0 });
