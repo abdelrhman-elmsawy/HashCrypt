@@ -22,7 +22,9 @@ HashCrypt 2.3.0 is a feature release for Windows x64 and Linux x86_64.
 - The Dashboard keeps wordlist and hashlist file access inside server-indexed trusted directories.
 - Audit plaintext remains excluded unless explicitly enabled; hashlist entries are recorded as individual audit rows.
 - CI tests cover salted, LM, adaptive and hashlist paths across Python 3.9–3.13 and Windows compatibility jobs.
-- Portable builds are smoke-tested for version output, identification, multiprocessing, and local Dashboard startup.
+- Portable builds are smoke-tested for version output, identification, multiprocessing, adaptive bcrypt, launcher behavior, Dashboard health/assets, and first-run audit database creation.
+- The Windows and Linux archives are downloaded, extracted, and re-tested on fresh runners; the audit database is verified to live outside the application folder and remain present after the Dashboard stops.
+- Portable upgrade/removal behavior is documented in the included README: replace application files to upgrade, and remove the extracted folder to uninstall while retaining per-user audit data unless the user separately deletes it.
 
 ## Important notes
 
