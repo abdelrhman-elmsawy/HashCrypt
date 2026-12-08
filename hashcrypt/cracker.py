@@ -90,7 +90,7 @@ EXTENDED_ALGOS = {
     "md5crypt", "sha256crypt", "pbkdf2_sha1", "pbkdf2_sha256",
     "pbkdf2_sha512", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
     "django_sha1", "joomla_md5", "scrypt", "argon2", "drupal7",
-    "aspnet_identity_v3", "netntlmv2", "netntlmv1",
+    "aspnet_identity_v3", "netntlmv2", "netntlmv1", "wpa_pmkid",
 }
 ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"} | EXTENDED_ALGOS
 SLOW_ALGOS = ADAPTIVE_ALGOS | {"lm"}
@@ -143,6 +143,7 @@ FRIENDLY_NAMES: dict[str, str] = {
     "aspnet_identity_v3": "ASP.NET Identity V3",
     "netntlmv2": "NetNTLMv2",
     "netntlmv1": "NetNTLMv1",
+    "wpa_pmkid": "WPA/WPA2 PMKID (22000)",
     "crc32": "CRC32",
 }
 
@@ -215,6 +216,8 @@ def resolve_algorithm(name: str) -> str:
         "aspnet": "aspnet_identity_v3",
         "netntlmv2": "netntlmv2",
         "netntlmv1": "netntlmv1",
+        "wpapmkid": "wpa_pmkid",
+        "wpa": "wpa_pmkid",
     }
 
     key = aliases.get(compact)
@@ -632,6 +635,46 @@ def _verify_netntlmv2_candidate(candidate: str, target_hash: str) -> bool:
     return hmac.compare_digest(actual_proof, expected_proof)
 
 
+def _wpa_pmkid_target_parameters(target_hash: str):
+    """Parse a bounded Hashcat 22000 PMKID record (WPA*01*)."""
+    if not isinstance(target_hash, str) or len(target_hash) > 512:
+        return None
+    parts = target_hash.split("*")
+    if len(parts) != 8 or parts[0] != "WPA" or parts[1] != "01":
+        return None
+    _, _, pmkid_hex, ap_hex, client_hex, ssid_hex, tail1, tail2 = parts
+    if tail1 or tail2:
+        return None
+    if len(pmkid_hex) != 32 or len(ap_hex) != 12 or len(client_hex) != 12:
+        return None
+    if not 2 <= len(ssid_hex) <= 64 or len(ssid_hex) % 2:
+        return None
+    if any(ch not in "0123456789abcdefABCDEF"
+           for ch in pmkid_hex + ap_hex + client_hex + ssid_hex):
+        return None
+    return (
+        bytes.fromhex(pmkid_hex),
+        bytes.fromhex(ap_hex),
+        bytes.fromhex(client_hex),
+        bytes.fromhex(ssid_hex),
+    )
+
+
+def _verify_wpa_pmkid_candidate(candidate: str, target_hash: str) -> bool:
+    parameters = _wpa_pmkid_target_parameters(target_hash)
+    if parameters is None:
+        return False
+    expected_pmkid, ap_mac, client_mac, ssid = parameters
+    password = candidate.encode("utf-8", "surrogatepass")
+    if not 8 <= len(password) <= 63:
+        return False
+    pmk = hashlib.pbkdf2_hmac("sha1", password, ssid, 4096, dklen=32)
+    actual = hmac.new(
+        pmk, b"PMK Name" + ap_mac + client_mac, hashlib.sha1,
+    ).digest()[:16]
+    return hmac.compare_digest(actual, expected_pmkid)
+
+
 def _adaptive_handler(algorithm: str):
     """Load optional Passlib verifiers only when encoded formats are selected."""
     if algorithm not in _ADAPTIVE_HANDLERS:
@@ -710,6 +753,8 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
                 return _netntlmv2_target_parameters(target_hash) is not None
             if algorithm == "netntlmv1":
                 return _netntlmv1_target_parameters(target_hash) is not None
+            if algorithm == "wpa_pmkid":
+                return _wpa_pmkid_target_parameters(target_hash) is not None
             handler = _adaptive_handler(algorithm)
             try:
                 if not handler.identify(target_hash):
@@ -769,6 +814,8 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
         return _verify_netntlmv2_candidate(candidate, target_hash)
     if algorithm == "netntlmv1":
         return _verify_netntlmv1_candidate(candidate, target_hash)
+    if algorithm == "wpa_pmkid":
+        return _verify_wpa_pmkid_candidate(candidate, target_hash)
     if algorithm in ADAPTIVE_ALGOS:
         handler = _adaptive_handler(algorithm)
         try:
