@@ -86,8 +86,18 @@ pub fn salted_digest_hex(algorithm: &str, value: &str, salt: &str) -> Result<Str
 }
 
 pub fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -> Result<bool> {
-    let expected = target.trim().to_ascii_lowercase();
-    Ok(digest_hex(algorithm, candidate.as_bytes())? == expected)
+    let canonical = normalize_algorithm(algorithm)?;
+    let target = target.trim();
+    if canonical.ends_with("_pass_salt") || canonical.ends_with("_salt_pass") {
+        let (salt, expected) = target.split_once(':')
+            .ok_or_else(|| anyhow!("salted target must use salt:digest syntax"))?;
+        if salt.is_empty() || expected.len() != expected_hex_len(canonical)?
+            || !expected.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Ok(false);
+        }
+        return Ok(salted_digest_hex(canonical, candidate, salt)? == expected.to_ascii_lowercase());
+    }
+    Ok(digest_hex(canonical, candidate.as_bytes())? == target.to_ascii_lowercase())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -142,13 +152,23 @@ pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Ve
         } else {
             return Err(anyhow!("line {} has no algorithm prefix", line_number + 1));
         };
-        if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass") {
-            return Err(anyhow!("salted formats require an explicit salt and are not yet supported by hashlist search"));
-        }
-        let target = target.to_ascii_lowercase();
-        if target.len() != expected_hex_len(algorithm)? || !target.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(anyhow!("line {} contains an invalid {algorithm} digest", line_number + 1));
-        }
+        let is_salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
+        let target = if is_salted {
+            let (salt, digest) = target.split_once(':')
+                .ok_or_else(|| anyhow!("line {} requires salt:digest syntax for {algorithm}", line_number + 1))?;
+            if salt.is_empty() || digest.len() != expected_hex_len(algorithm)?
+                || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(anyhow!("line {} contains an invalid salted {algorithm} target", line_number + 1));
+            }
+            format!("{salt}:{}", digest.to_ascii_lowercase())
+        } else {
+            let normalized = target.to_ascii_lowercase();
+            if normalized.len() != expected_hex_len(algorithm)?
+                || !normalized.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(anyhow!("line {} contains an invalid {algorithm} digest", line_number + 1));
+            }
+            normalized
+        };
         let item = HashTarget { algorithm: algorithm.to_string(), target };
         if seen.insert((item.algorithm.clone(), item.target.clone())) {
             targets.push(item);
@@ -179,11 +199,22 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
         let active_algorithms: HashSet<String> = unmatched.iter().map(|(a, _)| a.clone()).collect();
         let mut computed = HashMap::new();
         for algorithm in active_algorithms {
+            if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass") {
+                continue;
+            }
             computed.insert(algorithm.clone(), digest_hex(&algorithm, candidate.as_bytes())?);
         }
-        let found: Vec<(String, String)> = unmatched.iter()
-            .filter(|(algorithm, target)| computed.get(algorithm).map(|d| d == target).unwrap_or(false))
-            .cloned().collect();
+        let mut found = Vec::new();
+        for (algorithm, target) in &unmatched {
+            let matched = if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass") {
+                verify_candidate(algorithm, candidate, target)?
+            } else {
+                computed.get(algorithm).map(|digest| digest == target).unwrap_or(false)
+            };
+            if matched {
+                found.push((algorithm.clone(), target.clone()));
+            }
+        }
         for (algorithm, target) in found {
             unmatched.remove(&(algorithm.clone(), target.clone()));
             matches.push(HashMatch {
@@ -677,7 +708,7 @@ pub fn search_bruteforce(
     for index in 0..total {
         let candidate = brute_force_candidate_at(index, &characters, min_length, max_length)?;
         attempts += 1;
-        if digest_hex(algorithm, candidate.as_bytes())? == *target {
+        if verify_candidate(algorithm, &candidate, target)? {
             matches.push(HashMatch {
                 algorithm: algorithm.to_string(),
                 target: target.clone(),
