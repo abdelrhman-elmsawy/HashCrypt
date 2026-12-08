@@ -485,6 +485,8 @@ def _verify_drupal7_candidate(candidate: str, target_hash: str) -> bool:
 
 def _aspnet_identity_v3_parameters(target_hash: str):
     """Parse and bound ASP.NET Identity V3's Base64 PBKDF2 payload."""
+    if not isinstance(target_hash, str) or not 1 <= len(target_hash) <= 256:
+        return None
     try:
         payload = base64.b64decode(target_hash, validate=True)
     except (ValueError, TypeError):
