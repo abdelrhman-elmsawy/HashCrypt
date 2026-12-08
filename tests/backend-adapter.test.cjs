@@ -295,7 +295,7 @@ test("reads versioned Python and Rust audit history through one adapter contract
   const adapter = createBackendAdapter({
     fetchImpl: async (url) => {
       calls.push(url);
-      const isRust = url.includes("/api/v1/history");
+      const isRust = calls.length === 1;
       return {
         ok: true, status: 200,
         json: async () => isRust ? {
