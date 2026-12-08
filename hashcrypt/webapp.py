@@ -2347,6 +2347,8 @@ else:
         passphrase = payload.get("passphrase") if isinstance(payload, dict) else None
         if not isinstance(passphrase, str) or not passphrase:
             return jsonify(api_version=1, error="passphrase is required"), 400
+        if len(passphrase) < 12:
+            return jsonify(api_version=1, error="history passphrase must contain at least 12 characters"), 400
         if len(passphrase) > 1024:
             return jsonify(api_version=1, error="history passphrase is too long"), 400
         db = None
