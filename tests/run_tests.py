@@ -252,9 +252,13 @@ def t_engines():
         ("pbkdf2_sha1", "pbkdf2_sha1"),
         ("pbkdf2_sha256", "pbkdf2_sha256"),
         ("pbkdf2_sha512", "pbkdf2_sha512"),
+        ("PBKDF2-HMAC-SHA1", "pbkdf2_sha1"),
+        ("PBKDF2-HMAC-SHA256", "pbkdf2_sha256"),
+        ("PBKDF2-HMAC-SHA512", "pbkdf2_sha512"),
         ("django_pbkdf2_sha256", "django_pbkdf2_sha256"),
         ("django_pbkdf2_sha1", "django_pbkdf2_sha1"),
-        ("django_sha1", "django_sha1"), ("joomla_md5", "joomla_md5"),
+        ("django_sha1", "django_sha1"), ("joomla", "joomla_md5"),
+        ("joomla_md5", "joomla_md5"),
     ):
         try:
             resolved = cracker.resolve_algorithm(supplied)
