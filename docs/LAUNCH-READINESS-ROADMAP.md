@@ -1,16 +1,17 @@
 # HashCrypt launch readiness roadmap
 
 Last reviewed: 2026-12-08
-Base: `main` at `df2ee1ba58585ce668e088b6eb1718c642bc250a` (automated release metadata validation wired into CI and portable builds)
-Latest CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964021912 (11/11 jobs successful)
-Latest portable verification: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964022039 (Windows/Linux builds and clean-runner checks successful)
+Release: [HashCrypt v2.3.0](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.3.0) — published 2026-12-08
+Release commit: `08b49367f90afa6beb2cb38f7434f836e49f5b46`
+Final CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964957420 (11/11 jobs successful)
+Final portable builds, clean-runner verification, checksum generation/validation, and publication: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964957396 (all 5 jobs successful)
 Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
 - Full CI passed on `df2ee1ba` (2026-12-08): Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile browser tests, source/wheel distribution builds, and release metadata consistency validation. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964021912 (11/11 jobs successful).
 - Portable release workflow passed on `df2ee1ba`: Windows x64 and Linux x86_64 executables built; bundled CLI/dashboard smoke tests passed; both uploaded archives were downloaded, extracted, and re-tested on fresh Windows and Linux runners. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964022039 (4 build/verification jobs successful; publish job skipped because this was a verification run).
-- GitHub Actions produced Windows and Linux build artifacts with artifact-level SHA-256 digests; the release workflow will independently checksum the actual distributable archives and verify the checksum manifest before publishing.
+- GitHub Actions produced Windows and Linux build artifacts with artifact-level SHA-256 digests. The release workflow independently generated SHA-256 checksums for both final distributable archives and the provenance manifest, verified the checksum manifest, then published all four assets.
 - The release metadata checker validates the Python version across `pyproject.toml`, `hashcrypt/__init__.py`, `README.md`, `README-RELEASE.md`, and `RELEASE-NOTES.md`, and validates SemVer independently for Rust and frontend packages. It is enforced by both CI and portable build workflows.
 - Portable smoke verification checks first-run audit database creation under the configured external user-data directory, the expected SQLite tables, and data-file survival after the dashboard process exits. The Windows test explicitly closes SQLite handles before temporary-directory cleanup.
 - The release is a portable console application, not a native system installer. Upgrade means replacing the extracted app files while preserving the per-user data directory; removal means deleting the extracted app folder, with user data retained unless separately removed. These semantics are documented in `README-RELEASE.md`.
@@ -49,7 +50,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
 - [x] Prepare release notes/changelog and verify the Python package version (`pyproject.toml` and `hashcrypt/__init__.py` both `2.3.0`), README version, and portable release documentation. Frontend and Rust package versions remain independently `0.1.0`.
 - [x] Add automated cross-file version consistency checks, including independent Cargo/frontend SemVer validation; enforced in CI and portable build workflows.
 - [x] Generate SHA-256 checksums for both distributable archives and verify the checksum manifest before release publication; attach a build provenance manifest identifying the source commit and workflow run.
-- [ ] Verify the published GitHub Release contains the exact Windows/Linux archives, checksum file, provenance manifest, and correct source tag.
+- [x] Verify published GitHub Release `v2.3.0` is immutable, targets the release commit, and contains both platform archives, `SHA256SUMS.txt`, and `BUILD-PROVENANCE.txt`. Publication workflow completed successfully after clean-runner verification and checksum validation: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964957396.
 - [x] Document supported OS/architectures, portable (non-installer) behavior, local-only dashboard/API constraints, limitations, and authorized-use workflows in the README and release guide.
 - [ ] Keep remote Rust hosting disabled until independently reviewed TLS/reverse-proxy and token rotation design is implemented.
 
