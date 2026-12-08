@@ -482,6 +482,8 @@ def t_engines():
           cracker.validate_hash_target(wpa_target, "wpa_pmkid"))
     check("WPA PMKID verifies its passphrase",
           cracker.verify_candidate(wpa_password, wpa_target, "wpa_pmkid"))
+    check("WPA PMKID accepts a raw 64-hex pre-shared key",
+          cracker.verify_candidate(wpa_pmk.hex(), wpa_target, "wpa_pmkid"))
     check("WPA PMKID rejects an incorrect passphrase",
           not cracker.verify_candidate(
               "incorrect-passphrase", wpa_target, "wpa_pmkid",
