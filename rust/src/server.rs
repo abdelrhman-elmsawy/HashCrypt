@@ -2019,6 +2019,8 @@ mod tests {
     use axum::{body::{to_bytes, Body}, http::Request};
     use tower::ServiceExt;
 
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn wordlist_library_stores_lists_with_safe_names_and_deletes_by_opaque_id() {
         let directory = tempfile::tempdir().unwrap();
@@ -2125,7 +2127,6 @@ mod tests {
 
     #[tokio::test]
     async fn v1_history_unlock_session_decrypts_only_explicitly_requested_rows() {
-        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = ENV_LOCK.lock().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
@@ -3339,7 +3340,6 @@ mod tests {
     async fn api_recovers_interrupted_job_checkpoint_after_server_restart() {
         // Serialize environment changes because the API resolves its durable DB
         // location through HASHCRYPT_DATA_DIR.
-        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = ENV_LOCK.lock().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
