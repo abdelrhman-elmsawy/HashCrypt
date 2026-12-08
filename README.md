@@ -550,7 +550,7 @@ For a feature-by-feature comparison with the reference Hash-Cracker project, inc
 - Argon2id, PBKDF2 variants, md5crypt, sha256crypt, yescrypt, Django/Drupal/Joomla/ASP.NET password records, scrypt, NetNTLM, Kerberos 5, and WPA capture strings are recognized for identification only; recognition does not mean the built-in engine can verify or search them. bcrypt, sha512crypt, and phpass require the optional adaptive extra and are restricted to bounded single-target searches.
 - Dictionary files are loaded into memory and de-duplicated before searching. Very large wordlists may require substantial RAM.
 - In the current implementation, dictionary mode uses multiprocessing when `-p` is supplied; without `-p`, it processes its chunks sequentially. Brute-force mode uses threads by default and can use processes with `-p`.
-- The default full-featured CLI and dashboard still use the Python engine. A separate experimental Rust crate is available under `rust/`, but it does not yet have feature parity or Python-compatible encrypted-plaintext storage. Performance varies by algorithm, machine, and execution mode; no fixed figure is guaranteed.
+- The default full-featured CLI and dashboard still use the Python engine. A separate experimental Rust crate is available under `rust/`, and it now interoperates with Python's HCPT v1 AES-256-GCM encrypted-audit envelope, but it does not yet have full feature parity. Performance varies by algorithm, machine, and execution mode; no fixed figure is guaranteed.
 - GPU acceleration is not implemented.
 
 ## Security and Privacy
