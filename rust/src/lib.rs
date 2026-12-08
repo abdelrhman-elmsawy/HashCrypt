@@ -821,6 +821,35 @@ mod tests {
     }
 
     #[test]
+    fn salted_targets_work_in_hashlist_and_bruteforce_search() {
+        let salt = "pepper";
+        let candidate = "ab";
+        let digest = salted_digest_hex("sha256_pass_salt", candidate, salt).unwrap();
+        let input = format!("sha256_pass_salt:{salt}:{digest}");
+        let targets = parse_hashlist(&input, None).unwrap();
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].target, format!("{salt}:{digest}"));
+
+        let words = vec!["wrong".to_string(), candidate.to_string()];
+        let list_result = search_hashlist(&targets, &words).unwrap();
+        assert_eq!(list_result.matches.len(), 1);
+        assert_eq!(list_result.matches[0].candidate, candidate);
+
+        let brute_result = search_bruteforce(
+            "sha256_pass_salt", &format!("{salt}:{digest}"), "ab", 1, 2, 6,
+        ).unwrap();
+        assert_eq!(brute_result.matches.len(), 1);
+        assert_eq!(brute_result.matches[0].candidate, candidate);
+    }
+
+    #[test]
+    fn salted_hashlist_rejects_missing_or_malformed_salt_fields() {
+        let digest = digest_hex("sha256", b"candidate").unwrap();
+        assert!(parse_hashlist(&format!("sha256_pass_salt:{digest}"), None).is_err());
+        assert!(parse_hashlist("sha256_pass_salt::not-a-digest", None).is_err());
+    }
+
+    #[test]
     fn every_advertised_format_produces_a_well_formed_digest() {
         for algorithm in FORMATS {
             if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass") {
