@@ -193,6 +193,15 @@ def analyze_hash(value: str) -> HashAnalysis:
                 "bcrypt": "bcrypt",
                 "phpass": "phpass",
                 "SHA-512 crypt (Unix $6$)": "sha512crypt",
+                "MD5 crypt (md5crypt, Unix $1$)": "md5crypt",
+                "SHA-256 crypt (Unix $5$)": "sha256crypt",
+                "PBKDF2-SHA1": "pbkdf2_sha1",
+                "PBKDF2-SHA256": "pbkdf2_sha256",
+                "PBKDF2-SHA512": "pbkdf2_sha512",
+                "Django PBKDF2-SHA256": "django_pbkdf2_sha256",
+                "Django PBKDF2-SHA1": "django_pbkdf2_sha1",
+                "Django SHA-1": "django_sha1",
+                "Joomla salted MD5": "joomla_md5",
             }
             analysis.crackable = structural_engines.get(best[0])
             return analysis
