@@ -8,6 +8,12 @@ use std::time::Instant;
 
 pub mod crypto;
 mod legacy_hash_compat;
+/// Legacy digest entry points for compatibility and offline hash-format analysis only.
+///
+/// **Security warning:** MD4, MD5, SHA-1, RIPEMD-160, and LM are weak legacy
+/// algorithms. Their outputs must never be used for password storage, authentication,
+/// signatures, integrity protection, or newly generated security tokens. Use
+/// `crypto` for security-sensitive storage and encryption.
 pub use legacy_hash_compat::{compute_lm_hash, digest_hex};
 pub mod mutations;
 

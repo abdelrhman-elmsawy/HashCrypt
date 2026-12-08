@@ -1,8 +1,15 @@
 //! Compatibility-only digest implementations used to verify legacy hash formats.
 //!
-//! This module is intentionally isolated from authentication, password storage,
-//! integrity checks, encryption, and network/file handling. Do not reuse these
-//! functions to protect newly created credentials or application data.
+//! Algorithms such as MD4, MD5, SHA-1, RIPEMD-160, and LM/DES are intentionally
+//! weak and are retained solely so HashCrypt can recognize and compare existing
+//! legacy digests during authorized offline audits. They are not acceptable for
+//! password storage, authentication, signatures, integrity protection, encryption,
+//! or any newly generated security token. New security-sensitive operations must
+//! use the dedicated modern primitives in `crypto` (AES-256-GCM and PBKDF2-HMAC-SHA256).
+//!
+//! Keep this module isolated from credential storage, authentication, integrity
+//! decisions, encryption, and network/file handling. Do not add callers that use
+//! these functions to protect newly created credentials or application data.
 
 use anyhow::{anyhow, Result};
 use blake2::{Blake2b512, Blake2s256};

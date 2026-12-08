@@ -55,6 +55,8 @@ python_text = PY_CRACKER.read_text(encoding="utf-8")
 md4_calls = list(re.finditer(r"""hashlib\.new\(\s*["']md4["']""", python_text))
 if len(md4_calls) != 1:
     fail(f"expected exactly one Python MD4 provider call, found {len(md4_calls)}")
+if "usedforsecurity=False" not in python_text[md4_calls[0].start():python_text.find(chr(10), md4_calls[0].start())]:
+    fail("the Python MD4 compatibility call must explicitly set usedforsecurity=False")
 call = md4_calls[0]
 line_start = python_text.rfind("\n", 0, call.start()) + 1
 prefix = python_text[:line_start]
