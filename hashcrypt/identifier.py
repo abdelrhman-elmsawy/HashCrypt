@@ -94,8 +94,6 @@ STRUCTURAL_MARKERS: list[tuple[str, str, float]] = [
                                         "ASP.NET Identity V3",                     0.90),
     (r"^\$scrypt\$ln=\d+,r=\d+,p=\d+\$[^$]+\$[^$]+$",
                                         "scrypt",                                  0.99),
-    (r"^\$argon2id\$(?:v=\d+\$)?m=\d+,t=\d+,p=\d+\$[^$]+\$[^$]+$",
-                                        "Argon2id",                                0.99),
     (r"^[^:\r\n]+::[^:\r\n]*:[A-Fa-f0-9]{16}:[A-Fa-f0-9]{48}$",
                                         "NetNTLMv1",                               0.96),
     (r"^[^:\r\n]+::[^:\r\n]*:[A-Fa-f0-9]{32}:[A-Fa-f0-9]{32,}$",
