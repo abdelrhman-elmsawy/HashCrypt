@@ -124,6 +124,36 @@
         });
       },
 
+      async mutate(words, rules, maxCandidates) {
+        if (!Array.isArray(words) || words.length < 1 || words.length > 10000 ||
+            !words.every((word) => typeof word === "string")) {
+          throw new TypeError("words must be an array of 1 to 10000 strings");
+        }
+        if (!Array.isArray(rules) || !rules.every((rule) => typeof rule === "string")) {
+          throw new TypeError("rules must be an array of strings");
+        }
+        const payload = { words, rules };
+        if (maxCandidates !== undefined) {
+          if (!Number.isInteger(maxCandidates) || maxCandidates < 1 || maxCandidates > 50000) {
+            throw new RangeError("maxCandidates must be between 1 and 50000");
+          }
+          payload.max_candidates = maxCandidates;
+        }
+        const result = validateEnvelope(await request("/api/v1/mutate", "POST", payload));
+        if (!Array.isArray(result.rules) || !result.rules.every((rule) => typeof rule === "string") ||
+            !Array.isArray(result.candidates) ||
+            !result.candidates.every((candidate) => typeof candidate === "string") ||
+            !Number.isInteger(result.candidate_count) ||
+            result.candidate_count !== result.candidates.length) {
+          throw new Error("HashCrypt mutation response has an invalid shape");
+        }
+        return Object.freeze({
+          rules: Object.freeze(result.rules.slice()),
+          candidate_count: result.candidate_count,
+          candidates: Object.freeze(result.candidates.slice())
+        });
+      },
+
       async identify(hash) {
         if (typeof hash !== "string" || !hash.trim()) {
           throw new TypeError("hash must be a non-empty string");
