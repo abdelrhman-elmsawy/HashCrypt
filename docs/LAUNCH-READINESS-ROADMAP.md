@@ -63,3 +63,12 @@ All P0 engineering gates are verified for the published Python-led portable rele
 
 - Python-led stable portable release v2.3.0 was published on 2026-12-08; portable build verification, checksum validation, provenance generation, and publication completed successfully.
 - Full 43-format Python/Rust parity and comprehensive UI/API parity: a multi-week effort, depending on format compatibility findings and coverage depth.
+
+
+## Integration continuation — 2026-12-08
+
+- Latest security-boundary CI run `47971560103` passed all 11/11 jobs on commit `685d501771c5c8d28e10747a83e16f574d0b4827`, including Rust tests on Ubuntu and Windows, Python 3.9–3.13, Windows Python compatibility, frontend build/browser tests, release distribution builds, and the legacy-crypto boundary guard.
+- This successful CI validates the current code and its guardrails; it does not close the P1 feature-parity items above or establish that CodeQL alerts are resolved.
+- Repository review found no open pull requests or issues. Several long-lived branches have diverged substantially from `main`; they are not safe to merge wholesale. Future work should be applied as small, reviewed commits directly to `main`, with CI required after each coherent change.
+- Current integration priorities: (1) make format capability metadata consistent across Python, Rust, and the frontend adapter; (2) define and test shared mutation/job capability contracts; (3) close the documented Python/Rust hashlist, adaptive/salted, history, and checkpoint differences; (4) add end-to-end frontend coverage for those flows; (5) implement missing candidate-search formats only with vetted encodings, resource limits, shared known-answer vectors, and negative tests.
+- No new release was published by this continuation. The published v2.3.0 remains the current release until a separate release request and release-gate review.
