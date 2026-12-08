@@ -108,12 +108,76 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  verify-windows-clean-runner:
+    name: Windows clean-runner portable verification
+    needs: [windows]
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Download Windows portable archive
+        uses: actions/download-artifact@v8
+        with:
+          name: hashcrypt-windows-x64
+          path: portable
+      - name: Extract archive
+        shell: pwsh
+        run: |
+          $archive = Get-ChildItem portable\\*.zip | Select-Object -First 1
+          if (-not $archive) { throw "Windows portable ZIP was not uploaded" }
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath extracted
+          $exe = Get-ChildItem extracted -Filter hashcrypt.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "hashcrypt.exe is missing from the portable archive" }
+          "BUNDLE_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Install only the smoke-test verifier dependency
+        run: python -m pip install "passlib[bcrypt]>=1.9.6,<2"
+      - name: Verify extracted Windows archive on a fresh runner
+        run: python packaging/smoke_test_bundle.py "$env:BUNDLE_EXE"
+
+  verify-linux-clean-runner:
+    name: Linux clean-runner portable verification
+    needs: [linux]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Download Linux portable archive
+        uses: actions/download-artifact@v8
+        with:
+          name: hashcrypt-linux-x86_64
+          path: portable
+      - name: Extract archive
+        shell: bash
+        run: |
+          archive="$(find portable -maxdepth 1 -name '*.tar.gz' -print -quit)"
+          test -n "$archive"
+          mkdir extracted
+          tar -xzf "$archive" -C extracted
+          executable="$(find extracted -type f -name hashcrypt -print -quit)"
+          test -n "$executable"
+          test -x "$executable"
+          echo "BUNDLE_EXE=$executable" >> "$GITHUB_ENV"
+      - name: Install only the smoke-test verifier dependency
+        run: python -m pip install "passlib[bcrypt]>=1.9.6,<2"
+      - name: Verify extracted Linux archive on a fresh runner
+        run: python packaging/smoke_test_bundle.py "$BUNDLE_EXE"
+
   publish-assets:
     name: Publish HashCrypt release and attach platform binaries
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: publish HashCrypt v'))
-    needs: [windows, linux]
+    needs: [windows, linux, verify-windows-clean-runner, verify-linux-clean-runner]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
