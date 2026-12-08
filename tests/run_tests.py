@@ -104,10 +104,22 @@ def t_identifier():
         ("$krb5asrep$23$user@REALM:" + "a" * 64, "Kerberos 5 AS-REP"),
         ("WPA*01*" + "a" * 32 + "*" + "b" * 12 + "*" + "c" * 12 + "*ssid*", "WPA/WPA2 capture (22000)"),
     ]
+    newly_searchable = {
+        "MD5 crypt (md5crypt, Unix $1$)": "md5crypt",
+        "SHA-256 crypt (Unix $5$)": "sha256crypt",
+        "PBKDF2-SHA1": "pbkdf2_sha1",
+        "PBKDF2-SHA256": "pbkdf2_sha256",
+        "PBKDF2-SHA512": "pbkdf2_sha512",
+        "Django PBKDF2-SHA256": "django_pbkdf2_sha256",
+        "Django PBKDF2-SHA1": "django_pbkdf2_sha1",
+        "Django SHA-1": "django_sha1",
+        "Joomla salted MD5": "joomla_md5",
+    }
     for sample, expected in recognition_only_cases:
         result = identifier.analyze_hash(sample)
-        check(f"recognition-only format identified: {expected}",
-              result.best == expected and result.crackable is None,
+        expected_engine = newly_searchable.get(expected)
+        check(f"format identification and capability: {expected}",
+              result.best == expected and result.crackable == expected_engine,
               f"got {result.best}, crackable={result.crackable}")
 
     # Matching digest length without a hexadecimal digest must not select
@@ -243,6 +255,62 @@ def t_engines():
             resolved = None
         check(f"algorithm alias {supplied} resolves",
               resolved == expected, f"got {resolved}")
+    # Encoded password formats are search-only and use vetted Passlib handlers.
+    from passlib import hash as passlib_hash
+    encoded_cases = (
+        ("md5crypt", "md5_crypt", {"salt": "salt1234"}),
+        ("sha256crypt", "sha256_crypt", {"salt": "salt1234", "rounds": 1000}),
+        ("pbkdf2_sha1", "pbkdf2_sha1", {"salt": "salt1234", "rounds": 1000}),
+        ("pbkdf2_sha256", "pbkdf2_sha256", {"salt": "salt1234", "rounds": 1000}),
+        ("pbkdf2_sha512", "pbkdf2_sha512", {"salt": "salt1234", "rounds": 1000}),
+        ("django_pbkdf2_sha256", "django_pbkdf2_sha256", {"salt": "salt1234", "rounds": 1000}),
+        ("django_pbkdf2_sha1", "django_pbkdf2_sha1", {"salt": "salt1234", "rounds": 1000}),
+        ("django_sha1", "django_salted_sha1", {"salt": "salt1234"}),
+    )
+    for algorithm, handler_name, settings in encoded_cases:
+        handler = getattr(passlib_hash, handler_name)
+        encoded = handler.using(**settings).hash("hashcrypt-format-test")
+        check(f"{algorithm} validates its encoded target",
+              cracker.validate_hash_target(encoded, algorithm))
+        result = cracker.crack_dictionary(
+            encoded, algorithm, ["definitely-wrong", "hashcrypt-format-test"],
+            workers=1,
+        )
+        check(f"{algorithm} dictionary candidate verification",
+              result.get("found") and result.get("plaintext") == "hashcrypt-format-test",
+              str(result))
+        check(f"{algorithm} rejects a wrong candidate",
+              not cracker.verify_candidate("definitely-wrong", encoded, algorithm))
+
+    joomla_salt = "salt1234"
+    joomla_password = "hashcrypt-format-test"
+    joomla_target = hashlib.md5(
+        (joomla_salt + joomla_password).encode("utf-8")
+    ).hexdigest() + ":" + joomla_salt
+    check("joomla salted MD5 validates its encoded target",
+          cracker.validate_hash_target(joomla_target, "joomla_md5"))
+    joomla_result = cracker.crack_dictionary(
+        joomla_target, "joomla_md5",
+        ["definitely-wrong", joomla_password], workers=1,
+    )
+    check("joomla salted MD5 candidate verification",
+          joomla_result.get("found")
+          and joomla_result.get("plaintext") == joomla_password,
+          str(joomla_result))
+    check("joomla salted MD5 rejects malformed targets",
+          not cracker.validate_hash_target("not-a-joomla-hash", "joomla_md5"))
+
+    # Expensive encoded formats remain bounded to a deliberately small list.
+    try:
+        cracker.crack_dictionary(
+            encoded, "django_pbkdf2_sha256", ["x"] * 129, workers=1,
+        )
+        encoded_budget_rejected = False
+    except ValueError:
+        encoded_budget_rejected = True
+    check("encoded adaptive search enforces the 128-candidate ceiling",
+          encoded_budget_rejected)
+
     # SHA-512 truncated variants have distinct standardized IVs and digests.
     vectors = {
         "sha512_224": "6ed0dd02806fa89e25de060c19d3ac86cabb87d6a0ddd05c333b84f4",
