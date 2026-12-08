@@ -2366,6 +2366,7 @@ else:
                            error="too many active history unlock sessions"), 429
         response = jsonify(
             api_version=1,
+            backend="python",
             unlocked=True,
             session_token=token,
             expires_in_seconds=_HISTORY_UNLOCK_TTL_SECONDS,
@@ -2383,7 +2384,7 @@ else:
         if not _revoke_history_unlock_session(token):
             return jsonify(api_version=1,
                            error="history unlock session is missing or expired"), 401
-        response = jsonify(api_version=1, locked=True)
+        response = jsonify(api_version=1, backend="python", locked=True)
         response.cache_control.no_store = True
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
