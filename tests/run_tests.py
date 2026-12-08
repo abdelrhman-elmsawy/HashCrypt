@@ -370,7 +370,7 @@ def t_engines():
             prf_name, aspnet_password, aspnet_salt, aspnet_iterations, dklen=32,
         )
         aspnet_payload = (
-            b"\\x01"
+            b"\x01"
             + struct.pack(">III", prf_id, aspnet_iterations, len(aspnet_salt))
             + aspnet_salt + aspnet_subkey
         )
