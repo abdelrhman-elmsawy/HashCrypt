@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#090e18">
-  <meta name="description" content="HashCrypt is an educational hash identification and password-auditing toolkit with a CLI, local web dashboard, and portable Windows and Linux builds.">
-  <meta property="og:title" content="HashCrypt — Hash analysis, built for labs">
-  <meta property="og:description" content="Identify hashes, run authorized dictionary and brute-force audits, and review local audit history.">
+  <meta name="theme-color" content="#080d12">
+  <meta name="description" content="HashCrypt is a local-first hash identification and authorized password-auditing toolkit. Explore its Python engine, experimental Rust backend, CLI, dashboard, and portable builds.">
+  <meta property="og:title" content="HashCrypt — Local-first hash auditing">
+  <meta property="og:description" content="Identify hash formats, run controlled candidate searches, and review audit history in a local workspace.">
   <meta property="og:type" content="website">
-  <title>HashCrypt — Hash analysis, built for labs</title>
+  <title>HashCrypt — Local-first hash auditing</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./site.css">
   <script defer src="./site.js"></script>
@@ -16,132 +16,157 @@
 <body>
   <div class="page-shell">
     <header class="topbar">
-      <a class="brand" href="#home" aria-label="HashCrypt home">
-        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>HASH<span class="brand-accent">CRYPT</span></span>
-      </a>
+      <a class="brand" href="#home" aria-label="HashCrypt home"><span class="brand-mark">H</span><span>HashCrypt</span></a>
       <nav class="nav-links" aria-label="Main navigation">
-        <a href="#features">Features</a>
-        <a href="#downloads">Downloads</a>
-        <a href="#quickstart">Quick start</a>
-        <a href="https://github.com/abdelrhman-elmsawy/HashCrypt" target="_blank" rel="noreferrer">Source <span aria-hidden="true">↗</span></a>
+        <a href="#about">About</a><a href="#features">Features</a><a href="#workflow">How it works</a><a href="#downloads">Downloads</a>
+        <a href="https://github.com/abdelrhman-elmsawy/HashCrypt" target="_blank" rel="noreferrer">Source ↗</a>
       </nav>
-      <a class="top-download" href="#downloads">Get HashCrypt <span aria-hidden="true">↓</span></a>
+      <a class="top-download" href="#downloads">Get HashCrypt <span>↓</span></a>
     </header>
 
     <main id="home">
       <section class="hero">
         <div class="hero-copy">
-          <div class="eyebrow"><span class="pulse"></span> VERSION 2.3.0 <span class="eyebrow-divider">/</span> WINDOWS + LINUX</div>
-          <h1>Understand the hash.<br><span>Verify the result.</span></h1>
-          <p class="hero-lede">A focused toolkit for hash identification and authorized password audits. Work from the terminal or open the local browser dashboard when you need a visual workspace.</p>
+          <div class="eyebrow"><span class="pulse"></span> HASH IDENTIFICATION &amp; AUDITING <span class="version">VERSION 2.3.0</span></div>
+          <h1>Make hash analysis<br><span>clear and controlled.</span></h1>
+          <p class="hero-lede">HashCrypt is a local-first toolkit for understanding hash formats and performing authorized password audits. Use the command line for focused workflows or the browser dashboard to manage jobs, wordlists, and audit history.</p>
           <div class="hero-actions">
-            <a class="button button-primary" href="#downloads">Download HashCrypt <span aria-hidden="true">↓</span></a>
-            <a class="button button-secondary" href="https://github.com/abdelrhman-elmsawy/HashCrypt" target="_blank" rel="noreferrer">Explore source <span aria-hidden="true">↗</span></a>
+            <a class="button button-primary" href="#downloads">Download HashCrypt <span>↓</span></a>
+            <a class="button button-secondary" href="https://github.com/abdelrhman-elmsawy/HashCrypt" target="_blank" rel="noreferrer">View source <span>↗</span></a>
           </div>
-          <div class="hero-meta"><span>Python 3.9–3.13</span><i></i><span>Portable builds</span><i></i><span>MIT License</span></div>
+          <div class="hero-meta"><span>Python 3.9–3.13</span><i></i><span>Windows + Linux</span><i></i><span>Local dashboard</span></div>
         </div>
-        <div class="hero-console" aria-label="Example HashCrypt terminal output">
-          <div class="console-bar"><div class="console-dots"><b></b><b></b><b></b></div><span>hashcrypt — terminal</span><span class="console-live">● READY</span></div>
-          <div class="console-body">
-            <p class="console-muted"># Identify a sample digest</p>
-            <p><span class="prompt">$</span> hashcrypt identify 5f4dcc3b5aa765d61d8327deb882cf99</p>
-            <div class="console-rule"></div>
-            <p class="console-label">HASH PROFILE</p>
-            <p>Length <strong>32</strong> <span class="console-muted">·</span> Charset <strong>hexadecimal</strong></p>
-            <p class="console-label console-label-gap">RANKED CANDIDATES</p>
-            <div class="candidate"><span class="candidate-number">01</span><span>MD5</span><span class="candidate-score">HIGH MATCH</span></div>
-            <div class="candidate"><span class="candidate-number">02</span><span>NTLM</span><span class="candidate-score muted-score">POSSIBLE</span></div>
-            <div class="candidate"><span class="candidate-number">03</span><span>MD4</span><span class="candidate-score muted-score">POSSIBLE</span></div>
-            <div class="console-rule"></div>
-            <p class="console-success"><span>✓</span> Identification complete <span class="console-muted">·</span> no cracking job started</p>
-            <div class="console-cursor"></div>
+
+        <div class="product-preview" aria-label="Illustrative HashCrypt dashboard preview">
+          <div class="preview-sidebar">
+            <div class="preview-brand"><span class="brand-mark small">H</span> HashCrypt</div>
+            <div class="preview-caption">WORKSPACE</div>
+            <div class="preview-nav active"><b>▦</b> Overview</div>
+            <div class="preview-nav"><b>⌕</b> Hash analysis</div>
+            <div class="preview-nav"><b>◷</b> Audit jobs</div>
+            <div class="preview-nav"><b>▤</b> Wordlists</div>
+            <div class="preview-nav"><b>◴</b> Audit history</div>
+            <div class="preview-local"><span></span> Local-first workspace</div>
+          </div>
+          <div class="preview-main">
+            <div class="preview-top"><span>Workspace / Overview</span><span class="connected"><i></i> Connected</span></div>
+            <div class="preview-heading"><div><small>SECURITY OPERATIONS</small><strong>Overview</strong><p>Your hash auditing workspace at a glance.</p></div><span class="refresh">↻ Refresh data</span></div>
+            <div class="preview-metrics"><div><small>ACTIVE AUDIT JOBS</small><strong>—</strong><em>Queued, running or paused</em></div><div><small>SUPPORTED FORMATS</small><strong>—</strong><em>Reported by backend</em></div><div><small>JOBS IN HISTORY</small><strong>—</strong><em>Available job records</em></div></div>
+            <div class="preview-panels"><div class="preview-panel"><div class="panel-title">Recent audit jobs <span>ACTIVITY</span></div><div class="empty-row"><i></i><span>No live data in this illustration</span></div><div class="empty-row"><i></i><span>Connect your local backend</span></div></div><div class="preview-panel"><div class="panel-title">Backend status</div><div class="backend-status"><span></span> Local connection</div><p>Job and format information is supplied by the selected backend.</p></div></div>
+            <div class="preview-foot">ILLUSTRATIVE PRODUCT PREVIEW · NOT LIVE APPLICATION DATA</div>
           </div>
         </div>
-        <div class="hero-grid" aria-hidden="true"></div>
+        <div class="hero-glow" aria-hidden="true"></div>
       </section>
 
-      <section class="trust-strip" aria-label="Project highlights">
-        <div><strong>13</strong><span>Code scanning alerts resolved</span></div>
-        <div><strong>5</strong><span>Supported Python versions in CI</span></div>
-        <div><strong>2</strong><span>Portable desktop platforms</span></div>
-        <div><strong>0</strong><span>Recovered plaintext saved by default</span></div>
+      <section class="trust-strip" aria-label="Project principles">
+        <div><strong>Local-first</strong><span>Run the application on your machine</span></div>
+        <div><strong>Controlled</strong><span>Bounded candidate-search workloads</span></div>
+        <div><strong>Transparent</strong><span>Visible progress and audit records</span></div>
+        <div><strong>Private by default</strong><span>Plaintext excluded from history by default</span></div>
       </section>
 
-      <section class="section" id="features">
+      <section class="section about-section" id="about">
         <div class="section-heading">
-          <div><div class="eyebrow">CAPABILITIES</div><h2>One toolkit. Clear workflows.</h2></div>
-          <p>Built around transparent candidate searches, local audit records, and explicit operator control.</p>
+          <div><div class="eyebrow">ABOUT THE PROJECT</div><h2>What is HashCrypt?</h2></div>
+          <p>A practical security-learning and auditing workspace that brings hash analysis, candidate testing, and local record-keeping together.</p>
+        </div>
+        <div class="about-grid">
+          <article class="about-card"><span class="about-number">01</span><h3>Identify</h3><p>Inspect a supplied digest using its length, character set, and recognizable format markers. HashCrypt returns ranked possibilities to guide the next step.</p></article>
+          <article class="about-card"><span class="about-number">02</span><h3>Audit</h3><p>Compare candidate values from a wordlist or a defined character space against a target digest. Workloads are bounded by configurable candidate limits.</p></article>
+          <article class="about-card"><span class="about-number">03</span><h3>Review</h3><p>Monitor job progress and review completed audit records, attempts, elapsed time, and exportable summaries in your local environment.</p></article>
+        </div>
+        <div class="important-note"><strong>Hashing is not decryption.</strong><p>HashCrypt does not reverse a hash. It hashes candidate values and compares the resulting digests with the supplied target. Identification is heuristic: similar-looking digests can belong to different algorithms, so a suggested format is not proof.</p></div>
+      </section>
+
+      <section class="section features-section" id="features">
+        <div class="section-heading">
+          <div><div class="eyebrow">CAPABILITIES</div><h2>Built around real audit workflows.</h2></div>
+          <p>Use the features you need while keeping execution, limits, and stored results visible.</p>
         </div>
         <div class="feature-grid">
-          <article class="feature-card"><div class="feature-icon icon-cyan">⌕</div><h3>Hash identification</h3><p>Rank likely algorithms using digest length, character set, and recognizable format markers. Results are hints, not guarantees.</p><span class="feature-tag">IDENTIFY</span></article>
-          <article class="feature-card"><div class="feature-icon icon-violet">▤</div><h3>Dictionary search</h3><p>Compare a target against a selected wordlist, with bounded mutation rules and optional multiprocessing.</p><span class="feature-tag">DICTIONARY</span></article>
-          <article class="feature-card"><div class="feature-icon icon-amber">▦</div><h3>Multi-target Hashlist</h3><p>Scan one wordlist against many targets in a single pass, with individual audit records for each hash.</p><span class="feature-tag">HASHLIST</span></article>
-          <article class="feature-card"><div class="feature-icon icon-green">⌘</div><h3>Brute-force engine</h3><p>Define a character set and length range, inspect the keyspace estimate, use Auto-fit, and monitor ETA while a job runs.</p><span class="feature-tag">CANDIDATE SEARCH</span></article>
-          <article class="feature-card"><div class="feature-icon icon-cyan">⇄</div><h3>Salted formats</h3><p>Eight explicit MD5, SHA-1, SHA-256, and SHA-512 password/salt ordering variants.</p><span class="feature-tag">SALTED HASHES</span></article>
-          <article class="feature-card"><div class="feature-icon icon-rose">⛨</div><h3>Adaptive verification</h3><p>Optional bounded bcrypt, sha512crypt and phpass checks, with LM full and half-hash support.</p><span class="feature-tag">ADAPTIVE FORMATS</span></article>
-          <article class="feature-card"><div class="feature-icon icon-amber">▥</div><h3>Local audit history</h3><p>Review completed passes, attempts, elapsed time, and hash rate in a SQLite audit database stored on your device.</p><span class="feature-tag">AUDIT</span></article>
-          <article class="feature-card"><div class="feature-icon icon-blue">◫</div><h3>Browser dashboard</h3><p>Launch the local workspace with single-target or Hashlist mode, ETA, mutation controls, and a light/dark theme.</p><span class="feature-tag">LOCAL WEB UI</span></article>
-          <article class="feature-card"><div class="feature-icon icon-rose">⬡</div><h3>Privacy controls</h3><p>Recovered plaintext is excluded from audit records by default. Optional AES-GCM encryption is available for explicitly retained values.</p><span class="feature-tag">PRIVACY FIRST</span></article>
+          <article class="feature-card"><div class="feature-icon">⌕</div><h3>Hash identification</h3><p>Rank possible formats from digest length, character composition, and structural markers, with ambiguity clearly acknowledged.</p><span>ANALYSIS</span></article>
+          <article class="feature-card"><div class="feature-icon">▤</div><h3>Dictionary search</h3><p>Test a supplied wordlist with optional mutation rules, deduplication, and multiprocessing support.</p><span>CANDIDATE SEARCH</span></article>
+          <article class="feature-card"><div class="feature-icon">▦</div><h3>Mixed hashlist mode</h3><p>Compare one candidate stream against multiple algorithm-qualified targets in a shared pass, with separate audit records.</p><span>MULTI-TARGET</span></article>
+          <article class="feature-card"><div class="feature-icon">⌘</div><h3>Brute-force search</h3><p>Define a character set and length range, inspect the keyspace budget, and monitor attempts, speed, and estimated time.</p><span>CONTROLLED SEARCH</span></article>
+          <article class="feature-card"><div class="feature-icon">⇄</div><h3>Salted &amp; adaptive formats</h3><p>Explicit salted fast-hash formats plus optional bounded bcrypt, sha512crypt, phpass, and LM verification.</p><span>FORMAT SUPPORT</span></article>
+          <article class="feature-card"><div class="feature-icon">◷</div><h3>Job controls &amp; recovery</h3><p>Use cooperative pause, resume, and cancellation controls. Dashboard checkpoints support recovery of eligible jobs.</p><span>OPERATIONS</span></article>
+          <article class="feature-card"><div class="feature-icon">▥</div><h3>Audit history &amp; exports</h3><p>Keep completed-session records in SQLite and export filtered CSV or JSON summaries from the CLI.</p><span>REPORTING</span></article>
+          <article class="feature-card"><div class="feature-icon">◫</div><h3>Browser dashboard</h3><p>Manage supported workflows in a local Flask dashboard with wordlist tools, job visibility, and a manual light/dark theme.</p><span>LOCAL WEB UI</span></article>
+          <article class="feature-card"><div class="feature-icon">⬡</div><h3>Privacy controls</h3><p>Recovered plaintext is excluded from audit records by default. Optional AES-GCM encryption is available when retention is explicitly enabled.</p><span>DATA HANDLING</span></article>
         </div>
+      </section>
+
+      <section class="section workflow-section" id="workflow">
+        <div class="section-heading">
+          <div><div class="eyebrow">HOW IT WORKS</div><h2>From input to audit record.</h2></div>
+          <p>HashCrypt keeps the workflow understandable: identify the format, choose a supported audit path, then review the result.</p>
+        </div>
+        <div class="workflow">
+          <div class="workflow-step"><span>01</span><div><h3>Provide a test hash</h3><p>Use a digest from your own test data or an assessment you are authorized to perform.</p></div></div>
+          <div class="workflow-line"></div>
+          <div class="workflow-step"><span>02</span><div><h3>Identify or select the algorithm</h3><p>Review ranked identification hints, then select a known format when you have reliable context.</p></div></div>
+          <div class="workflow-line"></div>
+          <div class="workflow-step"><span>03</span><div><h3>Choose a bounded candidate source</h3><p>Use a wordlist or a defined character space within the configured candidate budget.</p></div></div>
+          <div class="workflow-line"></div>
+          <div class="workflow-step"><span>04</span><div><h3>Monitor and review</h3><p>Track progress, stop or pause eligible jobs, and inspect the resulting local audit history.</p></div></div>
+        </div>
+      </section>
+
+      <section class="section formats-section">
+        <div class="section-heading">
+          <div><div class="eyebrow">FORMAT COVERAGE</div><h2>Know what each format can do.</h2></div>
+          <p>Recognition and candidate-search support are different capabilities. The project documents that distinction explicitly.</p>
+        </div>
+        <div class="format-columns">
+          <article class="format-card"><h3>Built-in candidate-search engine</h3><p>MD5, raw MD4, NTLM, SHA-1, RIPEMD-160, SHA-2 variants, SHA-3, BLAKE2, and legacy LM support.</p></article>
+          <article class="format-card"><h3>Optional adaptive verification</h3><p>With the adaptive extra installed: bcrypt, sha512crypt, and phpass verification, plus LM support. Slow formats have a 128-candidate per-run cap.</p></article>
+          <article class="format-card"><h3>Identification-only formats</h3><p>Also recognizes formats including Argon2, scrypt, PBKDF2, yescrypt, Django, NetNTLM, Kerberos, WPA/WPA2 captures, and selected database formats. Recognition does not imply candidate-search support.</p></article>
+        </div>
+        <p class="format-footnote">Legacy algorithms are retained for compatibility and authorized offline analysis only. They are not recommended for new password storage or security-sensitive designs.</p>
       </section>
 
       <section class="download-section" id="downloads">
         <div class="download-heading">
           <div class="eyebrow">GET THE APPLICATION</div>
-          <h2>Choose your platform.</h2>
+          <h2>Run HashCrypt on your machine.</h2>
           <p>Portable console builds include the CLI and local browser dashboard. Python does not need to be installed separately.</p>
         </div>
-        <div class="release-status" id="release-status" role="status" aria-live="polite">
-          <span class="status-dot"></span><span>Checking the latest GitHub Release…</span>
-        </div>
+        <div class="release-status" id="release-status" role="status" aria-live="polite"><span class="status-dot"></span><span>Checking the latest GitHub Release…</span></div>
         <div class="download-grid">
           <article class="download-card" data-platform="windows">
             <div class="platform-top"><span class="platform-icon">⊞</span><span class="platform-label">WINDOWS 10 / 11</span></div>
             <h3>Windows x64</h3><p>Portable ZIP archive for 64-bit Windows.</p>
-            <ul><li>Single <code>hashcrypt.exe</code></li><li>CLI + local dashboard</li><li>Unsigned executable</li></ul>
+            <ul><li>CLI + local dashboard</li><li>Bundled runtime dependencies</li><li>Unsigned executable</li></ul>
             <a class="button button-download" id="windows-download" href="https://github.com/abdelrhman-elmsawy/HashCrypt/releases" target="_blank" rel="noreferrer">View GitHub Releases <span>↗</span></a>
-            <small id="windows-file">Waiting for the first published release</small>
+            <small id="windows-file">Waiting for the latest published release</small>
           </article>
           <article class="download-card" data-platform="linux">
             <div class="platform-top"><span class="platform-icon linux-icon">⌁</span><span class="platform-label">LINUX X86_64</span></div>
             <h3>Linux x86_64</h3><p>Portable TAR.GZ archive built on Ubuntu 22.04.</p>
-            <ul><li>Single <code>hashcrypt</code> executable</li><li>CLI + local dashboard</li><li>Compatible glibc required</li></ul>
+            <ul><li>CLI + local dashboard</li><li>Bundled runtime dependencies</li><li>Compatible glibc required</li></ul>
             <a class="button button-download" id="linux-download" href="https://github.com/abdelrhman-elmsawy/HashCrypt/releases" target="_blank" rel="noreferrer">View GitHub Releases <span>↗</span></a>
-            <small id="linux-file">Waiting for the first published release</small>
+            <small id="linux-file">Waiting for the latest published release</small>
           </article>
         </div>
-        <div class="checksum-row"><span class="checksum-icon">✓</span><span>SHA-256 checksums are included with each published release.</span><a id="checksum-link" href="https://github.com/abdelrhman-elmsawy/HashCrypt/releases" target="_blank" rel="noreferrer">View checksums ↗</a></div>
+        <div class="checksum-row"><span class="checksum-icon">✓</span><span>SHA-256 checksums are provided with published release assets.</span><a id="checksum-link" href="https://github.com/abdelrhman-elmsawy/HashCrypt/releases" target="_blank" rel="noreferrer">View checksums ↗</a></div>
       </section>
 
-      <section class="section quickstart" id="quickstart">
-        <div class="section-heading">
-          <div><div class="eyebrow">UP AND RUNNING</div><h2>Start locally in seconds.</h2></div>
-          <p>The website is a static download portal. The actual HashCrypt engine and dashboard run locally in the downloaded application.</p>
-        </div>
-        <div class="steps-grid">
-          <div class="step"><span>01</span><h3>Download</h3><p>Get the archive for your operating system and extract it.</p></div>
-          <div class="step"><span>02</span><h3>Run the CLI</h3><p>Open a terminal in the extracted folder and check the version or help.</p></div>
-          <div class="step"><span>03</span><h3>Open the dashboard</h3><p>Run the <code>web</code> command and visit <code>127.0.0.1:5000</code>.</p></div>
-        </div>
-        <div class="command-panel">
-          <div class="command-tabs"><span class="active">Windows · PowerShell</span><span>Linux · Terminal</span></div>
-          <pre><code>.\hashcrypt.exe --version
-.\hashcrypt.exe web</code></pre>
-          <div class="command-note">Then open <strong>http://127.0.0.1:5000</strong> in your browser.</div>
-        </div>
+      <section class="section quickstart">
+        <div class="section-heading"><div><div class="eyebrow">QUICK START</div><h2>Launch the local workspace.</h2></div><p>The public website is a static project and download page. The actual engine and dashboard run locally after you launch the application.</p></div>
+        <div class="steps-grid"><div class="step"><span>01</span><h3>Download &amp; extract</h3><p>Choose the portable archive for your operating system.</p></div><div class="step"><span>02</span><h3>Start the application</h3><p>On Windows, use the included launcher or run the executable from PowerShell.</p></div><div class="step"><span>03</span><h3>Open the dashboard</h3><p>Launch the web command and visit <code>http://127.0.0.1:5000</code>.</p></div></div>
+        <div class="command-panel"><div class="command-tabs"><span class="active">Windows · PowerShell</span><span>Linux · Terminal</span></div><pre><code>.hashcrypt.exe --version
+.hashcrypt.exe web</code></pre><div class="command-note">Then open <strong>http://127.0.0.1:5000</strong> in your browser.</div></div>
+        <div class="docs-link"><a href="https://github.com/abdelrhman-elmsawy/HashCrypt#installation" target="_blank" rel="noreferrer">Read the full installation guide ↗</a><a href="https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">View changelog ↗</a></div>
       </section>
 
-      <section class="notice-section">
-        <div class="notice-mark">i</div>
-        <div><h3>Authorized use only</h3><p>HashCrypt is for coursework, controlled labs, and security assessments you own or are explicitly authorized to perform. Do not use it to access accounts, systems, or data without permission.</p></div>
-      </section>
+      <section class="notice-section"><div class="notice-mark">!</div><div><h3>Authorized use only</h3><p>HashCrypt is intended for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. Do not use it to access accounts, systems, or data without permission. You are responsible for complying with applicable laws and rules.</p></div></section>
     </main>
 
     <footer class="footer">
-      <a class="brand" href="#home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span>HASH<span class="brand-accent">CRYPT</span></span></a>
-      <p>Built for transparent, authorized security labs.</p>
-      <div class="footer-links"><a href="https://github.com/abdelrhman-elmsawy/HashCrypt" target="_blank" rel="noreferrer">GitHub</a><a href="https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/SECURITY.md" target="_blank" rel="noreferrer">Security</a><a href="https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a></div>
+      <a class="brand" href="#home"><span class="brand-mark">H</span><span>HashCrypt</span></a>
+      <p>Local-first hash identification and authorized auditing.</p>
+      <div class="footer-links"><a href="https://github.com/abdelrhman-elmsawy/HashCrypt" target="_blank" rel="noreferrer">GitHub</a><a href="https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/SECURITY.md" target="_blank" rel="noreferrer">Security</a><a href="https://github.com/abdelrhman-elmsawy/HashCrypt/blob/main/LICENSE" target="_blank" rel="noreferrer">License</a></div>
       <small>© 2026 HashCrypt · Version 2.3.0</small>
     </footer>
   </div>
