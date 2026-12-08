@@ -9,6 +9,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
+- Latest post-release security-boundary CI passed on commit `685d501771c5c8d28e10747a83e16f574d0b4827`: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47971560103 (11/11 jobs successful). This run includes the isolated Rust legacy-crypto compatibility module, the Python MD4 compatibility-only annotation, and `packaging/check_legacy_crypto_boundary.py`; the guard passed on Python 3.9–3.13, Rust tests passed on Ubuntu and Windows, frontend browser tests passed, and source/wheel distributions built successfully. This CI guard is not a CodeQL scan and does not establish that any CodeQL alerts were closed or resolved.
 - Full CI passed on `df2ee1ba` (2026-12-08): Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile browser tests, source/wheel distribution builds, and release metadata consistency validation. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964021912 (11/11 jobs successful).
 - Portable release workflow passed on `df2ee1ba`: Windows x64 and Linux x86_64 executables built; bundled CLI/dashboard smoke tests passed; both uploaded archives were downloaded, extracted, and re-tested on fresh Windows and Linux runners. Run: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47964022039 (4 build/verification jobs successful; publish job skipped because this was a verification run).
 - GitHub Actions produced Windows and Linux build artifacts with artifact-level SHA-256 digests. The release workflow independently generated SHA-256 checksums for both final distributable archives and the provenance manifest, verified the checksum manifest, then published all four assets.
@@ -35,7 +36,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
   - Audit databases use owner-only POSIX permissions; plaintext is not stored by default, and encrypted storage uses authenticated encryption.
   - Existing adversarial tests cover bad credentials, weak/missing protected-mode configuration, host allowlists, cross-origin mutations, oversized requests, upload quotas, path/symlink handling, candidate budgets, redaction, and token checks.
   - Operational caveat: do not expose the Rust API or local dashboard directly to a network; the Rust API has no remote deployment mode.
-- [x] Full CI and both portable archive smoke suites are green on the latest verified commit.
+- [x] Full CI and both portable archive smoke suites are green. The portable archive verification remains the successful `df2ee1ba` run above; the newer post-release security-boundary CI on `685d5017` also passed 11/11 jobs.
 
 ### P1 — feature parity (not required for a clearly scoped Python-led release)
 
@@ -56,9 +57,9 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Release gates
 
-All P0 engineering gates are verified for a Python-led portable release. Latest CI and Windows/Linux clean-runner archive verification passed on `df2ee1ba`. This is a scoped Python-led release, not full Python/Rust feature parity: the P1 items remain open. Keep Python as the default backend. The release workflow publishes only from an explicitly prefixed release commit on `main`, after both portable builds and clean-runner checks succeed.
+All P0 engineering gates are verified for the published Python-led portable release. Windows/Linux clean-runner archive verification passed on `df2ee1ba`; the newer post-release security-boundary CI passed 11/11 jobs on `685d5017`. This is a scoped Python-led release, not full Python/Rust feature parity: the P1 items remain open. Keep Python as the default backend. The release workflow publishes only from an explicitly prefixed release commit on `main`, after both portable builds and clean-runner checks succeed.
 
 ## Time estimate
 
-- Python-led stable portable release: engineering blockers are complete; final release workflow verification and post-publication asset/tag audit remain.
+- Python-led stable portable release v2.3.0 was published on 2026-12-08; portable build verification, checksum validation, provenance generation, and publication completed successfully.
 - Full 43-format Python/Rust parity and comprehensive UI/API parity: a multi-week effort, depending on format compatibility findings and coverage depth.
