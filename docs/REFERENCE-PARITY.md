@@ -10,12 +10,12 @@ The current Python/Rust endpoint and payload differences are inventoried in [the
 
 | Reference capability | HashCrypt Python / dashboard | HashCrypt Rust backend | Parity |
 |---|---|---|---|
-| Hash identification and explicit selection | Implemented, including ambiguity handling and recognition-only signatures for yescrypt, Drupal 7, ASP.NET Identity V3, scrypt, Argon2id, NetNTLM, Kerberos 5, and WPA captures | Basic digest-shape identification and explicit digest selection | Python: search capability for selected encoded formats; remaining signatures are identify-only; Rust: partial |
+| Hash identification and explicit selection | Implemented, including ambiguity handling and recognition-only signatures for yescrypt, Drupal 7, ASP.NET Identity V3, NetNTLM, Kerberos 5, and WPA captures | Basic digest-shape identification and explicit digest selection | Python: search capability for selected encoded formats; remaining signatures are identify-only; Rust: partial |
 | Fast digest algorithms (MD4, MD5, NTLM, SHA family, SHA-3, BLAKE2, RIPEMD-160) | Implemented | Implemented for the formats listed by `rust/src/lib.rs` | Yes for listed Rust formats |
 | LM | Implemented, including half-hash comparison | Bounded single-target dictionary search (full or first-half hash; 128-candidate cap) | Partial parity |
 | Salted fast hashes (password+salt / salt+password) | Eight explicit formats plus manual salt handling | Eight explicit formats with bounded single-target dictionary search and API support; excluded from hashlist | Partial parity |
 | Adaptive hashes (bcrypt, sha512crypt, phpass) | Optional Passlib-backed verification with work-factor and candidate limits; all encoded/slow formats are capped at 128 candidates | Bounded bcrypt, SHA-512crypt, portable PHPass, and LM single-target dictionary search in library, CLI, and API (128 candidates; bcrypt cost 4–12; SHA-512crypt rounds ≤1,000,000; PHPass rounds ≤13; LM full/first-half; all listed in API catalog) | Partial parity |
-| Additional encoded formats | Python single-target dictionary verification now supports MD5-crypt, SHA-256-crypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA1/SHA256, Django SHA-1, and Joomla salted MD5; Joomla uses password+salt ordering | Not implemented for these additional formats | Python: partial reference-format coverage; Rust: pending | 
+| Additional encoded formats | Python single-target dictionary verification now supports MD5-crypt, SHA-256-crypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA1/SHA256, Django SHA-1, Joomla salted MD5, scrypt, and Argon2 (id/i/d); Joomla uses password+salt ordering | Not implemented for these additional formats | Python: partial reference-format coverage; Rust: pending | 
 | Dictionary and brute-force search | Implemented | Implemented for digest formats | Python: yes; Rust: partial |
 | Mixed-algorithm multi-target hashlist | Implemented in Python CLI and dashboard | Implemented for Rust digest formats | Partial parity (format restrictions differ) |
 | Adaptive/salted formats in a hashlist | Intentionally restricted; adaptive remains single-target and salted hashlist uses its documented legacy flow | Salted and bcrypt searches are single-target only; neither is supported in Rust hashlist mode | Not at parity |
@@ -40,14 +40,14 @@ The fixture now includes shared known-answer targets for LM, portable PHPass, bc
 
 ## Recognition-only reference formats
 
-The Python identifier retains recognition-only signatures for yescrypt, Drupal 7, ASP.NET Identity V3, scrypt, Argon2id, NetNTLM, Kerberos 5, and WPA captures. Eight of the 18 reference formats now have bounded Python candidate-search support; Rust support for these new formats is still pending. Network authentication captures remain identification-only in this tranche. Some formats have multiple vendor-specific encodings; an unmatched variant must remain unknown rather than being guessed from a weak fingerprint.
+The Python identifier retains recognition-only signatures for yescrypt, Drupal 7, ASP.NET Identity V3, NetNTLM, Kerberos 5, and WPA captures. Ten of the 18 reference formats now have bounded Python candidate-search support; Rust support for these new formats is still pending. Network authentication captures remain identification-only in this tranche. Some formats have multiple vendor-specific encodings; an unmatched variant must remain unknown rather than being guessed from a weak fingerprint.
 
 ## Confirmed HashCrypt features
 
 The current Python product already includes:
 - Hash identification, dictionary search, bounded brute-force, and mixed-algorithm hashlist processing.
 - MD4, MD5, NTLM, LM, SHA-1/SHA-2/SHA-3, BLAKE2, and RIPEMD-160.
-- Eight explicit salted fast-hash formats; bounded bcrypt, sha512crypt, phpass, LM, MD5-crypt, SHA-256-crypt, PBKDF2-HMAC variants, Django PBKDF2/SHA-1, and Joomla salted MD5 verification in Python.
+- Eight explicit salted fast-hash formats; bounded bcrypt, sha512crypt, phpass, LM, MD5-crypt, SHA-256-crypt, PBKDF2-HMAC variants, Django PBKDF2/SHA-1, Joomla salted MD5, scrypt, and Argon2 verification in Python.
 - Mutation rules, candidate budgets, progress/ETA, benchmark, cancellation, pause/resume, and crash-safe dashboard checkpoints.
 - SQLite audit history, filtering, aggregate statistics, CSV/JSON export, clear-all, and optional AES-GCM encrypted plaintext retention.
 - Flask dashboard, manual light/dark theme, local uploads with size limits, optional password-protected remote mode, and Windows portable launcher.
@@ -56,7 +56,7 @@ The current Rust crate is a useful second implementation, but it is not yet a fu
 
 ## Remaining implementation work (priority order)
 
-1. **Parity vectors and remaining Rust formats:** Shared Python/Rust known-answer vectors cover 17 raw digest formats, all eight explicit salted variants, and encoded test targets for LM, bcrypt, SHA-512crypt, and PHPass. New Python-only tests now cover MD5-crypt, SHA-256-crypt, PBKDF2-HMAC variants, Django PBKDF2/SHA-1, and Joomla salted MD5. Add shared Python/Rust known-answer vectors and Rust implementations for the new formats, including malformed encodings, work-factor boundaries, Unicode, and negative verification cases.
+1. **Parity vectors and remaining Rust formats:** Shared Python/Rust known-answer vectors cover 17 raw digest formats, all eight explicit salted variants, and encoded test targets for LM, bcrypt, SHA-512crypt, and PHPass. New Python-only tests now cover MD5-crypt, SHA-256-crypt, PBKDF2-HMAC variants, Django PBKDF2/SHA-1, Joomla salted MD5, scrypt, and Argon2, including work-factor bounds. Add shared Python/Rust known-answer vectors and Rust implementations for the new formats, including malformed encodings, work-factor boundaries, Unicode, and negative verification cases.
 2. **Job lifecycle hardening:** Rust now exposes versioned asynchronous job create/read/pause/resume/cancel/checkpoint routes, versioned JSON error envelopes, SQLite snapshots, and idempotent terminal audit-history writes. Checkpoint versioning and candidate-list fingerprint validation are implemented. Remaining work: expand crash-boundary/restart integration tests under interrupted persistence; concurrent duplicate pause, resume, and cancel transitions now have explicit race tests. Restart recovery intentionally requires the caller to re-submit the exact ordered candidate list.
 3. **Rust API security:** optional bearer-token authentication is now available for local API use, and non-loopback binding remains disabled. Before any remote mode, add a separately reviewed TLS/reverse-proxy model, origin/CSRF protections, token lifecycle/rotation, and explicit deployment guidance.
 4. **Backend selection:** finish normalizing Python/Rust job response shapes, expand shared contract tests across both implementations, and connect backend selection/configuration through the adapter. Do not expose a user-facing backend switch until behavioral and storage semantics match.
