@@ -1,12 +1,12 @@
 # HashCrypt launch readiness roadmap
 
 Last reviewed: 2026-12-08
-Base: `main` at `44c3e5772552a87c64b98e7463668f8d14f599b7`
+Base: `main` at `44c3e5772552a87c64b98e7463668f8d14f599b7` (Rust rollback test CI green)
 Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- Latest completed CI on `main` before the current validation-workflow changes: green for commit `34511424346f3be948779c19c98981b5d54894bc` (2026-12-08), including Python 3.9–3.13, Windows compatibility, Rust tests on Ubuntu and Windows, Astro build/browser tests, and release distribution build. The follow-up CI run for clean-runner workflow changes passed on `749a6c9959e8e37a8f327034cf81800bc0c89d37`.
+- Latest completed CI on `main` before the current validation-workflow changes: green for commit `34511424346f3be948779c19c98981b5d54894bc` (2026-12-08), including Python 3.9–3.13, Windows compatibility, Rust tests on Ubuntu and Windows, Astro build/browser tests, and release distribution build. The follow-up CI run for clean-runner workflow changes passed on `749a6c9959e8e37a8f327034cf81800bc0c89d37`. The Rust transaction rollback fault-injection test also passed on Windows and Ubuntu, with all Python, frontend, and compatibility jobs green on `44c3e5772552a87c64b98e7463668f8d14f599b7`.
 - Earlier Rust CI failure was in `rust/src/server.rs` where `JoinHandle::join()` was called inside `.filter()`, attempting to move a handle through a shared reference. Later commits fixed the issue; latest full CI run passes.
 - PR #6 (Dependabot `lucide-react` update) was closed without merging on 2026-12-08 because its lockfile was stale and frontend CI had failed. No PR #6 changes are present on `main`.
 - HashCrypt already has an Astro/React/Tailwind frontend with reusable dashboard components and Playwright browser tests. Remaining UI task is parity/coverage and polish, not starting migration from scratch.
@@ -20,7 +20,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
 - [ ] Extend Rust lifecycle stress coverage. Existing tests cover persisted checkpoint recovery after server restart, stale persisted-job controls, checkpoint fingerprint/progress validation, concurrent duplicate pause requests, and idempotent terminal audit writes. A database-trigger fault-injection test now verifies terminal snapshot, idempotency event, and audit row all roll back together when audit persistence fails. Still add concurrent pause/resume/cancel race coverage.
 - [ ] Finish cross-backend `/api/v1` contract verification. Both Flask and Axum already have backend-specific tests for versioned envelopes, hash/identify/catalog behavior, and explicit job capabilities; add a shared contract suite that asserts the same shared routes and error cases against both servers.
 - [ ] Validate portable archives on separate clean Windows/Linux runners, then cover first-run data creation, launcher behavior, data retention, and upgrade/uninstall semantics. Fresh-runner archive verification passed on both Windows and Linux (2026-12-08): each downloaded and extracted the uploaded archive and reran CLI, adaptive bcrypt, launcher, dashboard, and health checks.
-- [ ] Perform final security review: authentication/token lifecycle, host/origin/CSRF rules, upload limits, candidate budgets, plaintext retention/encryption, SQLite permissions, and default loopback-only exposure.
+- [ ] Perform final security review: authentication/token lifecycle, host/origin/CSRF rules, upload limits, candidate budgets, plaintext retention/encryption, SQLite permissions, and default loopback-only exposure. Initial source review confirms loopback-only unauthenticated defaults, explicit protected HTTPS/basic-auth mode for Flask, optional bearer token plus loopback Host/Origin checks for Rust, bounded uploads/candidates, and private SQLite/upload permissions. Existing tests cover these controls; remaining work is an end-to-end deployment configuration review and adversarial edge-case pass.
 
 ### P1 — feature parity
 - [ ] Port and validate the reference's remaining hash formats in Python and Rust where appropriate: Unix crypt variants, BSDi, PBKDF2 family, Argon2 variants, scrypt, yescrypt, WPA-PMK/PMKID, Windows DCC2/LM, SQLite3, Cisco type 7/8/9, NetNTLM, Kerberos formats, Django/Drupal/Joomla/ASP.NET variants.
