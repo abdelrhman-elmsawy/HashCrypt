@@ -106,7 +106,8 @@ def t_identifier():
          + ":" + "01010000" + "0" * 56, "NetNTLMv2"),
         ("$krb5tgs$23$user$realm$spn$" + "a" * 32 + "$" + "b" * 64, "Kerberos 5 TGS-REP"),
         ("$krb5asrep$23$user@REALM:" + "a" * 64, "Kerberos 5 AS-REP"),
-        ("WPA*01*" + "a" * 32 + "*" + "b" * 12 + "*" + "c" * 12 + "*ssid*", "WPA/WPA2 capture (22000)"),
+        ("WPA*01*" + "a" * 32 + "*" + "b" * 12 + "*" + "c" * 12 + "*" + "64" * 4 + "***", "WPA PMKID (22000)"),
+        ("WPA*02*" + "a" * 32 + "*" + "b" * 12 + "*" + "c" * 12 + "*capture", "WPA EAPOL (22000)"),
     ]
     newly_searchable = {
         "MD5 crypt (md5crypt, Unix $1$)": "md5crypt",
@@ -124,6 +125,7 @@ def t_identifier():
         "ASP.NET Identity V3": "aspnet_identity_v3",
         "NetNTLMv1": "netntlmv1",
         "NetNTLMv2": "netntlmv2",
+        "WPA PMKID (22000)": "wpa_pmkid",
     }
     for sample, expected in recognition_only_cases:
         result = identifier.analyze_hash(sample)
@@ -275,6 +277,7 @@ def t_engines():
         ("aspnet", "aspnet_identity_v3"),
         ("netntlmv2", "netntlmv2"),
         ("netntlmv1", "netntlmv1"),
+        ("wpa_pmkid", "wpa_pmkid"), ("wpa", "wpa_pmkid"),
     ):
         try:
             resolved = cracker.resolve_algorithm(supplied)
@@ -458,6 +461,45 @@ def t_engines():
     check("NetNTLMv2 rejects malformed capture records",
           not cracker.validate_hash_target(
               netntlm_target.rsplit(":", 1)[0] + ":xyz", "netntlmv2",
+          ))
+
+    wpa_password = "hashcrypt-wifi-pass"
+    wpa_ssid = b"HashCrypt"
+    wpa_ap = bytes.fromhex("001122334455")
+    wpa_client = bytes.fromhex("66778899aabb")
+    wpa_pmk = hashlib.pbkdf2_hmac(
+        "sha1", wpa_password.encode("utf-8"), wpa_ssid, 4096, dklen=32,
+    )
+    wpa_pmkid = hmac.new(
+        wpa_pmk, b"PMK Name" + wpa_ap + wpa_client, hashlib.sha1,
+    ).digest()[:16]
+    wpa_target = (
+        "WPA*01*" + wpa_pmkid.hex() + "*"
+        + wpa_ap.hex() + "*" + wpa_client.hex() + "*"
+        + wpa_ssid.hex() + "***"
+    )
+    check("WPA PMKID validates a complete 22000 record",
+          cracker.validate_hash_target(wpa_target, "wpa_pmkid"))
+    check("WPA PMKID verifies its passphrase",
+          cracker.verify_candidate(wpa_password, wpa_target, "wpa_pmkid"))
+    check("WPA PMKID rejects an incorrect passphrase",
+          not cracker.verify_candidate(
+              "incorrect-passphrase", wpa_target, "wpa_pmkid",
+          ))
+    wpa_dictionary = cracker.crack_dictionary(
+        wpa_target, "wpa_pmkid",
+        ["incorrect-passphrase", wpa_password], workers=1,
+    )
+    check("WPA PMKID dictionary candidate verification",
+          wpa_dictionary.get("found")
+          and wpa_dictionary.get("plaintext") == wpa_password,
+          str(wpa_dictionary))
+    check("WPA PMKID rejects short passphrases",
+          not cracker.verify_candidate("short", wpa_target, "wpa_pmkid"))
+    check("WPA EAPOL remains identify-only",
+          not cracker.validate_hash_target(
+              "WPA*02*" + "a" * 32 + "*" + "b" * 12 + "*" + "c" * 12 + "*capture",
+              "wpa_pmkid",
           ))
 
     from Crypto.Cipher import DES
