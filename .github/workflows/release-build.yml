@@ -174,9 +174,11 @@ jobs:
 
   publish-assets:
     name: Publish HashCrypt release and attach platform binaries
+    # Manual dispatch is build-and-verify only. Publishing requires an explicit
+    # release-prefixed commit on main after the artifacts have passed clean-runner checks.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: publish HashCrypt v'))
+      github.event_name == 'push' &&
+      startsWith(github.event.head_commit.message, 'release: publish HashCrypt v')
     needs: [windows, linux, verify-windows-clean-runner, verify-linux-clean-runner]
     runs-on: ubuntu-24.04
     permissions:
