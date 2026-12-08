@@ -217,6 +217,8 @@ def resolve_algorithm(name: str) -> str:
         "netntlmv2": "netntlmv2",
         "netntlmv1": "netntlmv1",
         "wpapmkid": "wpa_pmkid",
+        "wpapmkid22000": "wpa_pmkid",
+        "wpawpapmkid22000": "wpa_pmkid",
         "wpa": "wpa_pmkid",
     }
 
