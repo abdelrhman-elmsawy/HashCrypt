@@ -408,7 +408,7 @@ struct HistoryLockResponse {
 
 #[derive(Clone)]
 struct HistoryUnlockSession {
-    passphrase: String,
+    passphrase: Vec<u8>,
     expires_at: Instant,
 }
 
@@ -427,17 +427,31 @@ fn new_history_unlock_token() -> String {
     hex::encode(bytes)
 }
 
+fn purge_expired_history_unlock_sessions(
+    sessions: &mut HashMap<String, HistoryUnlockSession>,
+    now: Instant,
+) {
+    sessions.retain(|_, session| {
+        if session.expires_at <= now {
+            session.passphrase.fill(0);
+            false
+        } else {
+            true
+        }
+    });
+}
+
 async fn create_history_unlock_session(passphrase: String) -> Result<String, (StatusCode, String)> {
     let now = Instant::now();
     let mut sessions = history_unlock_sessions().lock().await;
-    sessions.retain(|_, session| session.expires_at > now);
+    purge_expired_history_unlock_sessions(&mut sessions, now);
     if sessions.len() >= HISTORY_UNLOCK_MAX_SESSIONS {
         return Err((StatusCode::TOO_MANY_REQUESTS,
             "too many active history unlock sessions; lock an existing session or wait for expiry".to_string()));
     }
     let token = new_history_unlock_token();
     sessions.insert(token.clone(), HistoryUnlockSession {
-        passphrase,
+        passphrase: passphrase.into_bytes(),
         expires_at: now + HISTORY_UNLOCK_TTL,
     });
     Ok(token)
@@ -449,17 +463,23 @@ async fn get_history_unlock_passphrase(token: &str) -> Option<String> {
     }
     let now = Instant::now();
     let mut sessions = history_unlock_sessions().lock().await;
-    sessions.retain(|_, session| session.expires_at > now);
+    purge_expired_history_unlock_sessions(&mut sessions, now);
     let session = sessions.get_mut(token)?;
     session.expires_at = now + HISTORY_UNLOCK_TTL;
-    Some(session.passphrase.clone())
+    String::from_utf8(session.passphrase.clone()).ok()
 }
 
 async fn revoke_history_unlock_session(token: &str) -> bool {
     if token.is_empty() || token.len() > 128 {
         return false;
     }
-    history_unlock_sessions().lock().await.remove(token).is_some()
+    let mut sessions = history_unlock_sessions().lock().await;
+    if let Some(mut session) = sessions.remove(token) {
+        session.passphrase.fill(0);
+        true
+    } else {
+        false
+    }
 }
 
 async fn history_passphrase_for_request(
