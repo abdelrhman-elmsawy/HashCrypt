@@ -198,12 +198,16 @@ class AuditDB:
     """Thin SQLite wrapper. Databases live in the per-user data directory by default."""
 
     def __init__(self, path: str = DEFAULT_DB, store_plaintext: bool = False,
-                 encryption_passphrase: str | None = None):
+                 encryption_passphrase: str | None = None,
+                 use_env_passphrase: bool = True):
         self.path = path
         self.store_plaintext = bool(store_plaintext)
         if self.store_plaintext and encryption_passphrase:
             raise ValueError("choose plaintext opt-in or encrypted storage, not both")
-        env_passphrase = os.environ.get("HASHCRYPT_ENCRYPTION_PASSPHRASE")
+        env_passphrase = (
+            os.environ.get("HASHCRYPT_ENCRYPTION_PASSPHRASE")
+            if use_env_passphrase else None
+        )
         self.encryption_passphrase = (
             None if self.store_plaintext else (encryption_passphrase or env_passphrase))
         if self.encryption_passphrase:
