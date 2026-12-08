@@ -58,7 +58,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Live CLI progress, attempt counts, speed, and estimated time remaining.
 - Dashboard ETA display and a bounded Auto-fit helper for brute-force ranges.
 - Dictionary mutation rules in the dashboard and CLI, with deduplication and a 250,000-candidate ceiling.
-- Optional Passlib-backed bcrypt, sha512crypt, and phpass verification, plus LM support; slow formats are limited to 128 candidates per run.
+- Optional Passlib-backed bcrypt, sha512crypt, phpass, MD5-crypt, SHA-256-crypt, PBKDF2, and Django hash verification, plus built-in Joomla salted-MD5 and LM support; encoded/slow formats are limited to 128 candidates per run.
 - Manual light/dark dashboard theme with remembered local preference.
 - Windows one-click dashboard launcher ([Start-HashCrypt.bat](Start-HashCrypt.bat)) included in the portable ZIP.
 - Cooperative cancellation using `Ctrl+C` in the CLI or the Stop control in the dashboard.
