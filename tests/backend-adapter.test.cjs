@@ -27,10 +27,13 @@ test("format catalog is normalized without discarding backend capabilities", asy
       formats: [
         { name: "sha256", mode: "digest", label: "SHA-256",
           supports_hashing: true, candidate_search: true, supports_hashlist: true,
-          candidate_limit: null },
+          hashlist_target_limit: 100000, candidate_limit: null },
+        { name: "sha256_pass_salt", mode: "salted", label: "SHA-256 + salt",
+          supports_hashing: true, candidate_search: true, supports_hashlist: true,
+          hashlist_target_limit: 128, candidate_limit: 250000 },
         { name: "bcrypt", mode: "adaptive", label: "bcrypt",
           supports_hashing: false, candidate_search: true, supports_hashlist: true,
-          candidate_limit: 128 }
+          hashlist_target_limit: 128, candidate_limit: 128 }
       ]
     })
   });
@@ -39,9 +42,15 @@ test("format catalog is normalized without discarding backend capabilities", asy
   assert.equal(result.formats[0].name, "sha256");
   assert.equal(result.formats[0].supports_hashing, true);
   assert.equal(result.formats[0].candidate_limit, null);
-  assert.equal(result.formats[1].supports_hashing, false);
+  assert.equal(result.formats[0].hashlist_target_limit, 100000);
+  assert.equal(result.formats[1].supports_hashing, true);
   assert.equal(result.formats[1].supports_hashlist, true);
-  assert.equal(result.formats[1].candidate_limit, 128);
+  assert.equal(result.formats[1].hashlist_target_limit, 128);
+  assert.equal(result.formats[1].candidate_limit, 250000);
+  assert.equal(result.formats[2].supports_hashing, false);
+  assert.equal(result.formats[2].supports_hashlist, true);
+  assert.equal(result.formats[2].hashlist_target_limit, 128);
+  assert.equal(result.formats[2].candidate_limit, 128);
 });
 
 test("mutation uses the shared v1 endpoint and validates bounded response data", async () => {
