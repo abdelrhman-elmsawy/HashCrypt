@@ -2338,6 +2338,8 @@ else:
 
     @app.route("/api/v1/history/unlock", methods=["POST"])
     def api_v1_history_unlock():
+        if request.content_length is not None and request.content_length > 8 * 1024:
+            return jsonify(api_version=1, error="history unlock request must not exceed 8 KiB"), 413
         payload = request.get_json(silent=True)
         passphrase = payload.get("passphrase") if isinstance(payload, dict) else None
         if not isinstance(passphrase, str) or not passphrase:
