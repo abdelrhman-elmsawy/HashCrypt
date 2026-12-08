@@ -501,7 +501,7 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
         if not match:
             return False
         digest, salt = match.groups()
-        actual = hashlib.md5((salt + candidate).encode("utf-8", "surrogatepass")).hexdigest()
+        actual = hashlib.md5((candidate + salt).encode("utf-8", "surrogatepass")).hexdigest()
         return actual.lower() == digest.lower()
     if algorithm in ADAPTIVE_ALGOS:
         handler = _adaptive_handler(algorithm)
