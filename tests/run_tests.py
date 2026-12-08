@@ -7,6 +7,7 @@ Exercises all 4 phases: identification, engines, storage, and MD4 fallback.
 import base64
 import csv
 import hashlib
+import hmac
 import io
 import struct
 import json
@@ -101,7 +102,8 @@ def t_identifier():
         ("$scrypt$ln=15,r=8,p=1$c2FsdA$" + "A" * 32, "scrypt"),
         ("$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$" + "A" * 32, "Argon2 (id|i|d)"),
         ("user::DOMAIN:" + "a" * 16 + ":" + "b" * 48, "NetNTLMv1"),
-        ("user::DOMAIN:" + "a" * 32 + ":" + "b" * 48, "NetNTLMv2"),
+        ("user::DOMAIN:" + "a" * 16 + ":" + "b" * 32
+         + ":" + "01010000" + "0" * 48, "NetNTLMv2"),
         ("$krb5tgs$23$user$realm$spn$" + "a" * 32 + "$" + "b" * 64, "Kerberos 5 TGS-REP"),
         ("$krb5asrep$23$user@REALM:" + "a" * 64, "Kerberos 5 AS-REP"),
         ("WPA*01*" + "a" * 32 + "*" + "b" * 12 + "*" + "c" * 12 + "*ssid*", "WPA/WPA2 capture (22000)"),
@@ -120,6 +122,7 @@ def t_identifier():
         "Argon2 (id|i|d)": "argon2",
         "Drupal 7": "drupal7",
         "ASP.NET Identity V3": "aspnet_identity_v3",
+        "NetNTLMv2": "netntlmv2",
     }
     for sample, expected in recognition_only_cases:
         result = identifier.analyze_hash(sample)
@@ -269,6 +272,7 @@ def t_engines():
         ("drupal7", "drupal7"),
         ("aspnet_identity_v3", "aspnet_identity_v3"),
         ("aspnet", "aspnet_identity_v3"),
+        ("netntlmv2", "netntlmv2"),
     ):
         try:
             resolved = cracker.resolve_algorithm(supplied)
@@ -409,6 +413,49 @@ def t_engines():
           not cracker.validate_hash_target(
               base64.b64encode(aspnet_bad_iterations).decode("ascii"),
               "aspnet_identity_v3",
+          ))
+
+    netntlm_username = "hashcrypt-user"
+    netntlm_domain = "HASHCRYPT"
+    netntlm_password = "hashcrypt-format-test"
+    netntlm_challenge = bytes.fromhex("0123456789abcdef")
+    netntlm_blob = bytes.fromhex(
+        "01010000" + "00000000" + "0102030405060708"
+        + "1112131415161718" + "00000000" + "00000000"
+    )
+    netntlm_nt_hash = bytes.fromhex(
+        cracker.compute_digest(netntlm_password, "ntlm")
+    )
+    netntlm_identity = (
+        netntlm_username.upper() + netntlm_domain
+    ).encode("utf-16-le")
+    netntlm_response_key = hmac.new(
+        netntlm_nt_hash, netntlm_identity, hashlib.md5,
+    ).digest()
+    netntlm_proof = hmac.new(
+        netntlm_response_key, netntlm_challenge + netntlm_blob, hashlib.md5,
+    ).digest()
+    netntlm_target = (
+        f"{netntlm_username}::{netntlm_domain}:"
+        f"{netntlm_challenge.hex()}:{netntlm_proof.hex()}:{netntlm_blob.hex()}"
+    )
+    check("NetNTLMv2 validates a complete challenge-response record",
+          cracker.validate_hash_target(netntlm_target, "netntlmv2"))
+    check("NetNTLMv2 verifies its candidate",
+          cracker.verify_candidate(netntlm_password, netntlm_target, "netntlmv2"))
+    check("NetNTLMv2 rejects a wrong candidate",
+          not cracker.verify_candidate("definitely-wrong", netntlm_target, "netntlmv2"))
+    netntlm_dictionary = cracker.crack_dictionary(
+        netntlm_target, "netntlmv2",
+        ["definitely-wrong", netntlm_password], workers=1,
+    )
+    check("NetNTLMv2 dictionary candidate verification",
+          netntlm_dictionary.get("found")
+          and netntlm_dictionary.get("plaintext") == netntlm_password,
+          str(netntlm_dictionary))
+    check("NetNTLMv2 rejects malformed capture records",
+          not cracker.validate_hash_target(
+              netntlm_target.rsplit(":", 1)[0] + ":xyz", "netntlmv2",
           ))
 
     brute_encoded_target = passlib_hash.md5_crypt.using(
