@@ -1894,6 +1894,84 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v1_async_jobs_expand_mutations_before_checkpointing() {
+        let target = hashcrypt_rs::digest_hex("sha256", b"never-match").unwrap();
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/jobs")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "algorithm": "sha256",
+                    "target": target,
+                    "candidates": ["hash"],
+                    "rules": ["capitalize"]
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(created["total_candidates"], 2);
+        let id = created["id"].as_str().unwrap();
+
+        let checkpoint = router().oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/jobs/{id}/checkpoint"))
+                .body(Body::empty())
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(checkpoint.status(), StatusCode::OK);
+        let body = to_bytes(checkpoint.into_body(), usize::MAX).await.unwrap();
+        let checkpoint: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let expanded = vec!["hash".to_string(), "Hash".to_string()];
+        assert_eq!(checkpoint["total_candidates"], 2);
+        assert_eq!(
+            checkpoint["candidate_fingerprint"],
+            candidate_fingerprint(&expanded).unwrap(),
+        );
+    }
+
+    #[tokio::test]
+    async fn v1_async_job_mutation_rejects_unknown_rules_and_budget_overruns() {
+        for payload in [
+            serde_json::json!({
+                "algorithm": "sha256",
+                "target": "00".repeat(32),
+                "candidates": ["hash"],
+                "rules": ["not-a-rule"]
+            }),
+            serde_json::json!({
+                "algorithm": "sha256",
+                "target": "00".repeat(32),
+                "candidates": ["hash"],
+                "rules": ["capitalize"],
+                "max_candidates": 1
+            }),
+            serde_json::json!({
+                "algorithm": "sha256",
+                "target": "00".repeat(32),
+                "candidates": ["hash"],
+                "max_candidates": 10
+            }),
+        ] {
+            let response = router().oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/jobs")
+                    .header("content-type", "application/json")
+                    .body(Body::from(payload.to_string()))
+                    .unwrap()
+            ).await.unwrap();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(value["api_version"], 1);
+            assert!(value["error"].as_str().unwrap_or_default().len() > 0);
+        }
+    }
+
+    #[tokio::test]
     async fn v1_job_validation_errors_use_the_versioned_json_envelope() {
         let response = router().oneshot(
             Request::builder()
