@@ -2016,6 +2016,15 @@ mod tests {
         assert_eq!(lm["candidate_search"], true);
         assert_eq!(lm["supports_hashlist"], true);
         assert_eq!(lm["candidate_limit"], 128);
+        let encoded = formats.iter().find(|item| item["name"] == "joomla_md5").unwrap();
+        assert_eq!(encoded["mode"], "encoded");
+        assert_eq!(encoded["digest_length"], 0);
+        assert_eq!(encoded["supports_hashing"], false);
+        assert_eq!(encoded["candidate_search"], true);
+        assert_eq!(encoded["supports_hashlist"], true);
+        assert_eq!(encoded["candidate_limit"], 128);
+        let wpa = formats.iter().find(|item| item["name"] == "wpa_pmkid").unwrap();
+        assert_eq!(wpa["label"], "WPA/WPA2 PMKID (22000)");
     }
 
     #[tokio::test]
