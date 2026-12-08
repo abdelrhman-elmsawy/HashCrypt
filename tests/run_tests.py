@@ -4794,6 +4794,7 @@ if __name__ == "__main__":
     t_cli_input_validation()
     t_cli_wordlist_errors()
     t_webapp()
+    t_history_unlock_api()
     t_webapp_estimate_and_stats()
     t_webapp_history_filters_and_export()
     t_webapp_benchmark()
