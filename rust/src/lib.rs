@@ -1219,10 +1219,8 @@ mod tests {
             next.extend_from_slice(candidate.as_bytes());
             drupal_digest = Sha512::digest(next).to_vec();
         }
-        let drupal_target = format!(
-            "$S$5salt1234{}",
-            encoded::drupal7_crypt64(&drupal_digest),
-        );
+        let drupal_checksum = encoded::drupal7_crypt64(&drupal_digest);
+        let drupal_target = format!("$S$5salt1234{}", &drupal_checksum[..43]);
         assert!(encoded::verify_candidate("drupal7", candidate, &drupal_target).unwrap());
 
         let aspnet_salt = b"HashCryptSalt123";
