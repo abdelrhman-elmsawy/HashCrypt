@@ -580,7 +580,7 @@ def _verify_netntlmv1_candidate(candidate: str, target_hash: str) -> bool:
     if len(password_bytes) > 512:
         return False
     nt_hash = bytes.fromhex(compute_digest(candidate, "ntlm"))
-    padded_hash = nt_hash + b"\\x00" * 5
+    padded_hash = nt_hash + b"\x00" * 5
     response = b"".join(
         DES.new(_expand_des_key(padded_hash[offset:offset + 7]), DES.MODE_ECB)
         .encrypt(challenge)
