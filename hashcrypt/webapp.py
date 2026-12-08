@@ -852,10 +852,10 @@ else:
             # interpolate a request value into a filesystem path or regex.
             with os.scandir(canonical_root) as entries:
                 for entry in entries:
-                    current = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.txt", entry.name)
+                    current = re.fullmatch(r"wordlist-([0-9a-f]{32})\.txt", entry.name)
                     legacy = re.fullmatch(
                         r"wordlist-([0-9a-f]{32})-([A-Za-z0-9._-]{1,100})", entry.name)
-                    metadata = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.json", entry.name)
+                    metadata = re.fullmatch(r"wordlist-([0-9a-f]{32})\.json", entry.name)
                     if current and current.group(1) == identifier and entry.is_file(follow_symlinks=False):
                         stored_path = Path(entry.path)
                     elif legacy and legacy.group(1) == identifier and entry.is_file(follow_symlinks=False):
@@ -906,10 +906,10 @@ else:
             # Match request IDs against captures from static filename patterns.
             with os.scandir(canonical_root) as entries:
                 for entry in entries:
-                    current = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.txt", entry.name)
+                    current = re.fullmatch(r"wordlist-([0-9a-f]{32})\.txt", entry.name)
                     legacy = re.fullmatch(
                         r"wordlist-([0-9a-f]{32})-[A-Za-z0-9._-]{1,100}", entry.name)
-                    metadata = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.json", entry.name)
+                    metadata = re.fullmatch(r"wordlist-([0-9a-f]{32})\.json", entry.name)
                     if ((current and current.group(1) == identifier)
                             or (legacy and legacy.group(1) == identifier)):
                         if entry.is_file(follow_symlinks=False):
