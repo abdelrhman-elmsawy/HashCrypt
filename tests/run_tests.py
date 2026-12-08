@@ -1390,6 +1390,8 @@ def t_storage():
 
             unlocked_db = storage.AuditDB(
                 secure_path, encryption_passphrase=passphrase)
+            check("history unlock verifies the correct passphrase",
+                  unlocked_db.verify_encryption_passphrase() is True)
             unlocked_row = unlocked_db.history(limit=None)[0]
             check("correct passphrase decrypts the original audit value",
                   unlocked_row["plaintext"] == "encrypted-secret-value"
@@ -1399,6 +1401,13 @@ def t_storage():
             wrong_db = storage.AuditDB(
                 secure_path, encryption_passphrase="incorrect passphrase")
             try:
+                try:
+                    wrong_db.verify_encryption_passphrase()
+                    wrong_unlock_rejected = False
+                except storage.AuditEncryptionError:
+                    wrong_unlock_rejected = True
+                check("history unlock rejects an incorrect passphrase",
+                      wrong_unlock_rejected)
                 try:
                     wrong_db.history(limit=None)
                     wrong_passphrase_rejected = False
