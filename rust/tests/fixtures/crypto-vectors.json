@@ -1,0 +1,11 @@
+{
+  "plaintext": "native encrypted result — password",
+  "passphrase": "hashcrypt-ci-pass",
+  "algorithm": "sha256",
+  "target": "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8",
+  "wrong_passphrase": "wrong-password-123",
+  "wrong_algorithm": "md5",
+  "short_passphrase": "short",
+  "invalid_envelope": "6e6f742d68637074",
+  "invalid_target": "00"
+}
