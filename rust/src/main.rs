@@ -679,7 +679,10 @@ async fn run() -> Result<()> {
                 }).unwrap_or(false);
                 let adaptive = ["bcrypt", "sha512crypt", "phpass", "lm"]
                     .iter().any(|name| algo.eq_ignore_ascii_case(name));
-                if brute.is_some() || salted || adaptive {
+                let encoded = normalized.map(|name| {
+                    hashcrypt_rs::ENCODED_FORMATS.contains(&name)
+                }).unwrap_or(false);
+                if brute.is_some() || salted || adaptive || encoded {
                     return Err(anyhow!(
                         "--rules is supported only for digest dictionary and hashlist searches"
                     ));
@@ -777,8 +780,9 @@ async fn run() -> Result<()> {
                 target.algorithm.ends_with("_pass_salt")
                     || target.algorithm.ends_with("_salt_pass")
                     || hashcrypt_rs::ADAPTIVE_FORMATS.contains(&target.algorithm.as_str())
+                    || hashcrypt_rs::ENCODED_FORMATS.contains(&target.algorithm.as_str())
             }) {
-                return Err(anyhow!("--rules is not supported with salted or adaptive hashlist targets"));
+                return Err(anyhow!("--rules is not supported with salted, adaptive, or encoded hashlist targets"));
             }
             execute_search(
                 targets, &wordlist, db_path.as_deref(),
