@@ -756,6 +756,52 @@ else:
             return None
 
 
+    @app.route("/api/v1/mutate", methods=["POST"])
+    def api_v1_mutate():
+        """Expand bounded dictionary mutations using the shared v1 contract."""
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify(api_version=1, error="JSON object required"), 400
+
+        words = payload.get("words")
+        rules = payload.get("rules")
+        if not isinstance(words, list) or not 1 <= len(words) <= 10_000:
+            return jsonify(api_version=1, error="words must contain between 1 and 10000 entries"), 400
+        if any(not isinstance(word, str) for word in words):
+            return jsonify(api_version=1, error="each word must be a string"), 400
+        input_bytes = 0
+        for word in words:
+            word_bytes = len(word.encode("utf-8"))
+            if word_bytes > 256:
+                return jsonify(api_version=1, error="each word must not exceed 256 UTF-8 bytes"), 400
+            input_bytes += word_bytes
+        if input_bytes > 1 * 1024 * 1024:
+            return jsonify(api_version=1, error="total word data must not exceed 1048576 bytes"), 413
+        if not isinstance(rules, list) or any(not isinstance(rule, str) for rule in rules):
+            return jsonify(api_version=1, error="rules must be an array of strings"), 400
+
+        max_candidates = payload.get("max_candidates", 50_000)
+        if (isinstance(max_candidates, bool) or not isinstance(max_candidates, int)
+                or not 1 <= max_candidates <= 50_000):
+            return jsonify(api_version=1, error="max_candidates must be between 1 and 50000"), 400
+        try:
+            candidates = mutations.mutate_candidates(
+                words, rules, max_candidates=max_candidates,
+            )
+        except (ValueError, TypeError):
+            return jsonify(api_version=1, error="mutation rules are invalid or expansion exceeds the candidate limit"), 400
+
+        output_bytes = sum(len(candidate.encode("utf-8")) for candidate in candidates)
+        if output_bytes > 8 * 1024 * 1024:
+            return jsonify(api_version=1, error="expanded candidates exceed the 8388608-byte response limit; select fewer rules or a smaller input"), 413
+        return jsonify(
+            api_version=1,
+            rules=rules,
+            candidate_count=len(candidates),
+            candidates=candidates,
+        )
+
+
     @app.route("/api/v1/wordlists", methods=["GET", "POST"])
     def api_v1_wordlists():
         if request.method == "GET":
