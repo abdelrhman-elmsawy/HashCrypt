@@ -719,7 +719,7 @@ else:
             records = []
             with os.scandir(canonical_root) as entries:
                 for entry in entries:
-                    match = re.fullmatch(r"wordlist-([0-9a-f]{32})-(.+)", entry.name)
+                    match = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.txt", entry.name)
                     if not match:
                         continue
                     try:
@@ -731,10 +731,13 @@ else:
                         with open(entry.path, "r", encoding="utf-8") as stream:
                             content = stream.read(MAX_DASHBOARD_UPLOAD_BYTES + 1)
                         usable = _wordlist_library_entries(content)
-                    except (OSError, UnicodeError, ValueError):
+                        metadata_path = canonical_root / f"wordlist-{match.group(1)}.json"
+                        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                        display_name = _wordlist_library_name(metadata.get("name", ""))
+                    except (OSError, UnicodeError, ValueError, TypeError, json.JSONDecodeError):
                         continue
                     records.append({
-                        "id": match.group(1), "name": match.group(2),
+                        "id": match.group(1), "name": display_name,
                         "bytes": info.st_size, "entries": len(usable),
                     })
             records.sort(key=lambda item: item["name"].casefold())
@@ -762,8 +765,8 @@ else:
             return jsonify(api_version=1, error="wordlist content must be a UTF-8 string"), 400
         try:
             entries = _wordlist_library_entries(content)
-        except ValueError as error:
-            return jsonify(api_version=1, error=str(error)), 400
+        except ValueError:
+            return jsonify(api_version=1, error="wordlist content failed validation"), 400
         raw = content.encode("utf-8")
         root = _dashboard_upload_root()
         data_root = Path(storage._default_data_dir())
@@ -793,21 +796,29 @@ else:
                 return jsonify(api_version=1, error="wordlist storage is full; remove older wordlists"), 507
             identifier = uuid.uuid4().hex
             safe_name = _wordlist_library_name(name)
-            destination = canonical_root / f"wordlist-{identifier}-{safe_name}"
+            # Disk paths are derived only from a server-generated opaque ID.
+            # The user-visible filename is stored as data, never in a path.
+            destination = canonical_root / f"wordlist-{identifier}.txt"
+            metadata_destination = canonical_root / f"wordlist-{identifier}.json"
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
             fd = os.open(str(destination), flags, 0o600)
             try:
                 with os.fdopen(fd, "wb") as stream:
                     stream.write(raw)
+                metadata_fd = os.open(str(metadata_destination), flags, 0o600)
+                with os.fdopen(metadata_fd, "w", encoding="utf-8") as stream:
+                    json.dump({"name": safe_name}, stream)
             except BaseException:
                 try:
                     os.close(fd)
                 except OSError:
                     pass
                 destination.unlink(missing_ok=True)
+                metadata_destination.unlink(missing_ok=True)
                 raise
             if os.name == "posix":
                 os.chmod(destination, 0o600)
+                os.chmod(metadata_destination, 0o600)
             return jsonify(api_version=1, id=identifier, name=safe_name,
                            bytes=len(raw), entries=len(entries)), 201
         except (OSError, RuntimeError, ValueError):
@@ -824,24 +835,24 @@ else:
             if root.is_symlink():
                 return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
             canonical_root = root.resolve(strict=True)
-            prefix = f"wordlist-{wordlist_id.lower()}-"
-            with os.scandir(canonical_root) as entries:
-                for entry in entries:
-                    if not entry.name.startswith(prefix) or not entry.is_file(follow_symlinks=False):
-                        continue
-                    info = entry.stat(follow_symlinks=False)
-                    if info.st_size > MAX_DASHBOARD_UPLOAD_BYTES:
-                        return jsonify(api_version=1, error="wordlist exceeds the 10 MiB size limit"), 413
-                    with open(entry.path, "r", encoding="utf-8") as stream:
-                        content = stream.read(MAX_DASHBOARD_UPLOAD_BYTES + 1)
-                    try:
-                        usable = _wordlist_library_entries(content)
-                    except ValueError:
-                        return jsonify(api_version=1, error="stored wordlist failed validation"), 503
-                    return jsonify(api_version=1, id=wordlist_id.lower(),
-                                   name=entry.name[len(prefix):], bytes=info.st_size,
-                                   entries=len(usable), content=content)
-            return jsonify(api_version=1, error="wordlist was not found"), 404
+            identifier = wordlist_id.lower()
+            stored_path = canonical_root / f"wordlist-{identifier}.txt"
+            metadata_path = canonical_root / f"wordlist-{identifier}.json"
+            if stored_path.is_symlink() or not stored_path.is_file():
+                return jsonify(api_version=1, error="wordlist was not found"), 404
+            info = stored_path.stat()
+            if info.st_size > MAX_DASHBOARD_UPLOAD_BYTES:
+                return jsonify(api_version=1, error="wordlist exceeds the 10 MiB size limit"), 413
+            with stored_path.open("r", encoding="utf-8") as stream:
+                content = stream.read(MAX_DASHBOARD_UPLOAD_BYTES + 1)
+            try:
+                usable = _wordlist_library_entries(content)
+                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                display_name = _wordlist_library_name(metadata.get("name", ""))
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                return jsonify(api_version=1, error="stored wordlist failed validation"), 503
+            return jsonify(api_version=1, id=identifier, name=display_name,
+                           bytes=info.st_size, entries=len(usable), content=content)
         except (OSError, RuntimeError):
             app.logger.exception("Wordlist library read failed")
             return jsonify(api_version=1, error="wordlist could not be read safely"), 503
@@ -856,16 +867,14 @@ else:
             if root.is_symlink():
                 return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
             canonical_root = root.resolve(strict=True)
-            prefix = f"wordlist-{wordlist_id.lower()}-"
-            with os.scandir(canonical_root) as entries:
-                for entry in entries:
-                    if not entry.name.startswith(prefix):
-                        continue
-                    if not entry.is_file(follow_symlinks=False):
-                        continue
-                    os.unlink(entry.path)
-                    return "", 204
-            return jsonify(api_version=1, error="wordlist was not found"), 404
+            identifier = wordlist_id.lower()
+            stored_path = canonical_root / f"wordlist-{identifier}.txt"
+            metadata_path = canonical_root / f"wordlist-{identifier}.json"
+            if stored_path.is_symlink() or not stored_path.is_file():
+                return jsonify(api_version=1, error="wordlist was not found"), 404
+            stored_path.unlink()
+            metadata_path.unlink(missing_ok=True)
+            return "", 204
         except (OSError, RuntimeError):
             app.logger.exception("Wordlist library delete failed")
             return jsonify(api_version=1, error="wordlist could not be removed safely"), 503
@@ -1560,8 +1569,9 @@ else:
                     raise ValueError(
                         f"LM hashlist searches are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} candidates per run"
                     )
-        except (OSError, ValueError, RuntimeError) as exc:
-            return jsonify(error=str(exc)), 400
+        except (OSError, ValueError, RuntimeError):
+            app.logger.exception("Hashlist request rejected during input loading")
+            return jsonify(error="hashlist input could not be processed; check the selected format and input files"), 400
 
         algorithms = sorted({algorithm for algorithm, _ in targets})
         algorithm_label = algorithms[0] if len(algorithms) == 1 else "mixed"
