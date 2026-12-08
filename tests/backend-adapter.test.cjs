@@ -24,14 +24,24 @@ test("format catalog is normalized without discarding backend capabilities", asy
     baseUrl: "http://127.0.0.1:8080/",
     fetchImpl: fakeFetch({
       api_version: 1, backend: "rust",
-      formats: [{ name: "sha256", mode: "digest", label: "SHA-256",
-        supports_hashing: true, candidate_search: true, supports_hashlist: true }]
+      formats: [
+        { name: "sha256", mode: "digest", label: "SHA-256",
+          supports_hashing: true, candidate_search: true, supports_hashlist: true,
+          candidate_limit: null },
+        { name: "bcrypt", mode: "adaptive", label: "bcrypt",
+          supports_hashing: false, candidate_search: true, supports_hashlist: true,
+          candidate_limit: 128 }
+      ]
     })
   });
   const result = await adapter.getFormats();
   assert.equal(result.backend, "rust");
   assert.equal(result.formats[0].name, "sha256");
   assert.equal(result.formats[0].supports_hashing, true);
+  assert.equal(result.formats[0].candidate_limit, null);
+  assert.equal(result.formats[1].supports_hashing, false);
+  assert.equal(result.formats[1].supports_hashlist, true);
+  assert.equal(result.formats[1].candidate_limit, 128);
 });
 
 test("mutation uses the shared v1 endpoint and validates bounded response data", async () => {
