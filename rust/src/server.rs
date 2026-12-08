@@ -1180,7 +1180,7 @@ async fn formats() -> Json<FormatResponse> {
             digest_length: expected_hex_len(name).expect("registered formats have known lengths"),
             supports_hashing: true,
             candidate_search: true,
-            supports_hashlist: !salted,
+            supports_hashlist: true,
             candidate_limit: if salted { Some(250_000) } else { None },
         }
     }).collect();
@@ -1192,7 +1192,7 @@ async fn formats() -> Json<FormatResponse> {
         digest_length: 60,
         supports_hashing: false,
         candidate_search: true,
-        supports_hashlist: false,
+        supports_hashlist: true,
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
     });
     entries.push(FormatEntry {
@@ -1203,7 +1203,7 @@ async fn formats() -> Json<FormatResponse> {
         digest_length: 86,
         supports_hashing: false,
         candidate_search: true,
-        supports_hashlist: false,
+        supports_hashlist: true,
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
     });
     entries.push(FormatEntry {
@@ -1214,7 +1214,7 @@ async fn formats() -> Json<FormatResponse> {
         digest_length: 22,
         supports_hashing: false,
         candidate_search: true,
-        supports_hashlist: false,
+        supports_hashlist: true,
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
     });
     entries.push(FormatEntry {
@@ -1225,7 +1225,7 @@ async fn formats() -> Json<FormatResponse> {
         digest_length: 32,
         supports_hashing: false,
         candidate_search: true,
-        supports_hashlist: false,
+        supports_hashlist: true,
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
     });
     Json(FormatResponse { api_version: 1, backend: "rust", formats: entries })
@@ -1951,35 +1951,35 @@ mod tests {
         let salted = formats.iter().find(|item| item["name"] == "sha256_pass_salt").unwrap();
         assert_eq!(salted["mode"], "salted");
         assert_eq!(salted["candidate_search"], true);
-        assert_eq!(salted["supports_hashlist"], false);
+        assert_eq!(salted["supports_hashlist"], true);
         assert_eq!(salted["candidate_limit"], 250_000);
         let bcrypt = formats.iter().find(|item| item["name"] == "bcrypt").unwrap();
         assert_eq!(bcrypt["mode"], "adaptive");
         assert_eq!(bcrypt["digest_length"], 60);
         assert_eq!(bcrypt["supports_hashing"], false);
         assert_eq!(bcrypt["candidate_search"], true);
-        assert_eq!(bcrypt["supports_hashlist"], false);
+        assert_eq!(bcrypt["supports_hashlist"], true);
         assert_eq!(bcrypt["candidate_limit"], 128);
         let sha512crypt = formats.iter().find(|item| item["name"] == "sha512crypt").unwrap();
         assert_eq!(sha512crypt["mode"], "adaptive");
         assert_eq!(sha512crypt["digest_length"], 86);
         assert_eq!(sha512crypt["supports_hashing"], false);
         assert_eq!(sha512crypt["candidate_search"], true);
-        assert_eq!(sha512crypt["supports_hashlist"], false);
+        assert_eq!(sha512crypt["supports_hashlist"], true);
         assert_eq!(sha512crypt["candidate_limit"], 128);
         let phpass = formats.iter().find(|item| item["name"] == "phpass").unwrap();
         assert_eq!(phpass["mode"], "adaptive");
         assert_eq!(phpass["digest_length"], 22);
         assert_eq!(phpass["supports_hashing"], false);
         assert_eq!(phpass["candidate_search"], true);
-        assert_eq!(phpass["supports_hashlist"], false);
+        assert_eq!(phpass["supports_hashlist"], true);
         assert_eq!(phpass["candidate_limit"], 128);
         let lm = formats.iter().find(|item| item["name"] == "lm").unwrap();
         assert_eq!(lm["mode"], "adaptive");
         assert_eq!(lm["digest_length"], 32);
         assert_eq!(lm["supports_hashing"], false);
         assert_eq!(lm["candidate_search"], true);
-        assert_eq!(lm["supports_hashlist"], false);
+        assert_eq!(lm["supports_hashlist"], true);
         assert_eq!(lm["candidate_limit"], 128);
     }
 

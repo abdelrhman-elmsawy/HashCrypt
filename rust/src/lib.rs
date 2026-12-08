@@ -25,6 +25,9 @@ pub const FORMATS: &[&str] = &[
     "sha256_pass_salt", "sha256_salt_pass", "sha512_pass_salt", "sha512_salt_pass",
 ];
 
+pub const ADAPTIVE_FORMATS: &[&str] = &["bcrypt", "sha512crypt", "phpass", "lm"];
+
+
 pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
     let normalized = input.trim().to_ascii_lowercase();
     let compact = normalized.replace('-', "").replace('_', "").replace('/', "");
@@ -54,9 +57,15 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         "sha256saltpass" => "sha256_salt_pass",
         "sha512passsalt" => "sha512_pass_salt",
         "sha512saltpass" => "sha512_salt_pass",
+        "bcrypt" => "bcrypt",
+        "sha512crypt" => "sha512crypt",
+        "phpass" => "phpass",
+        "lm" => "lm",
         _ => return Err(anyhow!("unsupported Rust hash format: {input}")),
     };
-    Ok(FORMATS.iter().copied().find(|item| *item == canonical).unwrap())
+    FORMATS.iter().chain(ADAPTIVE_FORMATS.iter()).copied()
+        .find(|item| *item == canonical)
+        .ok_or_else(|| anyhow!("unsupported Rust hash format: {input}"))
 }
 
 /// Compute one of the supported pass/salt concatenation formats.
@@ -86,8 +95,24 @@ pub fn salted_digest_hex(algorithm: &str, value: &str, salt: &str) -> Result<Str
 }
 
 pub fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -> Result<bool> {
-    let expected = target.trim().to_ascii_lowercase();
-    Ok(digest_hex(algorithm, candidate.as_bytes())? == expected)
+    let canonical = normalize_algorithm(algorithm)?;
+    let target = target.trim();
+    if canonical.ends_with("_pass_salt") || canonical.ends_with("_salt_pass") {
+        let (salt, expected) = target.split_once(':')
+            .ok_or_else(|| anyhow!("salted target must use salt:digest syntax"))?;
+        if salt.is_empty() || expected.len() != expected_hex_len(canonical)?
+            || !expected.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Ok(false);
+        }
+        return Ok(salted_digest_hex(canonical, candidate, salt)? == expected.to_ascii_lowercase());
+    }
+    match canonical {
+        "bcrypt" => verify_bcrypt_candidate(candidate, target),
+        "sha512crypt" => verify_sha512crypt_candidate(candidate, target),
+        "phpass" => verify_phpass_candidate(candidate, target),
+        "lm" => verify_lm_candidate(candidate, target),
+        _ => Ok(digest_hex(canonical, candidate.as_bytes())? == target.to_ascii_lowercase()),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -123,6 +148,8 @@ pub fn expected_hex_len(algorithm: &str) -> Result<usize> {
         "sha256" | "sha512_256" | "sha3_256" | "blake2s" | "sha256_pass_salt" | "sha256_salt_pass" => 64,
         "sha384" | "sha3_384" => 96,
         "sha512" | "sha3_512" | "blake2b" | "sha512_pass_salt" | "sha512_salt_pass" => 128,
+        "bcrypt" | "sha512crypt" | "phpass" | "lm" =>
+            return Err(anyhow!("{canonical} uses an encoded target, not a fixed-length digest")),
         _ => unreachable!(),
     })
 }
@@ -142,13 +169,33 @@ pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Ve
         } else {
             return Err(anyhow!("line {} has no algorithm prefix", line_number + 1));
         };
-        if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass") {
-            return Err(anyhow!("salted formats require an explicit salt and are not yet supported by hashlist search"));
-        }
-        let target = target.to_ascii_lowercase();
-        if target.len() != expected_hex_len(algorithm)? || !target.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(anyhow!("line {} contains an invalid {algorithm} digest", line_number + 1));
-        }
+        let is_salted = algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass");
+        let is_adaptive = ADAPTIVE_FORMATS.contains(&algorithm);
+        let target = if is_salted {
+            let (salt, digest) = target.split_once(':')
+                .ok_or_else(|| anyhow!("line {} requires salt:digest syntax for {algorithm}", line_number + 1))?;
+            if salt.is_empty() || digest.len() != expected_hex_len(algorithm)?
+                || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(anyhow!("line {} contains an invalid salted {algorithm} target", line_number + 1));
+            }
+            format!("{salt}:{}", digest.to_ascii_lowercase())
+        } else if is_adaptive {
+            match algorithm {
+                "bcrypt" => { validate_bcrypt_target(target)?; }
+                "sha512crypt" => { validate_sha512crypt_target(target)?; }
+                "phpass" => { validate_phpass_target(target)?; }
+                "lm" => { validate_lm_target(target)?; }
+                _ => unreachable!(),
+            }
+            target.to_string()
+        } else {
+            let normalized = target.to_ascii_lowercase();
+            if normalized.len() != expected_hex_len(algorithm)?
+                || !normalized.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(anyhow!("line {} contains an invalid {algorithm} digest", line_number + 1));
+            }
+            normalized
+        };
         let item = HashTarget { algorithm: algorithm.to_string(), target };
         if seen.insert((item.algorithm.clone(), item.target.clone())) {
             targets.push(item);
@@ -164,6 +211,17 @@ pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Ve
 }
 
 pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<SearchResult> {
+    let has_salted = targets.iter().any(|target| {
+        target.algorithm.ends_with("_pass_salt") || target.algorithm.ends_with("_salt_pass")
+    });
+    let has_adaptive = targets.iter().any(|target| ADAPTIVE_FORMATS.contains(&target.algorithm.as_str()));
+    if has_salted && targets.len() > 128 {
+        return Err(anyhow!("salted hashlist search is limited to 128 targets per run"));
+    }
+    if has_adaptive && (targets.len() > MAX_ADAPTIVE_CANDIDATES
+        || words.len() > MAX_ADAPTIVE_CANDIDATES) {
+        return Err(anyhow!("adaptive hashlist search is limited to 128 targets and candidates"));
+    }
     let started = Instant::now();
     let total = words.len();
     let mut unmatched: HashSet<(String, String)> = targets.iter()
@@ -179,11 +237,24 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
         let active_algorithms: HashSet<String> = unmatched.iter().map(|(a, _)| a.clone()).collect();
         let mut computed = HashMap::new();
         for algorithm in active_algorithms {
+            if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass")
+                || ADAPTIVE_FORMATS.contains(&algorithm.as_str()) {
+                continue;
+            }
             computed.insert(algorithm.clone(), digest_hex(&algorithm, candidate.as_bytes())?);
         }
-        let found: Vec<(String, String)> = unmatched.iter()
-            .filter(|(algorithm, target)| computed.get(algorithm).map(|d| d == target).unwrap_or(false))
-            .cloned().collect();
+        let mut found = Vec::new();
+        for (algorithm, target) in &unmatched {
+            let matched = if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass")
+                || ADAPTIVE_FORMATS.contains(&algorithm.as_str()) {
+                verify_candidate(algorithm, candidate, target)?
+            } else {
+                computed.get(algorithm).map(|digest| digest == target).unwrap_or(false)
+            };
+            if matched {
+                found.push((algorithm.clone(), target.clone()));
+            }
+        }
         for (algorithm, target) in found {
             unmatched.remove(&(algorithm.clone(), target.clone()));
             matches.push(HashMatch {
@@ -664,6 +735,9 @@ pub fn search_bruteforce(
         return Err(anyhow!("charset must not contain duplicate characters"));
     }
     let total = brute_force_keyspace_size(characters.len(), min_length, max_length)?;
+    if ADAPTIVE_FORMATS.contains(&algorithm) && total > MAX_ADAPTIVE_CANDIDATES {
+        return Err(anyhow!("adaptive brute-force search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates"));
+    }
     if total > candidate_budget {
         return Err(anyhow!(
             "planned search exceeds the candidate budget ({total} > {candidate_budget})"
@@ -677,7 +751,7 @@ pub fn search_bruteforce(
     for index in 0..total {
         let candidate = brute_force_candidate_at(index, &characters, min_length, max_length)?;
         attempts += 1;
-        if digest_hex(algorithm, candidate.as_bytes())? == *target {
+        if verify_candidate(algorithm, &candidate, target)? {
             matches.push(HashMatch {
                 algorithm: algorithm.to_string(),
                 target: target.clone(),
@@ -787,6 +861,35 @@ mod tests {
         assert_eq!(expected_hex_len("sha1_salt_pass").unwrap(), 40);
         assert_eq!(expected_hex_len("sha256_pass_salt").unwrap(), 64);
         assert_eq!(expected_hex_len("sha512_salt_pass").unwrap(), 128);
+    }
+
+    #[test]
+    fn salted_targets_work_in_hashlist_and_bruteforce_search() {
+        let salt = "pepper";
+        let candidate = "ab";
+        let digest = salted_digest_hex("sha256_pass_salt", candidate, salt).unwrap();
+        let input = format!("sha256_pass_salt:{salt}:{digest}");
+        let targets = parse_hashlist(&input, None).unwrap();
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].target, format!("{salt}:{digest}"));
+
+        let words = vec!["wrong".to_string(), candidate.to_string()];
+        let list_result = search_hashlist(&targets, &words).unwrap();
+        assert_eq!(list_result.matches.len(), 1);
+        assert_eq!(list_result.matches[0].candidate, candidate);
+
+        let brute_result = search_bruteforce(
+            "sha256_pass_salt", &format!("{salt}:{digest}"), "ab", 1, 2, 6,
+        ).unwrap();
+        assert_eq!(brute_result.matches.len(), 1);
+        assert_eq!(brute_result.matches[0].candidate, candidate);
+    }
+
+    #[test]
+    fn salted_hashlist_rejects_missing_or_malformed_salt_fields() {
+        let digest = digest_hex("sha256", b"candidate").unwrap();
+        assert!(parse_hashlist(&format!("sha256_pass_salt:{digest}"), None).is_err());
+        assert!(parse_hashlist("sha256_pass_salt::not-a-digest", None).is_err());
     }
 
     #[test]
@@ -1008,6 +1111,27 @@ mod tests {
         assert_eq!(normalize_algorithm("SHA-512/224").unwrap(), "sha512_224");
         assert_eq!(expected_hex_len("sha3-256").unwrap(), 64);
         assert!(normalize_algorithm("unknown").is_err());
+    }
+
+    #[test]
+    fn adaptive_targets_work_in_hashlist_and_bruteforce_search() {
+        let target = bcrypt::hash("ab", 4).unwrap();
+        let targets = parse_hashlist(&format!("bcrypt:{target}"), None).unwrap();
+        assert_eq!(targets.len(), 1);
+        let words = vec!["wrong".to_string(), "ab".to_string()];
+        let list_result = search_hashlist(&targets, &words).unwrap();
+        assert_eq!(list_result.matches.len(), 1);
+        assert_eq!(list_result.matches[0].candidate, "ab");
+
+        let brute_result = search_bruteforce("bcrypt", &target, "ab", 1, 2, 6).unwrap();
+        assert_eq!(brute_result.matches.len(), 1);
+        assert_eq!(brute_result.matches[0].candidate, "ab");
+
+        let oversized = vec!["candidate".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
+        assert!(search_hashlist(&targets, &oversized).is_err());
+        assert!(search_bruteforce(
+            "bcrypt", &target, "ab", 1, 7, 254,
+        ).is_err());
     }
 
     #[test]
