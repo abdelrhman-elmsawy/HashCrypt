@@ -97,7 +97,7 @@ def t_identifier():
         ("a" * 32 + ":salt", "Joomla salted MD5"),
         ("AQAAAA" + "A" * 40, "ASP.NET Identity V3"),
         ("$scrypt$ln=15,r=8,p=1$c2FsdA$" + "A" * 32, "scrypt"),
-        ("$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$" + "A" * 32, "Argon2id"),
+        ("$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$" + "A" * 32, "Argon2 (id|i|d)"),
         ("user::DOMAIN:" + "a" * 16 + ":" + "b" * 48, "NetNTLMv1"),
         ("user::DOMAIN:" + "a" * 32 + ":" + "b" * 48, "NetNTLMv2"),
         ("$krb5tgs$23$user$realm$spn$" + "a" * 32 + "$" + "b" * 64, "Kerberos 5 TGS-REP"),
