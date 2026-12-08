@@ -18,7 +18,7 @@ fn all_hex(value: &str) -> bool {
 }
 
 fn decode_hex(value: &str) -> Result<Vec<u8>> {
-    if !value.len().is_multiple_of(2) || !all_hex(value) {
+    if value.len() % 2 != 0 || !all_hex(value) {
         return Err(anyhow!("invalid hexadecimal field"));
     }
     Ok(hex::decode(value)?)
@@ -44,7 +44,7 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 }
 
 fn drupal7_parameters(target: &str) -> Result<(u32, &str, &str)> {
-    if target.len() != 55 || !target.starts_with("$S$") {
+    if target.len() != 55 || !target.is_ascii() || !target.starts_with("$S$") {
         return Err(anyhow!("invalid Drupal 7 target"));
     }
     let count_log2 = DRUPAL7_ITOA64.iter()
@@ -116,7 +116,7 @@ pub(crate) fn validate_target(algorithm: &str, target: &str) -> Result<()> {
             let (digest, salt) = target.split_once(':')
                 .ok_or_else(|| anyhow!("Joomla target must use digest:salt syntax"))?;
             if digest.len() != 32 || !all_hex(digest) || salt.is_empty()
-                || salt.len() > 64 || salt.contains([':', '\r', '\n']) {
+                || salt.len() > 64 || salt.chars().any(|ch| matches!(ch, ':' | '\r' | '\n')) {
                 return Err(anyhow!("invalid Joomla salted-MD5 target"));
             }
         }
