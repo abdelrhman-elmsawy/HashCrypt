@@ -119,7 +119,7 @@ The identifier also recognizes yescrypt, NetNTLMv1/v2, Kerberos 5 TGS-REP / AS-R
 - Flask 2.3 or newer only if you want to use the web dashboard.
 - The optional `secure` extra installs `cryptography` for AES-GCM encrypted audit plaintext.
 - The optional `server` extra installs Waitress for production WSGI hosting.
-- The optional `adaptive` extra installs Passlib with bcrypt and Argon2 backends for bcrypt, sha512crypt, phpass, MD5-crypt, SHA-256-crypt, PBKDF2, Django password formats, scrypt, Argon2, and LM support. Drupal 7 and Joomla salted MD5 use the built-in verifier.
+- The optional `adaptive` extra installs Passlib with bcrypt and Argon2 backends for bcrypt, sha512crypt, phpass, MD5-crypt, SHA-256-crypt, PBKDF2, Django password formats, scrypt, Argon2, and LM support. Drupal 7, Joomla salted MD5, and ASP.NET Identity V3 use the built-in verifier.
 - Core hashlib-based formats and Joomla salted MD5 do not require Passlib; the optional adaptive extra is required for the Passlib-backed encoded formats and LM.
 
 ## Binary Releases
@@ -548,7 +548,7 @@ For a feature-by-feature comparison with the reference Hash-Cracker project, inc
 
 
 - Hash identification produces ranked candidates; length and character format alone cannot prove which algorithm generated a hash.
-- Yescrypt, NetNTLM, Kerberos 5, and WPA capture strings remain identification-only. MD5-crypt, SHA-256-crypt, PBKDF2-HMAC variants, Django PBKDF2/SHA-1, and Joomla salted MD5 now have bounded single-target candidate verification. Passlib-backed formats require the optional adaptive extra.
+- Yescrypt, NetNTLM, Kerberos 5, and WPA capture strings remain identification-only. MD5-crypt, SHA-256-crypt, PBKDF2-HMAC variants, Django PBKDF2/SHA-1, Drupal 7, Joomla salted MD5, ASP.NET Identity V3, scrypt, and Argon2 now have bounded single-target candidate verification. Passlib-backed formats require the optional adaptive extra.
 - Dictionary files are loaded into memory and de-duplicated before searching. Very large wordlists may require substantial RAM.
 - In the current implementation, dictionary mode uses multiprocessing when `-p` is supplied; without `-p`, it processes its chunks sequentially. Brute-force mode uses threads by default and can use processes with `-p`.
 - The default full-featured CLI and dashboard still use the Python engine. A separate experimental Rust crate is available under `rust/`, and it now interoperates with Python's HCPT v1 AES-256-GCM encrypted-audit envelope, but it does not yet have full feature parity. Performance varies by algorithm, machine, and execution mode; no fixed figure is guaranteed.
