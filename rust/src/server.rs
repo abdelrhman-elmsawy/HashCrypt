@@ -1548,6 +1548,7 @@ async fn formats() -> Json<FormatResponse> {
             supports_hashing: false,
             candidate_search: true,
             supports_hashlist: true,
+            hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
             candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
         });
     }
