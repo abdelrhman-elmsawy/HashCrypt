@@ -1812,7 +1812,7 @@ def t_cli_wordlist_errors():
 
 def t_webapp():
     print("- Phase 5: web dashboard API")
-    from hashcrypt import webapp
+    from hashcrypt import webapp, hashlist
     if webapp.Flask is None:
         check("Flask dashboard dependency available", False)
         return
