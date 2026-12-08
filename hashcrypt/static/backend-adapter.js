@@ -114,7 +114,9 @@
             label: typeof item.label === "string" && item.label ? item.label : item.name,
             supports_hashing: item.supports_hashing === true,
             candidate_search: item.candidate_search === true,
-            supports_hashlist: item.supports_hashlist === true
+            supports_hashlist: item.supports_hashlist === true,
+            candidate_limit: Number.isInteger(item.candidate_limit) && item.candidate_limit > 0
+              ? item.candidate_limit : null
           });
         });
         return Object.freeze({
