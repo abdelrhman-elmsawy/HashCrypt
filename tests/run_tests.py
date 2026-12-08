@@ -103,7 +103,7 @@ def t_identifier():
         ("$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$" + "A" * 32, "Argon2 (id|i|d)"),
         ("user::DOMAIN:" + "a" * 16 + ":" + "b" * 48, "NetNTLMv1"),
         ("user::DOMAIN:" + "a" * 16 + ":" + "b" * 32
-         + ":" + "01010000" + "0" * 48, "NetNTLMv2"),
+         + ":" + "01010000" + "0" * 56, "NetNTLMv2"),
         ("$krb5tgs$23$user$realm$spn$" + "a" * 32 + "$" + "b" * 64, "Kerberos 5 TGS-REP"),
         ("$krb5asrep$23$user@REALM:" + "a" * 64, "Kerberos 5 AS-REP"),
         ("WPA*01*" + "a" * 32 + "*" + "b" * 12 + "*" + "c" * 12 + "*ssid*", "WPA/WPA2 capture (22000)"),
