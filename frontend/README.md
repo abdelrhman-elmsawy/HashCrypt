@@ -56,7 +56,7 @@ The dashboard uses the same adapter source as the existing Flask dashboard. The 
 - By default, API requests use the same origin as the frontend.
 - During local development, Astro proxies `/api/*` to the Rust service at `127.0.0.1:5001`.
 - To point the built frontend at another v1 API origin, set `PUBLIC_HASHCRYPT_API_URL` at build time (for example, `https://127.0.0.1:5001`).
-- The overview reads `GET /api/v1/formats` and `GET /api/v1/jobs`. Hash analysis uses `POST /api/v1/identify` and `POST /api/v1/hash`. Audit Jobs uses the versioned lifecycle endpoints only when the backend advertises the matching capability. Audit History uses Rust `GET /api/v1/history` and the existing Python `GET /history` route. Filtered JSON export uses `GET /api/v1/history/export` on both backends and is capped at 1,000 safe rows.
+- The overview reads `GET /api/v1/formats` and `GET /api/v1/jobs`. Hash analysis uses `POST /api/v1/identify` and `POST /api/v1/hash`. Audit Jobs uses the versioned lifecycle endpoints only when the backend advertises the matching capability. Audit History uses `GET /api/v1/history` on both backends. Filtered JSON export uses `GET /api/v1/history/export` and is capped at 1,000 rows. Both backends expose short-lived in-memory unlock sessions through `POST /api/v1/history/unlock` and `POST /api/v1/history/lock`; plaintext requires a valid token and explicit `include_plaintext=true`.
 - Do not put bearer tokens in `PUBLIC_*` environment variables or static build output. Authenticated deployment needs a server-side session/proxy design before enabling credentials.
 
 
@@ -67,7 +67,7 @@ The new Audit Jobs workspace can create a job, inspect its live detail, and paus
 
 ## Audit History
 
-The new history view supports algorithm, result, hash-text, date-range, and row-count filters. It displays session metadata and Rust aggregate statistics where available. Plaintext values, encrypted payloads, and local paths are excluded from the new UI. Filtered JSON export is available from the history view. The versioned export contract strips plaintext, encrypted payloads, local wordlist paths, salts, and user notes before returning data. History clearing remains pending a separately reviewed API migration.
+The new history view supports algorithm, result, hash-text, date-range, and row-count filters. It displays session metadata and normalized aggregate statistics from both backends. Plaintext is hidden by default; an explicit passphrase unlock creates a short-lived in-memory session, and a separate reveal checkbox requests plaintext for display and JSON export. The Lock action revokes the session. Encrypted payloads and local paths are never returned. History clearing remains pending a separately reviewed API migration.
 
 
 ## Wordlist library

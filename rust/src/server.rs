@@ -1,6 +1,6 @@
 use axum::{
     extract::{DefaultBodyLimit, Json, Path, Query, Request, State},
-    http::{header::{AUTHORIZATION, HOST, ORIGIN}, Method, StatusCode},
+    http::{header::{AUTHORIZATION, CACHE_CONTROL, HOST, ORIGIN}, HeaderMap, Method, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -13,9 +13,10 @@ use std::{
     io::Write,
     path::{Path as FsPath, PathBuf},
     sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering}},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::Mutex;
+use rand::{rngs::OsRng, RngCore};
 
 use hashcrypt_rs::{digest_hex, expected_hex_len, identify_hash, normalize_algorithm, FORMATS};
 
@@ -211,6 +212,10 @@ struct JobSearchRequest {
     #[serde(default)]
     salt: Option<String>,
     candidates: Vec<String>,
+    #[serde(default)]
+    rules: Vec<String>,
+    #[serde(default)]
+    max_candidates: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -330,6 +335,7 @@ struct V1HistoryQuery {
     from: Option<String>,
     to: Option<String>,
     limit: Option<usize>,
+    include_plaintext: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -340,6 +346,9 @@ struct V1AuditHistoryRow {
     target_hash: String,
     method: String,
     found: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plaintext: Option<String>,
+    plaintext_encrypted: bool,
     attempts: i64,
     total_candidates: i64,
     elapsed_sec: f64,
@@ -375,6 +384,140 @@ struct V1HistoryExportFilters {
     from: Option<String>,
     to: Option<String>,
 }
+
+#[derive(Debug, Deserialize)]
+struct HistoryUnlockRequest {
+    passphrase: String,
+}
+
+#[derive(Debug, Serialize)]
+struct HistoryUnlockResponse {
+    api_version: u8,
+    backend: &'static str,
+    unlocked: bool,
+    session_token: String,
+    expires_in_seconds: u64,
+}
+
+#[derive(Debug, Serialize)]
+struct HistoryLockResponse {
+    api_version: u8,
+    backend: &'static str,
+    locked: bool,
+}
+
+#[derive(Clone)]
+struct HistoryUnlockSession {
+    passphrase: Vec<u8>,
+    expires_at: Instant,
+}
+
+const HISTORY_UNLOCK_TTL: Duration = Duration::from_secs(15 * 60);
+const HISTORY_UNLOCK_MAX_SESSIONS: usize = 16;
+
+static HISTORY_UNLOCK_SESSIONS: OnceLock<Mutex<HashMap<String, HistoryUnlockSession>>> = OnceLock::new();
+
+fn history_unlock_sessions() -> &'static Mutex<HashMap<String, HistoryUnlockSession>> {
+    HISTORY_UNLOCK_SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn new_history_unlock_token() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
+fn purge_expired_history_unlock_sessions(
+    sessions: &mut HashMap<String, HistoryUnlockSession>,
+    now: Instant,
+) {
+    sessions.retain(|_, session| {
+        if session.expires_at <= now {
+            session.passphrase.fill(0);
+            false
+        } else {
+            true
+        }
+    });
+}
+
+async fn create_history_unlock_session(passphrase: String) -> Result<String, (StatusCode, String)> {
+    let now = Instant::now();
+    let mut sessions = history_unlock_sessions().lock().await;
+    purge_expired_history_unlock_sessions(&mut sessions, now);
+    if sessions.len() >= HISTORY_UNLOCK_MAX_SESSIONS {
+        return Err((StatusCode::TOO_MANY_REQUESTS,
+            "too many active history unlock sessions; lock an existing session or wait for expiry".to_string()));
+    }
+    let token = new_history_unlock_token();
+    sessions.insert(token.clone(), HistoryUnlockSession {
+        passphrase: passphrase.into_bytes(),
+        expires_at: now + HISTORY_UNLOCK_TTL,
+    });
+    Ok(token)
+}
+
+async fn get_history_unlock_passphrase(token: &str) -> Option<String> {
+    if token.is_empty() || token.len() > 128 {
+        return None;
+    }
+    let now = Instant::now();
+    let mut sessions = history_unlock_sessions().lock().await;
+    purge_expired_history_unlock_sessions(&mut sessions, now);
+    let session = sessions.get_mut(token)?;
+    session.expires_at = now + HISTORY_UNLOCK_TTL;
+    String::from_utf8(session.passphrase.clone()).ok()
+}
+
+async fn revoke_history_unlock_session(token: &str) -> bool {
+    if token.is_empty() || token.len() > 128 {
+        return false;
+    }
+    let mut sessions = history_unlock_sessions().lock().await;
+    if let Some(mut session) = sessions.remove(token) {
+        session.passphrase.fill(0);
+        true
+    } else {
+        false
+    }
+}
+
+async fn history_passphrase_for_request(
+    headers: &HeaderMap,
+    include_plaintext: bool,
+) -> Result<Option<String>, (StatusCode, Json<ApiV1Error>)> {
+    if !include_plaintext {
+        return Ok(None);
+    }
+    if let Some(value) = headers.get("x-hashcrypt-unlock-token") {
+        let token = value.to_str().map_err(|_| (
+            StatusCode::UNAUTHORIZED,
+            Json(ApiV1Error { api_version: 1, error: "history unlock token is invalid".to_string() }),
+        ))?;
+        return get_history_unlock_passphrase(token).await.map(Some).ok_or_else(|| (
+            StatusCode::UNAUTHORIZED,
+            Json(ApiV1Error { api_version: 1, error: "history unlock session is missing or expired".to_string() }),
+        ));
+    }
+    if let Ok(passphrase) = std::env::var("HASHCRYPT_ENCRYPTION_PASSPHRASE") {
+        hashcrypt_rs::crypto::validate_passphrase(&passphrase).map_err(|_| (
+            StatusCode::UNAUTHORIZED,
+            Json(ApiV1Error { api_version: 1, error: "configured history encryption passphrase is invalid".to_string() }),
+        ))?;
+        return Ok(Some(passphrase));
+    }
+    Err((
+        StatusCode::UNAUTHORIZED,
+        Json(ApiV1Error { api_version: 1, error: "unlock history before requesting plaintext".to_string() }),
+    ))
+}
+
+fn no_store_headers() -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    headers
+}
+
 
 fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
     Ok(JobCheckpoint {
@@ -602,6 +745,61 @@ fn validate_checkpoint(
             "a matched checkpoint must have completed at least one candidate".to_string()));
     }
     Ok(())
+}
+
+fn expand_job_candidates(
+    request: &JobSearchRequest,
+) -> Result<Vec<String>, (StatusCode, String)> {
+    if request.rules.is_empty() {
+        if request.max_candidates.is_some() {
+            return Err((StatusCode::BAD_REQUEST,
+                "max_candidates is only valid when mutation rules are supplied".to_string()));
+        }
+        return Ok(request.candidates.clone());
+    }
+    if request.rules.len() > hashcrypt_rs::mutations::RULES.len() {
+        return Err((StatusCode::BAD_REQUEST,
+            "too many mutation rules were supplied".to_string()));
+    }
+    if request.candidates.is_empty() || request.candidates.len() > API_V1_MUTATION_MAX_WORDS {
+        return Err((StatusCode::BAD_REQUEST,
+            format!("mutation jobs require between 1 and {API_V1_MUTATION_MAX_WORDS} input words")));
+    }
+    let input_bytes = request.candidates.iter().try_fold(0usize, |total, word| {
+        if word.len() > API_V1_MUTATION_MAX_WORD_BYTES {
+            return Err((StatusCode::BAD_REQUEST,
+                format!("each mutation input word must not exceed {API_V1_MUTATION_MAX_WORD_BYTES} UTF-8 bytes")));
+        }
+        total.checked_add(word.len()).ok_or_else(|| (
+            StatusCode::PAYLOAD_TOO_LARGE, "mutation input size overflow".to_string(),
+        ))
+    })?;
+    if input_bytes > API_V1_MUTATION_MAX_INPUT_BYTES {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE,
+            format!("mutation input data must not exceed {API_V1_MUTATION_MAX_INPUT_BYTES} bytes")));
+    }
+    let max_candidates = request.max_candidates.unwrap_or(API_V1_MUTATION_MAX_CANDIDATES);
+    if !(1..=API_V1_MUTATION_MAX_CANDIDATES).contains(&max_candidates) {
+        return Err((StatusCode::BAD_REQUEST,
+            format!("max_candidates must be between 1 and {API_V1_MUTATION_MAX_CANDIDATES}")));
+    }
+    let candidates = hashcrypt_rs::mutations::mutate_candidates(
+        request.candidates.iter(), &request.rules, max_candidates,
+    ).map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    if candidates.is_empty() {
+        return Err((StatusCode::BAD_REQUEST,
+            "mutation expansion produced no usable candidates".to_string()));
+    }
+    let output_bytes = candidates.iter().try_fold(0usize, |total, candidate| {
+        total.checked_add(candidate.len()).ok_or_else(|| (
+            StatusCode::PAYLOAD_TOO_LARGE, "mutation output size overflow".to_string(),
+        ))
+    })?;
+    if output_bytes > API_V1_MUTATION_MAX_OUTPUT_BYTES {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE,
+            format!("expanded candidates exceed the {API_V1_MUTATION_MAX_OUTPUT_BYTES}-byte job mutation limit")));
+    }
+    Ok(candidates)
 }
 
 fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, String)> {
@@ -843,10 +1041,19 @@ async fn insert_job(
 async fn create_job(
     Json(request): Json<JobSearchRequest>,
 ) -> Result<Json<JobCreatedResponse>, (StatusCode, String)> {
-    validate_job_request(&request)?;
-    let algorithm = canonical_job_algorithm(&request.algorithm)?;
+    let candidates = expand_job_candidates(&request)?;
+    let prepared = JobSearchRequest {
+        algorithm: request.algorithm.clone(),
+        target: request.target.clone(),
+        salt: request.salt.clone(),
+        candidates: candidates.clone(),
+        rules: Vec::new(),
+        max_candidates: None,
+    };
+    validate_job_request(&prepared)?;
+    let algorithm = canonical_job_algorithm(&prepared.algorithm)?;
     let response = insert_job(
-        algorithm, request.target, request.salt, request.candidates, 0, 0, None,
+        algorithm, prepared.target, prepared.salt, candidates, 0, 0, None,
     ).await?;
     Ok(Json(response))
 }
@@ -962,6 +1169,7 @@ async fn resume_job(
     let job_request = JobSearchRequest {
         algorithm: checkpoint.algorithm.clone(), target: checkpoint.target.clone(),
         salt: checkpoint.salt.clone(), candidates: request.candidates,
+        rules: Vec::new(), max_candidates: None,
     };
     validate_job_request(&job_request)?;
     let algorithm = canonical_job_algorithm(&checkpoint.algorithm)?;
@@ -996,9 +1204,64 @@ async fn api_v1_list_jobs() -> Result<Json<V1JobsResponse>, (StatusCode, Json<Ap
     list_persisted_jobs_v1().await.map_err(versioned_job_error)
 }
 
+fn parse_include_plaintext(value: Option<&str>) -> Result<bool, (StatusCode, Json<ApiV1Error>)> {
+    match value {
+        None | Some("false") | Some("0") => Ok(false),
+        Some("true") | Some("1") => Ok(true),
+        _ => Err(api_v1_error(StatusCode::BAD_REQUEST, "include_plaintext must be true or false")),
+    }
+}
+
+async fn api_v1_history_unlock(
+    Json(request): Json<HistoryUnlockRequest>,
+) -> Result<(HeaderMap, Json<HistoryUnlockResponse>), (StatusCode, Json<ApiV1Error>)> {
+    if request.passphrase.len() > 1024 {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "history passphrase is too long"));
+    }
+    hashcrypt_rs::crypto::validate_passphrase(&request.passphrase)
+        .map_err(|_| api_v1_error(StatusCode::BAD_REQUEST, "history passphrase must contain at least 12 characters"))?;
+    let passphrase = request.passphrase;
+    let check_passphrase = passphrase.clone();
+    let verified = tokio::task::spawn_blocking(move || {
+        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
+        crate::db::verify_encryption_passphrase(&connection, &check_passphrase)
+            .map_err(|error| error.to_string())
+    }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    if verified.is_err() {
+        return Err(api_v1_error(StatusCode::UNAUTHORIZED,
+            "history passphrase is incorrect or encrypted audit data is damaged"));
+    }
+    let session_token = create_history_unlock_session(passphrase)
+        .await.map_err(versioned_job_error)?;
+    Ok((no_store_headers(), Json(HistoryUnlockResponse {
+        api_version: 1,
+        backend: "rust",
+        unlocked: true,
+        session_token,
+        expires_in_seconds: HISTORY_UNLOCK_TTL.as_secs(),
+    })))
+}
+
+async fn api_v1_history_lock(
+    headers: HeaderMap,
+) -> Result<(HeaderMap, Json<HistoryLockResponse>), (StatusCode, Json<ApiV1Error>)> {
+    let token = headers.get("x-hashcrypt-unlock-token")
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| api_v1_error(StatusCode::BAD_REQUEST, "history unlock token header is required"))?;
+    if !revoke_history_unlock_session(token).await {
+        return Err(api_v1_error(StatusCode::UNAUTHORIZED, "history unlock session is missing or expired"));
+    }
+    Ok((no_store_headers(), Json(HistoryLockResponse {
+        api_version: 1,
+        backend: "rust",
+        locked: true,
+    })))
+}
+
 async fn api_v1_history(
+    headers: HeaderMap,
     Query(query): Query<V1HistoryQuery>,
-) -> Result<Json<V1HistoryResponse>, (StatusCode, Json<ApiV1Error>)> {
+) -> Result<(HeaderMap, Json<V1HistoryResponse>), (StatusCode, Json<ApiV1Error>)> {
     let limit = query.limit.unwrap_or(25);
     if !(1..=100).contains(&limit) {
         return Err(api_v1_error(StatusCode::BAD_REQUEST, "history limit must be between 1 and 100"));
@@ -1022,20 +1285,22 @@ async fn api_v1_history(
             return Err(api_v1_error(StatusCode::BAD_REQUEST, "from date must not be later than to date"));
         }
     }
-
+    let include_plaintext = parse_include_plaintext(query.include_plaintext.as_deref())?;
+    let passphrase = history_passphrase_for_request(&headers, include_plaintext).await?;
     let result = tokio::task::spawn_blocking(move || {
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
-        let rows = crate::db::history_filtered(
-            &connection,
-            Some(limit),
-            crate::db::HistoryFilters {
-                algorithm: query.algo.as_deref().filter(|value| !value.eq_ignore_ascii_case("all")),
-                status: query.status.as_deref(),
-                query: query.q.as_deref(),
-                date_from: query.from.as_deref(),
-                date_to: query.to.as_deref(),
-            },
-        ).map_err(|error| error.to_string())?;
+        let filters = crate::db::HistoryFilters {
+            algorithm: query.algo.as_deref().filter(|value| !value.eq_ignore_ascii_case("all")),
+            status: query.status.as_deref(),
+            query: query.q.as_deref(),
+            date_from: query.from.as_deref(),
+            date_to: query.to.as_deref(),
+        };
+        let rows = if let Some(passphrase) = passphrase.as_deref() {
+            crate::db::history_decrypted_filtered(&connection, Some(limit), filters, passphrase)
+        } else {
+            crate::db::history_filtered(&connection, Some(limit), filters)
+        }.map_err(|error| error.to_string())?;
         let stats = crate::db::stats(&connection).map_err(|error| error.to_string())?;
         let history = rows.into_iter().map(|row| V1AuditHistoryRow {
             id: row.id,
@@ -1044,6 +1309,8 @@ async fn api_v1_history(
             target_hash: row.target_hash,
             method: row.method,
             found: row.found,
+            plaintext: if include_plaintext { row.plaintext } else { None },
+            plaintext_encrypted: row.plaintext_encrypted,
             attempts: row.attempts,
             total_candidates: row.total_candidates,
             elapsed_sec: row.elapsed_sec,
@@ -1053,19 +1320,20 @@ async fn api_v1_history(
         }).collect();
         Ok::<_, String>((history, stats))
     }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-    let (history, stats) = result.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error))?;
-    Ok(Json(V1HistoryResponse {
+    let (history, stats) = result.map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    Ok((no_store_headers(), Json(V1HistoryResponse {
         api_version: 1,
         backend: "rust",
         limit,
         stats,
         history,
-    }))
+    })))
 }
 
 async fn api_v1_export_history(
+    headers: HeaderMap,
     Query(query): Query<V1HistoryQuery>,
-) -> Result<Json<V1HistoryExportResponse>, (StatusCode, Json<ApiV1Error>)> {
+) -> Result<(HeaderMap, Json<V1HistoryExportResponse>), (StatusCode, Json<ApiV1Error>)> {
     let limit = query.limit.unwrap_or(1000);
     if !(1..=1000).contains(&limit) {
         return Err(api_v1_error(StatusCode::BAD_REQUEST, "history export limit must be between 1 and 1000"));
@@ -1089,6 +1357,8 @@ async fn api_v1_export_history(
             return Err(api_v1_error(StatusCode::BAD_REQUEST, "from date must not be later than to date"));
         }
     }
+    let include_plaintext = parse_include_plaintext(query.include_plaintext.as_deref())?;
+    let passphrase = history_passphrase_for_request(&headers, include_plaintext).await?;
     let filters = V1HistoryExportFilters {
         algorithm: query.algo.clone().filter(|value| !value.eq_ignore_ascii_case("all")),
         status: query.status.clone().unwrap_or_else(|| "all".into()),
@@ -1098,17 +1368,27 @@ async fn api_v1_export_history(
     };
     let result = tokio::task::spawn_blocking(move || {
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
-        let rows = crate::db::history_filtered(
-            &connection,
-            Some(limit),
-            crate::db::HistoryFilters {
-                algorithm: query.algo.as_deref().filter(|value| !value.eq_ignore_ascii_case("all")),
-                status: query.status.as_deref(),
-                query: query.q.as_deref(),
-                date_from: query.from.as_deref(),
-                date_to: query.to.as_deref(),
-            },
-        ).map_err(|error| error.to_string())?;
+        let rows = if let Some(passphrase) = passphrase.as_deref() {
+            crate::db::history_decrypted_filtered(
+                &connection, Some(limit), crate::db::HistoryFilters {
+                    algorithm: query.algo.as_deref().filter(|value| !value.eq_ignore_ascii_case("all")),
+                    status: query.status.as_deref(),
+                    query: query.q.as_deref(),
+                    date_from: query.from.as_deref(),
+                    date_to: query.to.as_deref(),
+                }, passphrase,
+            )
+        } else {
+            crate::db::history_filtered(
+                &connection, Some(limit), crate::db::HistoryFilters {
+                    algorithm: query.algo.as_deref().filter(|value| !value.eq_ignore_ascii_case("all")),
+                    status: query.status.as_deref(),
+                    query: query.q.as_deref(),
+                    date_from: query.from.as_deref(),
+                    date_to: query.to.as_deref(),
+                },
+            )
+        }.map_err(|error| error.to_string())?;
         Ok::<_, String>(rows.into_iter().map(|row| V1AuditHistoryRow {
             id: row.id,
             ts_utc: row.ts_utc,
@@ -1116,6 +1396,8 @@ async fn api_v1_export_history(
             target_hash: row.target_hash,
             method: row.method,
             found: row.found,
+            plaintext: if include_plaintext { row.plaintext } else { None },
+            plaintext_encrypted: row.plaintext_encrypted,
             attempts: row.attempts,
             total_candidates: row.total_candidates,
             elapsed_sec: row.elapsed_sec,
@@ -1124,15 +1406,15 @@ async fn api_v1_export_history(
             engine: row.engine,
         }).collect::<Vec<_>>())
     }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-    let history = result.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error))?;
-    Ok(Json(V1HistoryExportResponse {
+    let history = result.map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    Ok((no_store_headers(), Json(V1HistoryExportResponse {
         api_version: 1,
         backend: "rust",
         exported_at: chrono::Utc::now().to_rfc3339(),
         count: history.len(),
         filters,
         history,
-    }))
+    })))
 }
 
 async fn api_v1_create_job(
@@ -1712,6 +1994,11 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/v1/jobs/resume", post(api_v1_resume_job))
         .route("/api/v1/history", get(api_v1_history))
         .route("/api/v1/history/export", get(api_v1_export_history))
+        .route(
+            "/api/v1/history/unlock",
+            post(api_v1_history_unlock).layer(DefaultBodyLimit::max(8 * 1024)),
+        )
+        .route("/api/v1/history/lock", post(api_v1_history_lock))
         .route("/api/v1/wordlists", get(api_v1_list_wordlists).post(api_v1_upload_wordlist))
         .route("/api/v1/wordlists/:id", get(api_v1_get_wordlist).delete(api_v1_delete_wordlist))
         // Preserve the original unversioned routes for existing clients.
@@ -1731,6 +2018,8 @@ mod tests {
     use super::*;
     use axum::{body::{to_bytes, Body}, http::Request};
     use tower::ServiceExt;
+
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn wordlist_library_stores_lists_with_safe_names_and_deletes_by_opaque_id() {
@@ -1807,6 +2096,18 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["api_version"], 1);
         assert!(value["error"].as_str().unwrap_or_default().contains("status"));
+
+        let invalid_plaintext = router().oneshot(
+            Request::builder()
+                .uri("/api/v1/history?include_plaintext=maybe")
+                .body(Body::empty())
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(invalid_plaintext.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(invalid_plaintext.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["api_version"], 1);
+        assert!(value["error"].as_str().unwrap_or_default().contains("include_plaintext"));
     }
 
     #[tokio::test]
@@ -1822,6 +2123,183 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["api_version"], 1);
         assert!(value["error"].as_str().unwrap_or_default().contains("1000"));
+    }
+
+    #[tokio::test]
+    async fn v1_history_unlock_session_decrypts_only_explicitly_requested_rows() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let passphrase = "hashcrypt-api-unlock-pass";
+        let target = "0cc175b9c0f1b6a831c399e269772661";
+        {
+            let connection = crate::db::open(None).unwrap();
+            crate::db::log_audit(
+                &connection, "md5", target, "dictionary", true, 1, 1,
+                0.01, 100.0, Some("fixture.txt"), Some("secret-recovered-value"),
+                Some(passphrase), None,
+            ).unwrap();
+        }
+
+        let locked = router().oneshot(
+            Request::builder().uri("/api/v1/history").body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(locked.status(), StatusCode::OK);
+        let body = to_bytes(locked.into_body(), usize::MAX).await.unwrap();
+        let locked_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let locked_row = &locked_json["history"][0];
+        assert_eq!(locked_row["plaintext_encrypted"], true);
+        assert!(locked_row.get("plaintext").is_none());
+
+        let no_session = router().oneshot(
+            Request::builder().uri("/api/v1/history?include_plaintext=true")
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(no_session.status(), StatusCode::UNAUTHORIZED);
+
+        let bad_unlock = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/history/unlock")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({"passphrase":"incorrect-passphrase"}).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(bad_unlock.status(), StatusCode::UNAUTHORIZED);
+
+        let unlocked = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/history/unlock")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({"passphrase":passphrase}).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(unlocked.status(), StatusCode::OK);
+        assert_eq!(unlocked.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        let body = to_bytes(unlocked.into_body(), usize::MAX).await.unwrap();
+        let unlocked_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(unlocked_json["unlocked"], true);
+        let token = unlocked_json["session_token"].as_str().unwrap();
+
+        let history = router().oneshot(
+            Request::builder()
+                .uri("/api/v1/history?include_plaintext=true")
+                .header("x-hashcrypt-unlock-token", token)
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(history.status(), StatusCode::OK);
+        assert_eq!(history.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        let body = to_bytes(history.into_body(), usize::MAX).await.unwrap();
+        let history_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(history_json["history"][0]["plaintext"], "secret-recovered-value");
+
+        let exported = router().oneshot(
+            Request::builder()
+                .uri("/api/v1/history/export?include_plaintext=true")
+                .header("x-hashcrypt-unlock-token", token)
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(exported.status(), StatusCode::OK);
+        let body = to_bytes(exported.into_body(), usize::MAX).await.unwrap();
+        let export_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(export_json["history"][0]["plaintext"], "secret-recovered-value");
+
+        let locked_again = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/history/lock")
+                .header("x-hashcrypt-unlock-token", token)
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(locked_again.status(), StatusCode::OK);
+        let after_lock = router().oneshot(
+            Request::builder()
+                .uri("/api/v1/history?include_plaintext=true")
+                .header("x-hashcrypt-unlock-token", token)
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(after_lock.status(), StatusCode::UNAUTHORIZED);
+
+        if let Some(value) = previous {
+            std::env::set_var("HASHCRYPT_DATA_DIR", value);
+        } else {
+            std::env::remove_var("HASHCRYPT_DATA_DIR");
+        }
+    }
+
+    #[tokio::test]
+    async fn v1_async_jobs_expand_mutations_before_checkpointing() {
+        let target = hashcrypt_rs::digest_hex("sha256", b"never-match").unwrap();
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/jobs")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "algorithm": "sha256",
+                    "target": target,
+                    "candidates": ["hash"],
+                    "rules": ["capitalize"]
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(created["total_candidates"], 2);
+        let id = created["id"].as_str().unwrap();
+
+        let checkpoint = router().oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/jobs/{id}/checkpoint"))
+                .body(Body::empty())
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(checkpoint.status(), StatusCode::OK);
+        let body = to_bytes(checkpoint.into_body(), usize::MAX).await.unwrap();
+        let checkpoint: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let expanded = vec!["hash".to_string(), "Hash".to_string()];
+        assert_eq!(checkpoint["total_candidates"], 2);
+        assert_eq!(
+            checkpoint["candidate_fingerprint"],
+            candidate_fingerprint(&expanded).unwrap(),
+        );
+    }
+
+    #[tokio::test]
+    async fn v1_async_job_mutation_rejects_unknown_rules_and_budget_overruns() {
+        for payload in [
+            serde_json::json!({
+                "algorithm": "sha256",
+                "target": "00".repeat(32),
+                "candidates": ["hash"],
+                "rules": ["not-a-rule"]
+            }),
+            serde_json::json!({
+                "algorithm": "sha256",
+                "target": "00".repeat(32),
+                "candidates": ["hash"],
+                "rules": ["capitalize"],
+                "max_candidates": 1
+            }),
+            serde_json::json!({
+                "algorithm": "sha256",
+                "target": "00".repeat(32),
+                "candidates": ["hash"],
+                "max_candidates": 10
+            }),
+        ] {
+            let response = router().oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/jobs")
+                    .header("content-type", "application/json")
+                    .body(Body::from(payload.to_string()))
+                    .unwrap()
+            ).await.unwrap();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(value["api_version"], 1);
+            assert!(value["error"].as_str().unwrap_or_default().len() > 0);
+        }
     }
 
     #[tokio::test]
@@ -2862,7 +3340,6 @@ mod tests {
     async fn api_recovers_interrupted_job_checkpoint_after_server_restart() {
         // Serialize environment changes because the API resolves its durable DB
         // location through HASHCRYPT_DATA_DIR.
-        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = ENV_LOCK.lock().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");

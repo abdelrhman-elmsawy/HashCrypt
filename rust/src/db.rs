@@ -478,6 +478,23 @@ pub fn history_decrypted_filtered(
     Ok(rows)
 }
 
+/// Verify a passphrase against the newest encrypted audit value, if one exists.
+pub fn verify_encryption_passphrase(connection: &Connection, passphrase: &str) -> Result<()> {
+    hashcrypt_rs::crypto::validate_passphrase(passphrase)?;
+    let encrypted: Option<(String, String, Vec<u8>)> = connection.query_row(
+        "SELECT hash_algo, target_hash, plaintext_encrypted FROM crack_sessions
+         WHERE plaintext_encrypted IS NOT NULL ORDER BY id DESC LIMIT 1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    ).optional()?;
+    if let Some((algorithm, target, envelope)) = encrypted {
+        hashcrypt_rs::crypto::decrypt_plaintext(
+            &envelope, passphrase, &algorithm, &target,
+        )?;
+    }
+    Ok(())
+}
+
 pub fn clear_history(connection: &Connection) -> Result<(usize, usize)> {
     let transaction = connection.unchecked_transaction()?;
     let sessions = transaction.execute("DELETE FROM crack_sessions", [])?;
@@ -830,6 +847,8 @@ mod tests {
             "dictionary", true, 1, 2, 0.01, 100.0, Some("fixture.txt"),
             Some("recovered"), Some("hashcrypt-db-test-pass"), None,
         ).unwrap();
+        verify_encryption_passphrase(&connection, "hashcrypt-db-test-pass").unwrap();
+        assert!(verify_encryption_passphrase(&connection, "incorrect-passphrase").is_err());
         let decrypted = history_decrypted(
             &connection, Some(10), "hashcrypt-db-test-pass",
         ).unwrap();

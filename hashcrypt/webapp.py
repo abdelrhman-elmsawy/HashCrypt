@@ -14,6 +14,7 @@ import json
 import os
 import re
 import hmac
+import secrets
 import threading
 import time
 import uuid
@@ -51,6 +52,80 @@ else:
     _job_lock = threading.Lock()
     _job: dict[str, Any] = {"state": "idle"}
 
+    _HISTORY_UNLOCK_TTL_SECONDS = 15 * 60
+    _HISTORY_UNLOCK_MAX_SESSIONS = 16
+    _history_unlock_lock = threading.Lock()
+    _history_unlock_sessions: dict[str, dict[str, Any]] = {}
+
+    def _purge_history_unlock_sessions(now: float | None = None) -> None:
+        current = time.monotonic() if now is None else now
+        expired = [
+            token for token, session in _history_unlock_sessions.items()
+            if session["expires_at"] <= current
+        ]
+        for token in expired:
+            session = _history_unlock_sessions.pop(token)
+            secret = session.get("passphrase")
+            if isinstance(secret, bytearray):
+                secret[:] = b"\x00" * len(secret)
+
+    def _create_history_unlock_session(passphrase: str) -> str | None:
+        now = time.monotonic()
+        with _history_unlock_lock:
+            _purge_history_unlock_sessions(now)
+            if len(_history_unlock_sessions) >= _HISTORY_UNLOCK_MAX_SESSIONS:
+                return None
+            token = secrets.token_urlsafe(32)
+            _history_unlock_sessions[token] = {
+                "passphrase": bytearray(passphrase.encode("utf-8")),
+                "expires_at": now + _HISTORY_UNLOCK_TTL_SECONDS,
+            }
+            return token
+
+    def _get_history_unlock_passphrase(token: str | None) -> str | None:
+        if not isinstance(token, str) or not token or len(token) > 128:
+            return None
+        now = time.monotonic()
+        with _history_unlock_lock:
+            _purge_history_unlock_sessions(now)
+            session = _history_unlock_sessions.get(token)
+            if session is None:
+                return None
+            session["expires_at"] = now + _HISTORY_UNLOCK_TTL_SECONDS
+            try:
+                return bytes(session["passphrase"]).decode("utf-8")
+            except (KeyError, UnicodeDecodeError):
+                return None
+
+    def _revoke_history_unlock_session(token: str | None) -> bool:
+        if not isinstance(token, str) or not token or len(token) > 128:
+            return False
+        with _history_unlock_lock:
+            session = _history_unlock_sessions.pop(token, None)
+            if session is None:
+                return False
+            secret = session.get("passphrase")
+            if isinstance(secret, bytearray):
+                secret[:] = b"\x00" * len(secret)
+            return True
+
+    def _history_passphrase_for_request(include_plaintext: bool) -> tuple[str | None, str | None]:
+        if not include_plaintext:
+            return None, None
+        token = request.headers.get("X-HashCrypt-Unlock-Token")
+        if token:
+            passphrase = _get_history_unlock_passphrase(token)
+            if passphrase is None:
+                return None, "history unlock session is missing or expired"
+            return passphrase, None
+        configured = os.environ.get("HASHCRYPT_ENCRYPTION_PASSPHRASE")
+        if configured:
+            try:
+                storage._validate_encryption_passphrase(configured)
+            except storage.AuditEncryptionError:
+                return None, "configured history encryption passphrase is invalid"
+            return configured, None
+        return None, "unlock history before requesting plaintext"
 
     _CHECKPOINT_PATH = os.path.join(storage._default_data_dir(), "dashboard_checkpoint.json")
 
@@ -2191,12 +2266,19 @@ else:
         }, None
 
 
-    def _history_rows(options: dict[str, Any]):
+    def _history_rows(options: dict[str, Any], encryption_passphrase: str | None = None,
+                      use_env_passphrase: bool = True):
         db = None
         error = None
         rows = None
         try:
-            db = storage.AuditDB()
+            if encryption_passphrase is None and use_env_passphrase:
+                db = storage.AuditDB()
+            else:
+                db = storage.AuditDB(
+                    encryption_passphrase=encryption_passphrase,
+                    use_env_passphrase=use_env_passphrase,
+                )
             rows = db.history(**options)
         except Exception:
             app.logger.exception("Dashboard history query failed")
@@ -2214,6 +2296,38 @@ else:
         return rows, None
 
 
+    def _api_v1_history_data(options: dict[str, Any], passphrase: str | None):
+        db = None
+        try:
+            db = storage.AuditDB(
+                encryption_passphrase=passphrase,
+                use_env_passphrase=False,
+            )
+            rows = db.history(**options)
+            raw_stats = db.stats()
+            stats = {
+                "sessions": int(raw_stats.get("sessions") or 0),
+                "recovered": int(raw_stats.get("cracked") or 0),
+                "attempts": int(raw_stats.get("total_attempts") or 0),
+                "average_elapsed": float(raw_stats.get("avg_elapsed") or 0.0),
+                "best_rate": float(raw_stats.get("best_rate") or 0.0),
+                "wordlists_tracked": int(raw_stats.get("wordlists_tracked") or 0),
+            }
+            return rows, stats, None
+        except storage.AuditEncryptionError:
+            app.logger.warning("Versioned audit history could not be unlocked")
+            return None, None, (jsonify(api_version=1, error="encrypted audit history could not be decrypted"), 503)
+        except Exception:
+            app.logger.exception("Versioned audit history query failed")
+            return None, None, (jsonify(api_version=1, error="audit history is temporarily unavailable"), 503)
+        finally:
+            if db is not None:
+                try:
+                    db.close()
+                except Exception:
+                    app.logger.exception("Versioned audit history database close failed")
+
+
     @app.route("/history")
     def history():
         options, error = _history_options()
@@ -2223,6 +2337,121 @@ else:
         if failure:
             return failure
         return jsonify(history=[dict(r) for r in rows], limit=options["limit"])
+
+
+    @app.route("/api/v1/history/unlock", methods=["POST"])
+    def api_v1_history_unlock():
+        if request.content_length is not None and request.content_length > 8 * 1024:
+            return jsonify(api_version=1, error="history unlock request must not exceed 8 KiB"), 413
+        payload = request.get_json(silent=True)
+        passphrase = payload.get("passphrase") if isinstance(payload, dict) else None
+        if not isinstance(passphrase, str) or not passphrase:
+            return jsonify(api_version=1, error="passphrase is required"), 400
+        if len(passphrase) < 12:
+            return jsonify(api_version=1, error="history passphrase must contain at least 12 characters"), 400
+        if len(passphrase) > 1024:
+            return jsonify(api_version=1, error="history passphrase is too long"), 400
+        db = None
+        try:
+            db = storage.AuditDB(
+                encryption_passphrase=passphrase,
+                use_env_passphrase=False,
+            )
+            db.verify_encryption_passphrase()
+        except storage.AuditEncryptionError:
+            return jsonify(api_version=1,
+                           error="history passphrase is incorrect or encrypted audit data is damaged"), 401
+        except Exception:
+            app.logger.exception("History unlock verification failed")
+            return jsonify(api_version=1, error="history could not be unlocked"), 503
+        finally:
+            if db is not None:
+                db.close()
+        token = _create_history_unlock_session(passphrase)
+        if token is None:
+            return jsonify(api_version=1,
+                           error="too many active history unlock sessions"), 429
+        response = jsonify(
+            api_version=1,
+            backend="python",
+            unlocked=True,
+            session_token=token,
+            expires_in_seconds=_HISTORY_UNLOCK_TTL_SECONDS,
+        )
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+    @app.route("/api/v1/history/lock", methods=["POST"])
+    def api_v1_history_lock():
+        token = request.headers.get("X-HashCrypt-Unlock-Token")
+        if not token:
+            return jsonify(api_version=1, error="history unlock token header is required"), 400
+        if not _revoke_history_unlock_session(token):
+            return jsonify(api_version=1,
+                           error="history unlock session is missing or expired"), 401
+        response = jsonify(api_version=1, backend="python", locked=True)
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+    def _api_v1_include_plaintext():
+        raw = request.args.get("include_plaintext", "false").strip().lower()
+        if raw in {"true", "1"}:
+            return True, None
+        if raw in {"false", "0", ""}:
+            return False, None
+        return False, "include_plaintext must be true or false"
+
+
+    def _api_v1_history_row(row: dict[str, Any], include_plaintext: bool) -> dict[str, Any]:
+        fields = (
+            "id", "ts_utc", "hash_algo", "target_hash", "method", "found",
+            "attempts", "total_candidates", "elapsed_sec", "rate_hps",
+            "workers", "engine",
+        )
+        source = dict(row)
+        result = {key: source.get(key) for key in fields}
+        result["plaintext_encrypted"] = bool(source.get("plaintext_encrypted"))
+        if include_plaintext:
+            result["plaintext"] = source.get("plaintext")
+        return result
+
+
+    @app.route("/api/v1/history")
+    def api_v1_history():
+        options, error = _history_options()
+        if error:
+            return jsonify(api_version=1, error=error), 400
+        try:
+            limit = int(request.args.get("limit", "25"))
+        except (TypeError, ValueError):
+            return jsonify(api_version=1, error="history limit must be an integer"), 400
+        if not 1 <= limit <= 100:
+            return jsonify(api_version=1, error="history limit must be between 1 and 100"), 400
+        include_plaintext, error = _api_v1_include_plaintext()
+        if error:
+            return jsonify(api_version=1, error=error), 400
+        passphrase, error = _history_passphrase_for_request(include_plaintext)
+        if error:
+            return jsonify(api_version=1, error=error), 401
+        options["limit"] = limit
+        rows, stats, failure = _api_v1_history_data(options, passphrase)
+        if failure:
+            response, status = failure
+            return response, status
+        response = jsonify(
+            api_version=1,
+            backend="python",
+            limit=limit,
+            stats=stats,
+            history=[_api_v1_history_row(row, include_plaintext) for row in rows],
+        )
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
     @app.route("/api/v1/history/export")
@@ -2236,24 +2465,17 @@ else:
             return jsonify(api_version=1, error="history export limit must be an integer"), 400
         if not 1 <= limit <= 1000:
             return jsonify(api_version=1, error="history export limit must be between 1 and 1000"), 400
+        include_plaintext, error = _api_v1_include_plaintext()
+        if error:
+            return jsonify(api_version=1, error=error), 400
+        passphrase, error = _history_passphrase_for_request(include_plaintext)
+        if error:
+            return jsonify(api_version=1, error=error), 401
         options["limit"] = limit
-        rows, failure = _history_rows(options)
+        rows, _stats, failure = _api_v1_history_data(options, passphrase)
         if failure:
-            response, status = failure
-            payload = response.get_json(silent=True) or {"error": "audit history is temporarily unavailable"}
-            return jsonify(api_version=1, **payload), status
-
-        # Export only the same non-sensitive allowlist as the versioned history API.
-        safe_fields = (
-            "id", "ts_utc", "hash_algo", "target_hash", "method", "found",
-            "attempts", "total_candidates", "elapsed_sec", "rate_hps",
-            "workers", "engine",
-        )
-        history_rows = []
-        for row in rows:
-            source = dict(row)
-            history_rows.append({key: source.get(key) for key in safe_fields})
-
+            return failure
+        history_rows = [_api_v1_history_row(row, include_plaintext) for row in rows]
         response = jsonify(
             api_version=1,
             backend="python",

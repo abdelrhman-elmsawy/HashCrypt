@@ -1390,6 +1390,8 @@ def t_storage():
 
             unlocked_db = storage.AuditDB(
                 secure_path, encryption_passphrase=passphrase)
+            check("history unlock verifies the correct passphrase",
+                  unlocked_db.verify_encryption_passphrase() is True)
             unlocked_row = unlocked_db.history(limit=None)[0]
             check("correct passphrase decrypts the original audit value",
                   unlocked_row["plaintext"] == "encrypted-secret-value"
@@ -1399,6 +1401,13 @@ def t_storage():
             wrong_db = storage.AuditDB(
                 secure_path, encryption_passphrase="incorrect passphrase")
             try:
+                try:
+                    wrong_db.verify_encryption_passphrase()
+                    wrong_unlock_rejected = False
+                except storage.AuditEncryptionError:
+                    wrong_unlock_rejected = True
+                check("history unlock rejects an incorrect passphrase",
+                      wrong_unlock_rejected)
                 try:
                     wrong_db.history(limit=None)
                     wrong_passphrase_rejected = False
@@ -2183,7 +2192,9 @@ def t_webapp():
         with tempfile.TemporaryDirectory(prefix="hashcrypt-dashboard-form-") as data_dir:
             os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = data_dir
             webapp_db_path = os.path.join(data_dir, "dashboard-test.db")
-            webapp.storage.AuditDB = lambda: original_audit_db(webapp_db_path)
+            webapp.storage.AuditDB = lambda *args, **kwargs: original_audit_db(
+                webapp_db_path, *args, **kwargs,
+            )
 
             wordlist_path = os.path.join(data_dir, "words.txt")
             with open(wordlist_path, "w", encoding="utf-8") as handle:
@@ -3229,7 +3240,9 @@ def t_webapp_history_filters_and_export():
         seed_db._conn.commit()
         seed_db.close()
 
-        webapp.storage.AuditDB = lambda: original_audit_db(db_path)
+        webapp.storage.AuditDB = lambda *args, **kwargs: original_audit_db(
+            db_path, *args, **kwargs,
+        )
         try:
             client = webapp.app.test_client()
 
@@ -3332,7 +3345,7 @@ def t_webapp_history_filters_and_export():
                   and safe_export.get("count") == 27
                   and safe_row.get("target_hash") == "0" * 32
                   and "plaintext" not in safe_row
-                  and "plaintext_encrypted" not in safe_row
+                  and safe_row.get("plaintext_encrypted") is False
                   and "wordlist" not in safe_row
                   and "salt_used" not in safe_row
                   and "user_note" not in safe_row)
@@ -3354,6 +3367,109 @@ def t_webapp_history_filters_and_export():
         finally:
             webapp.storage.AuditDB = original_audit_db
 
+
+
+def t_history_unlock_api():
+    print("- Phase 5: versioned history unlock API")
+    from hashcrypt import webapp, storage
+    if webapp.Flask is None:
+        check("history unlock API requires Flask", False)
+        return
+    original_audit_db = webapp.storage.AuditDB
+    previous_passphrase = os.environ.pop("HASHCRYPT_ENCRYPTION_PASSPHRASE", None)
+    token = None
+    with tempfile.TemporaryDirectory(prefix="hashcrypt-history-unlock-") as directory:
+        db_path = os.path.join(directory, "history.db")
+        passphrase = "hashcrypt-history-session-pass"
+        db = original_audit_db(
+            db_path, encryption_passphrase=passphrase, use_env_passphrase=False,
+        )
+        db.log_session(storage.AuditRecord(
+            algorithm="sha256", target_hash="c" * 64, method="dictionary",
+            found=True, plaintext="session-unlocked-value", attempts=2,
+            total_candidates=2, elapsed_sec=0.1, rate_hps=20.0,
+            workers=1, engine="sequential",
+        ))
+        db.close()
+        webapp.storage.AuditDB = lambda *args, **kwargs: original_audit_db(
+            db_path, *args, **kwargs
+        )
+        client = webapp.app.test_client()
+        try:
+            locked = client.get("/api/v1/history")
+            locked_row = (locked.get_json() or {}).get("history", [{}])[0]
+            check("Python v1 history is normalized and redacted by default",
+                  locked.status_code == 200
+                  and locked.get_json().get("backend") == "python"
+                  and locked_row.get("plaintext_encrypted") is True
+                  and "plaintext" not in locked_row)
+            denied = client.get("/api/v1/history?include_plaintext=true")
+            check("Python v1 history refuses plaintext without an unlock session",
+                  denied.status_code == 401
+                  and denied.get_json().get("api_version") == 1)
+
+            origin = {"Origin": "http://localhost"}
+            short = client.post("/api/v1/history/unlock", json={
+                "passphrase": "short",
+            }, headers=origin)
+            check("Python history unlock rejects weak passphrases before database verification",
+                  short.status_code == 400
+                  and short.get_json().get("api_version") == 1)
+
+            bad = client.post("/api/v1/history/unlock", json={
+                "passphrase": "incorrect-history-passphrase",
+            }, headers=origin)
+            check("Python history unlock rejects an incorrect passphrase",
+                  bad.status_code == 401
+                  and bad.get_json().get("api_version") == 1)
+
+            unlocked = client.post("/api/v1/history/unlock", json={
+                "passphrase": passphrase,
+            }, headers=origin)
+            unlock_payload = unlocked.get_json() or {}
+            token = unlock_payload.get("session_token")
+            check("Python history unlock returns a short-lived memory session",
+                  unlocked.status_code == 200
+                  and unlocked.headers.get("Cache-Control", "").find("no-store") >= 0
+                  and unlock_payload.get("unlocked") is True
+                  and unlock_payload.get("expires_in_seconds") == 900
+                  and isinstance(token, str) and len(token) >= 32)
+
+            headers = {"X-HashCrypt-Unlock-Token": token or ""}
+            history = client.get(
+                "/api/v1/history?include_plaintext=true", headers=headers,
+            )
+            history_row = (history.get_json() or {}).get("history", [{}])[0]
+            check("Python v1 history decrypts plaintext only with explicit opt-in",
+                  history.status_code == 200
+                  and history.headers.get("Cache-Control", "").find("no-store") >= 0
+                  and history_row.get("plaintext") == "session-unlocked-value")
+
+            exported = client.get(
+                "/api/v1/history/export?include_plaintext=true", headers=headers,
+            )
+            export_row = (exported.get_json() or {}).get("history", [{}])[0]
+            check("Python v1 export shares the unlock session and explicit plaintext opt-in",
+                  exported.status_code == 200
+                  and export_row.get("plaintext") == "session-unlocked-value")
+
+            locked_again = client.post(
+                "/api/v1/history/lock", headers={**headers, **origin},
+            )
+            check("Python history lock revokes the in-memory session",
+                  locked_again.status_code == 200
+                  and locked_again.get_json().get("locked") is True)
+            after_lock = client.get(
+                "/api/v1/history?include_plaintext=true", headers=headers,
+            )
+            check("revoked Python history sessions cannot retrieve plaintext",
+                  after_lock.status_code == 401)
+        finally:
+            if token:
+                webapp._revoke_history_unlock_session(token)
+            webapp.storage.AuditDB = original_audit_db
+            if previous_passphrase is not None:
+                os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"] = previous_passphrase
 
 
 def t_benchmark():
@@ -4692,6 +4808,7 @@ if __name__ == "__main__":
     t_cli_input_validation()
     t_cli_wordlist_errors()
     t_webapp()
+    t_history_unlock_api()
     t_webapp_estimate_and_stats()
     t_webapp_history_filters_and_export()
     t_webapp_benchmark()

@@ -198,12 +198,16 @@ class AuditDB:
     """Thin SQLite wrapper. Databases live in the per-user data directory by default."""
 
     def __init__(self, path: str = DEFAULT_DB, store_plaintext: bool = False,
-                 encryption_passphrase: str | None = None):
+                 encryption_passphrase: str | None = None,
+                 use_env_passphrase: bool = True):
         self.path = path
         self.store_plaintext = bool(store_plaintext)
         if self.store_plaintext and encryption_passphrase:
             raise ValueError("choose plaintext opt-in or encrypted storage, not both")
-        env_passphrase = os.environ.get("HASHCRYPT_ENCRYPTION_PASSPHRASE")
+        env_passphrase = (
+            os.environ.get("HASHCRYPT_ENCRYPTION_PASSPHRASE")
+            if use_env_passphrase else None
+        )
         self.encryption_passphrase = (
             None if self.store_plaintext else (encryption_passphrase or env_passphrase))
         if self.encryption_passphrase:
@@ -322,6 +326,25 @@ class AuditDB:
                     row["hash_algo"], row["target_hash"])
             rows.append(row)
         return rows
+
+    def verify_encryption_passphrase(self) -> bool:
+        """Verify the configured passphrase against the newest encrypted audit value."""
+        passphrase = self.encryption_passphrase
+        if not passphrase:
+            raise AuditEncryptionError("no history encryption passphrase is configured")
+        _validate_encryption_passphrase(passphrase)
+        row = self._conn.execute(
+            """SELECT hash_algo, target_hash, plaintext_encrypted
+               FROM crack_sessions
+               WHERE plaintext_encrypted IS NOT NULL
+               ORDER BY id DESC LIMIT 1"""
+        ).fetchone()
+        if row is not None:
+            _decrypt_plaintext(
+                row["plaintext_encrypted"], passphrase,
+                row["hash_algo"], row["target_hash"],
+            )
+        return True
 
     def clear_history(self) -> dict[str, int]:
         """Delete all audit passes and cached wordlist metadata atomically.

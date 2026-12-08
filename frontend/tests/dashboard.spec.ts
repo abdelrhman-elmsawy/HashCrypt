@@ -283,7 +283,7 @@ test("renders and filters Rust audit history without exposing plaintext", async 
       stats: { sessions: 12, recovered: 5, attempts: 90, average_elapsed: 1.2, best_rate: 20, wordlists_tracked: 2 },
       history: [{ id: 11, ts_utc: "2026-12-07 10:00:00 UTC", hash_algo: "sha256", target_hash: "abc123",
         method: "async-job", found: true, attempts: 12, total_candidates: 20, elapsed_sec: 1.5,
-        rate_hps: 8, workers: 1, engine: "rust-async", plaintext: "secret-value" }]
+        rate_hps: 8, workers: 1, engine: "rust-async", plaintext_encrypted: true }]
     }) });
   });
   await page.goto("/");
@@ -300,7 +300,7 @@ test("renders and filters Rust audit history without exposing plaintext", async 
   expect(historyRequests.at(-1).searchParams.get("q")).toBe("abc");
 });
 
-test("uses the existing Python history endpoint with the same filter contract", async ({ page }) => {
+test("uses the versioned Python history endpoint with the same filter contract", async ({ page }) => {
   await page.route("**/api/v1/formats", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python", formats: formats.formats })
@@ -314,11 +314,13 @@ test("uses the existing Python history endpoint with the same filter contract", 
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python", wordlists: [] })
   }));
-  await page.route("**/history**", (route) => route.fulfill({
+  await page.route("**/api/v1/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ limit: 25, history: [{ id: 3, ts_utc: "2026-12-06 09:00:00 UTC", hash_algo: "md5",
-      target_hash: "fedcba", method: "dictionary", found: false, attempts: 4, total_candidates: 8,
-      elapsed_sec: 0.5, rate_hps: 8, workers: 1, engine: "python", plaintext: null }] })
+    body: JSON.stringify({ api_version: 1, backend: "python", limit: 25,
+      stats: { sessions: 1, recovered: 0, attempts: 4 },
+      history: [{ id: 3, ts_utc: "2026-12-06 09:00:00 UTC", hash_algo: "md5",
+        target_hash: "fedcba", method: "dictionary", found: false, attempts: 4, total_candidates: 8,
+        elapsed_sec: 0.5, rate_hps: 8, workers: 1, engine: "python", plaintext_encrypted: false }] })
   }));
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
@@ -409,6 +411,27 @@ test("rejects a wordlist containing binary NUL data", async ({ page }) => {
     name: "invalid.txt", mimeType: "text/plain", buffer: Buffer.from([0x61, 0x00, 0x62])
   });
   await expect(page.getByText("Binary or NUL-containing files are not supported.", { exact: true })).toBeVisible();
+});
+
+test("keeps recovered values hidden until history is explicitly unlocked", async ({ page }) => {
+  await mockApi(page);
+  await page.unroute("**/api/v1/history**");
+  await page.route("**/api/v1/history**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "rust", limit: 25, stats: null,
+      history: [{ id: 21, ts_utc: "2026-12-08 05:00:00 UTC", hash_algo: "sha256",
+        target_hash: "secret-target", method: "async-job", found: true, attempts: 3,
+        total_candidates: 5, elapsed_sec: 0.2, rate_hps: 15, workers: 1,
+        engine: "rust-async", plaintext_encrypted: true,
+        plaintext: "must-not-be-shown-while-locked" }]
+    })
+  }));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Audit History" })).toBeVisible();
+  await expect(page.getByLabel("Encryption passphrase")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unlock history" })).toBeVisible();
+  await expect(page.getByText("must-not-be-shown-while-locked")).toHaveCount(0);
 });
 
 test("exports the currently filtered audit history as safe JSON", async ({ page }) => {
