@@ -719,7 +719,7 @@ else:
             records = []
             with os.scandir(canonical_root) as entries:
                 for entry in entries:
-                    match = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.txt", entry.name)
+                    match = re.fullmatch(r"wordlist-([0-9a-f]{32})\.txt", entry.name)
                     if not match:
                         continue
                     try:
@@ -733,7 +733,11 @@ else:
                         usable = _wordlist_library_entries(content)
                         metadata_path = canonical_root / f"wordlist-{match.group(1)}.json"
                         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-                        display_name = _wordlist_library_name(metadata.get("name", ""))
+                        if not isinstance(metadata, dict):
+                            continue
+                        if not isinstance(metadata, dict):
+                    raise ValueError("stored wordlist metadata is invalid")
+                display_name = _wordlist_library_name(metadata.get("name", ""))
                     except (OSError, UnicodeError, ValueError, TypeError, json.JSONDecodeError):
                         continue
                     records.append({
