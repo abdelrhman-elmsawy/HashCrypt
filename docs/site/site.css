@@ -61,3 +61,15 @@ body{background:radial-gradient(ellipse at 82% 0%,#ef69650b,transparent 30%),var
  .preview-panel{min-height:75px;padding:8px}
  .preview-foot{font-size:5px}
 }
+
+.config-field{display:flex;flex-direction:column;gap:5px;margin-top:8px;padding:8px 10px;border:1px solid #2b3240;border-radius:7px;background:#10141d}
+.config-field b{font-size:7px;color:#cbd2dc;font-weight:700}
+.config-field span{font-size:8px;color:#788597;font-family:ui-monospace,Consolas,monospace}
+.metric-line{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #292f3b}
+.metric-line:last-child{border-bottom:0}
+.metric-line span{font-size:7px;color:#8490a0;letter-spacing:.1em}
+.metric-line b{font-size:9px;color:#e4e9ef;font-weight:650}
+.preview-metrics>div:first-child{background:linear-gradient(135deg,#191d28,#171b25)}
+.preview-metrics>div:first-child strong em{font-size:10px;font-style:normal;color:#a6afbd;margin-left:2px}
+.preview-metrics>div:first-child>em{display:block;color:#42c99b;font-style:normal;font-size:7px;letter-spacing:.1em;margin-top:4px}
+@media(max-width:700px){.config-field{padding:6px 7px}.metric-line{padding:6px 0}}
