@@ -2085,15 +2085,25 @@ mod tests {
 
     #[tokio::test]
     async fn salted_search_endpoint_enforces_bounds_and_returns_match() {
-        let target = hashcrypt_rs::salted_digest_hex("md5_pass_salt", "hashcrypt", "pepper").unwrap();
+        #[derive(serde::Deserialize)]
+        struct V { pass: String, salt: String, candidates: Vec<String> }
+        let vectors: V = serde_json::from_str(include_str!("../tests/fixtures/salted-vectors.json"))
+            .expect("salted API test vectors must be valid JSON");
+        let target = hashcrypt_rs::salted_digest_hex(
+            "md5_pass_salt", &vectors.pass, &vectors.salt
+        ).unwrap();
+        let payload = serde_json::json!({
+            "algorithm": "md5_pass_salt",
+            "target": target,
+            "salt": vectors.salt,
+            "candidates": vectors.candidates,
+        });
         let response = router().oneshot(
             Request::builder()
                 .method("POST")
                 .uri("/api/crack/salted")
                 .header("content-type", "application/json")
-                .body(Body::from(format!(
-                    r#"{{"algorithm":"md5_pass_salt","target":"{target}","salt":"pepper","candidates":["wrong","hashcrypt","later"]}}"#
-                )))
+                .body(Body::from(serde_json::to_vec(&payload).unwrap()))
                 .unwrap()
         ).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
