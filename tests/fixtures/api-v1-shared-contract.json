@@ -1,0 +1,20 @@
+{
+  "api_version": 1,
+  "hash": {
+    "algorithm": "SHA-256",
+    "value": "abc",
+    "response": {
+      "api_version": 1,
+      "algorithm": "sha256",
+      "digest": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    }
+  },
+  "identify": {
+    "hash": "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8",
+    "candidate": "sha256"
+  },
+  "invalid_hash": {
+    "algorithm": "unknown",
+    "value": "abc"
+  }
+}
