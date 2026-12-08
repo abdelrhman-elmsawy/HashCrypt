@@ -10,31 +10,65 @@ export default function AuditHistory({ adapter, backend, connectionLoading }) {
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [passphrase, setPassphrase] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
+  const [showPlaintext, setShowPlaintext] = useState(false);
 
   const loadHistory = async (event) => {
     event?.preventDefault();
     if (!adapter || !backend) return;
     setLoading(true); setError("");
     try {
-      const result = await adapter.getHistory(filters, backend);
+      const result = await adapter.getHistory(filters, backend, showPlaintext);
       setHistory(result.history);
       setStats(result.stats);
       setLoaded(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Audit history could not be loaded.");
       setHistory([]); setStats(null); setLoaded(true);
+      if (cause?.status === 401) {
+        setUnlocked(false);
+        setShowPlaintext(false);
+      }
     } finally { setLoading(false); }
   };
 
   useEffect(() => {
     if (!connectionLoading && backend) loadHistory();
-  }, [adapter, backend, connectionLoading]);
+  }, [adapter, backend, connectionLoading, showPlaintext]);
+
+  const unlockHistory = async (event) => {
+    event.preventDefault();
+    if (!adapter || !backend) return;
+    setUnlocking(true); setError("");
+    try {
+      await adapter.unlockHistory(passphrase, backend);
+      setPassphrase("");
+      setUnlocked(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "History could not be unlocked.");
+    } finally { setUnlocking(false); }
+  };
+
+  const lockHistory = async () => {
+    if (!adapter || !backend) return;
+    setError("");
+    try {
+      await adapter.lockHistory(backend);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "History could not be locked.");
+    } finally {
+      setUnlocked(false);
+      setShowPlaintext(false);
+    }
+  };
 
   const exportHistory = async () => {
     if (!adapter || !backend) return;
     setExporting(true); setError("");
     try {
-      const payload = await adapter.exportHistory(filters, backend);
+      const payload = await adapter.exportHistory(filters, backend, showPlaintext);
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -46,13 +80,30 @@ export default function AuditHistory({ adapter, backend, connectionLoading }) {
       URL.revokeObjectURL(url);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Audit history export failed.");
+      if (cause?.status === 401) {
+        setUnlocked(false);
+        setShowPlaintext(false);
+      }
     } finally { setExporting(false); }
   };
 
   const update = (key, value) => setFilters((old) => ({ ...old, [key]: value }));
 
   return <section className="history-workspace" id="audit-history" aria-labelledby="history-heading">
-    <div className="section-heading"><div><div className="eyebrow">RECORDS</div><h2 id="history-heading">Audit History</h2><p>Search saved audit sessions. Sensitive recovered values are not displayed in this view.</p></div><div className="wordlist-actions"><button className="secondary-button" type="button" onClick={exportHistory} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export JSON"}</button><button className="refresh-button" type="button" onClick={() => loadHistory()} disabled={loading || connectionLoading}>{loading ? "Loading…" : "Refresh history"}</button></div></div>
+    <div className="section-heading"><div><div className="eyebrow">RECORDS</div><h2 id="history-heading">Audit History</h2><p>Search saved audit sessions. Recovered values stay hidden until you unlock and explicitly reveal them.</p></div><div className="wordlist-actions"><button className="secondary-button" type="button" onClick={exportHistory} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export JSON"}</button><button className="refresh-button" type="button" onClick={() => loadHistory()} disabled={loading || connectionLoading}>{loading ? "Loading…" : "Refresh history"}</button></div></div>
+    <section className="panel">
+      <div className="panel-head"><h2>Recovered value access</h2><span className="tag">{unlocked ? "Unlocked" : "Locked"}</span></div>
+      <div className="panel-body">
+        {!unlocked ? <form className="history-filters" onSubmit={unlockHistory}>
+          <div className="history-query"><label htmlFor="history-passphrase">Encryption passphrase</label><input id="history-passphrase" type="password" autoComplete="current-password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} minLength={12} maxLength={1024} placeholder="Enter your history passphrase" /></div>
+          <button className="refresh-button" type="submit" disabled={unlocking || !passphrase || connectionLoading}>{unlocking ? "Unlocking…" : "Unlock history"}</button>
+        </form> : <div className="history-filters">
+          <label className="history-query" htmlFor="history-show-plaintext"><input id="history-show-plaintext" type="checkbox" checked={showPlaintext} onChange={(event) => setShowPlaintext(event.target.checked)} /> Reveal recovered values and include them in JSON export</label>
+          <button className="secondary-button" type="button" onClick={lockHistory} disabled={loading || exporting}>Lock history</button>
+          <span className="tag">Session expires after 15 minutes of inactivity</span>
+        </div>}
+      </div>
+    </section>
     {stats && <div className="history-stats">
       <article className="panel metric"><div className="metric-label">Total sessions</div><div className="metric-value">{stats.sessions ?? "—"}</div></article>
       <article className="panel metric"><div className="metric-label">Recovered</div><div className="metric-value">{stats.recovered ?? "—"}</div></article>
@@ -74,10 +125,10 @@ export default function AuditHistory({ adapter, backend, connectionLoading }) {
         {error && <p className="form-error" role="alert">{error}</p>}
         {connectionLoading ? <p className="empty-state">Connecting to the backend…</p> : loading && !loaded ? <p className="empty-state">Loading audit history…</p> : history.length === 0 ? <p className="empty-state">{loaded && !error ? "No audit records match these filters." : "Audit history is not available."}</p> :
           <div className="history-table-wrap"><table className="history-table">
-            <thead><tr><th>Date (UTC)</th><th>Algorithm</th><th>Target hash</th><th>Result</th><th>Attempts</th><th>Duration</th><th>Engine</th></tr></thead>
-            <tbody>{history.map((row) => <tr key={row.id}><td>{row.ts_utc}</td><td>{row.hash_algo}</td><td><code>{row.target_hash}</code></td><td><span className={"tag" + (row.found ? " success" : "")}>{row.found ? "Recovered" : "Not recovered"}</span></td><td>{row.attempts.toLocaleString()}</td><td>{row.elapsed_sec.toFixed(2)} s</td><td>{row.engine || row.method}</td></tr>)}</tbody>
+            <thead><tr><th>Date (UTC)</th><th>Algorithm</th><th>Target hash</th><th>Result</th>{showPlaintext && <th>Recovered value</th>}<th>Attempts</th><th>Duration</th><th>Engine</th></tr></thead>
+            <tbody>{history.map((row) => <tr key={row.id}><td>{row.ts_utc}</td><td>{row.hash_algo}</td><td><code>{row.target_hash}</code></td><td><span className={"tag" + (row.found ? " success" : "")}>{row.found ? "Recovered" : "Not recovered"}</span></td>{showPlaintext && <td>{row.found ? row.plaintext ? <code>{row.plaintext}</code> : "Not retained" : "—"}</td>}<td>{row.attempts.toLocaleString()}</td><td>{row.elapsed_sec.toFixed(2)} s</td><td>{row.engine || row.method}</td></tr>)}</tbody>
           </table></div>}
-        <p className="tool-disclaimer">History results are read-only. JSON exports include up to 1,000 matching records; plaintext values, encryption payloads, and local file paths are intentionally excluded.</p>
+        <p className="tool-disclaimer">History results are read-only. JSON exports include up to 1,000 matching records. Recovered values are excluded unless the history session is unlocked and the reveal option is enabled.</p>
       </div>
     </section>
   </section>;
