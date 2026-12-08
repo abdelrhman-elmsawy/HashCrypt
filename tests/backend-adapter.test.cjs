@@ -34,6 +34,33 @@ test("format catalog is normalized without discarding backend capabilities", asy
   assert.equal(result.formats[0].supports_hashing, true);
 });
 
+test("mutation uses the shared v1 endpoint and validates bounded response data", async () => {
+  const capture = {};
+  const adapter = createBackendAdapter({
+    fetchImpl: fakeFetch({
+      api_version: 1, rules: ["capitalize"], candidate_count: 2,
+      candidates: ["dragon", "Dragon"]
+    }, 200, capture)
+  });
+  const result = await adapter.mutate(["dragon"], ["capitalize"], 100);
+  assert.equal(capture.url, "/api/v1/mutate");
+  assert.deepEqual(JSON.parse(capture.init.body), {
+    words: ["dragon"], rules: ["capitalize"], max_candidates: 100
+  });
+  assert.equal(result.candidate_count, 2);
+  assert.deepEqual(result.candidates, ["dragon", "Dragon"]);
+  await assert.rejects(adapter.mutate([], []), /1 to 10000 strings/);
+  await assert.rejects(adapter.mutate(["x"], [1]), /array of strings/);
+  await assert.rejects(adapter.mutate(["x"], [], 50001), /between 1 and 50000/);
+
+  const malformed = createBackendAdapter({
+    fetchImpl: fakeFetch({
+      api_version: 1, rules: [], candidate_count: 3, candidates: ["only-one"]
+    })
+  });
+  await assert.rejects(malformed.mutate(["x"], []), /invalid shape/);
+});
+
 test("identify uses the shared v1 request and validates candidate shape", async () => {
   const capture = {};
   const adapter = createBackendAdapter({
