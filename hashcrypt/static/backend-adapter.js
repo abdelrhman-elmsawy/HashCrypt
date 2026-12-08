@@ -278,6 +278,16 @@
         if (typeof passphrase !== "string" || passphrase.length < 12 || passphrase.length > 1024) {
           throw new TypeError("history passphrase must contain 12 to 1024 characters");
         }
+        const existingToken = historyUnlockTokens.get(selectedBackend);
+        if (existingToken) {
+          try {
+            await request("/api/v1/history/lock", "POST", undefined,
+              { "X-HashCrypt-Unlock-Token": existingToken });
+          } catch (error) {
+            if (!error || error.status !== 401) throw error;
+          }
+          historyUnlockTokens.delete(selectedBackend);
+        }
         const payload = await request("/api/v1/history/unlock", "POST", { passphrase });
         if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
             payload.unlocked !== true || typeof payload.session_token !== "string" ||
@@ -300,10 +310,16 @@
         if (!unlockToken) {
           throw new Error("History is not unlocked for the selected backend");
         }
-        const payload = await request(
-          "/api/v1/history/lock", "POST", undefined,
-          { "X-HashCrypt-Unlock-Token": unlockToken }
-        );
+        let payload;
+        try {
+          payload = await request(
+            "/api/v1/history/lock", "POST", undefined,
+            { "X-HashCrypt-Unlock-Token": unlockToken }
+          );
+        } catch (error) {
+          if (error && error.status === 401) historyUnlockTokens.delete(selectedBackend);
+          throw error;
+        }
         if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
             payload.locked !== true) {
           throw new Error("HashCrypt history lock response has an invalid shape");
