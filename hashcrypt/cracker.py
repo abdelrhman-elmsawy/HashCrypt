@@ -160,7 +160,8 @@ def resolve_algorithm(name: str) -> str:
     # Normalize separators so SHA-256, sha_256, and sha256 resolve alike.
     compact = (name.strip().lower()
                .replace("-", "").replace("_", "")
-               .replace("/", "").replace(" ", ""))
+               .replace("/", "").replace(" ", "")
+               .replace("(", "").replace(")", ""))
     aliases = {
         "md5": "md5",
         "md4": "md4",
