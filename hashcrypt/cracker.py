@@ -274,6 +274,8 @@ def _pure_md4(message: bytes) -> bytes:
 
 def _md4(data: bytes) -> bytes:
     try:
+        # Legacy compatibility only: verifies existing MD4/NTLM targets; never stores credentials.
+        # codeql[py/weak-sensitive-data-hashing]
         return hashlib.new("md4", data).digest()
     except (ValueError, TypeError, AttributeError):
         return _pure_md4(data)
