@@ -1,12 +1,12 @@
 # HashCrypt launch readiness roadmap
 
 Last reviewed: 2026-12-08
-Base: `main` at `6d831aab8e4986e2883103b46c9e8158eb57a67a` (validation workflows currently running)
+Base: `main` at `44c3e5772552a87c64b98e7463668f8d14f599b7`
 Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- Latest completed CI on `main` before the current validation-workflow changes: green for commit `34511424346f3be948779c19c98981b5d54894bc` (2026-12-08), including Python 3.9–3.13, Windows compatibility, Rust tests on Ubuntu and Windows, Astro build/browser tests, and release distribution build. The current workflow changes are awaiting their own run results.
+- Latest completed CI on `main` before the current validation-workflow changes: green for commit `34511424346f3be948779c19c98981b5d54894bc` (2026-12-08), including Python 3.9–3.13, Windows compatibility, Rust tests on Ubuntu and Windows, Astro build/browser tests, and release distribution build. The follow-up CI run for clean-runner workflow changes passed on `749a6c9959e8e37a8f327034cf81800bc0c89d37`.
 - Earlier Rust CI failure was in `rust/src/server.rs` where `JoinHandle::join()` was called inside `.filter()`, attempting to move a handle through a shared reference. Later commits fixed the issue; latest full CI run passes.
 - PR #6 (Dependabot `lucide-react` update) was closed without merging on 2026-12-08 because its lockfile was stale and frontend CI had failed. No PR #6 changes are present on `main`.
 - HashCrypt already has an Astro/React/Tailwind frontend with reusable dashboard components and Playwright browser tests. Remaining UI task is parity/coverage and polish, not starting migration from scratch.
@@ -17,9 +17,9 @@ Reference: https://github.com/xismail606/Hash-Cracker
 ### P0 — release blockers
 - [x] Close stale PR #6 without merging; its dependency update is not required for the current release scope.
 - [x] Add shared Python/Rust known-answer fixtures for 17 raw digests, eight salted variants, and LM, bcrypt, SHA-512crypt, and PHPass verification. Remaining cross-backend search/catalog parity is tracked under P1.
-- [ ] Extend Rust lifecycle stress coverage. Existing tests cover persisted checkpoint recovery after server restart, stale persisted-job controls, checkpoint fingerprint/progress validation, concurrent duplicate pause requests, and idempotent terminal audit writes. Still add concurrent pause/resume/cancel race coverage and injected persistence-failure boundaries.
+- [ ] Extend Rust lifecycle stress coverage. Existing tests cover persisted checkpoint recovery after server restart, stale persisted-job controls, checkpoint fingerprint/progress validation, concurrent duplicate pause requests, and idempotent terminal audit writes. A database-trigger fault-injection test now verifies terminal snapshot, idempotency event, and audit row all roll back together when audit persistence fails. Still add concurrent pause/resume/cancel race coverage.
 - [ ] Finish cross-backend `/api/v1` contract verification. Both Flask and Axum already have backend-specific tests for versioned envelopes, hash/identify/catalog behavior, and explicit job capabilities; add a shared contract suite that asserts the same shared routes and error cases against both servers.
-- [ ] Validate portable archives on separate clean Windows/Linux runners, then cover first-run data creation, launcher behavior, data retention, and upgrade/uninstall semantics. Fresh-runner archive verification jobs have been added to the release workflow and are awaiting CI results.
+- [ ] Validate portable archives on separate clean Windows/Linux runners, then cover first-run data creation, launcher behavior, data retention, and upgrade/uninstall semantics. Fresh-runner archive verification passed on both Windows and Linux (2026-12-08): each downloaded and extracted the uploaded archive and reran CLI, adaptive bcrypt, launcher, dashboard, and health checks.
 - [ ] Perform final security review: authentication/token lifecycle, host/origin/CSRF rules, upload limits, candidate budgets, plaintext retention/encryption, SQLite permissions, and default loopback-only exposure.
 
 ### P1 — feature parity
