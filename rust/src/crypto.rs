@@ -121,29 +121,59 @@ pub fn decrypt_plaintext(
 mod tests {
     use super::*;
 
+    #[derive(serde::Deserialize)]
+    struct CryptoVectors {
+        plaintext: String,
+        passphrase: String,
+        algorithm: String,
+        target: String,
+        wrong_passphrase: String,
+        wrong_algorithm: String,
+        short_passphrase: String,
+        invalid_envelope: String,
+        invalid_target: String,
+    }
+
+    fn vectors() -> CryptoVectors {
+        serde_json::from_str(include_str!("../tests/fixtures/crypto-vectors.json"))
+            .expect("crypto test vectors must be valid JSON")
+    }
+
     #[test]
     fn hcpt_envelope_round_trips_and_authenticates_metadata() {
-        let plaintext = "native encrypted result — password";
-        let passphrase = "hashcrypt-ci-pass";
-        let algorithm = "sha256";
-        let target = "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8";
-        let envelope = encrypt_plaintext(plaintext, passphrase, algorithm, target).unwrap();
+        let vectors = vectors();
+        let envelope = encrypt_plaintext(
+            &vectors.plaintext, &vectors.passphrase, &vectors.algorithm, &vectors.target
+        ).unwrap();
         assert!(envelope.starts_with(ENCRYPTION_MAGIC));
         assert_eq!(
             u32::from_be_bytes(envelope[21..25].try_into().unwrap()),
             KDF_ITERATIONS
         );
         assert_eq!(
-            decrypt_plaintext(&envelope, passphrase, algorithm, target).unwrap(),
-            plaintext
+            decrypt_plaintext(
+                &envelope, &vectors.passphrase, &vectors.algorithm, &vectors.target
+            ).unwrap(),
+            vectors.plaintext
         );
-        assert!(decrypt_plaintext(&envelope, "wrong-password-123", algorithm, target).is_err());
-        assert!(decrypt_plaintext(&envelope, passphrase, "md5", target).is_err());
+        assert!(decrypt_plaintext(
+            &envelope, &vectors.wrong_passphrase, &vectors.algorithm, &vectors.target
+        ).is_err());
+        assert!(decrypt_plaintext(
+            &envelope, &vectors.passphrase, &vectors.wrong_algorithm, &vectors.target
+        ).is_err());
     }
 
     #[test]
     fn hcpt_rejects_short_passphrases_and_invalid_envelopes() {
-        assert!(encrypt_plaintext("x", "short", "md5", "00").is_err());
-        assert!(decrypt_plaintext(b"not-hcpt", "long-enough-pass", "md5", "00").is_err());
+        let vectors = vectors();
+        assert!(encrypt_plaintext(
+            &vectors.plaintext, &vectors.short_passphrase,
+            &vectors.algorithm, &vectors.invalid_target
+        ).is_err());
+        let invalid = hex::decode(vectors.invalid_envelope).unwrap();
+        assert!(decrypt_plaintext(
+            &invalid, &vectors.passphrase, &vectors.algorithm, &vectors.invalid_target
+        ).is_err());
     }
 }
