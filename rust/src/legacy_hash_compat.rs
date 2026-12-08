@@ -12,6 +12,7 @@
 //! these functions to protect newly created credentials or application data.
 
 use anyhow::{anyhow, Result};
+use hmac::{Hmac, Mac};
 use blake2::{Blake2b512, Blake2s256};
 use digest::Digest;
 use md4::Md4;
@@ -22,6 +23,25 @@ use sha2::{Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256};
 use sha3::{Sha3_224, Sha3_256, Sha3_384, Sha3_512};
 
 use crate::normalize_algorithm;
+
+type HmacMd5 = Hmac<Md5>;
+type HmacSha1 = Hmac<Sha1>;
+
+/// HMAC-MD5 used only to verify legacy NetNTLMv2 challenge-response captures.
+pub fn hmac_md5(key: &[u8], value: &[u8]) -> Result<Vec<u8>> {
+    let mut mac = HmacMd5::new_from_slice(key)
+        .map_err(|_| anyhow!("invalid HMAC-MD5 key"))?;
+    mac.update(value);
+    Ok(mac.finalize().into_bytes().to_vec())
+}
+
+/// HMAC-SHA1 used only to verify legacy WPA PMKID capture records.
+pub fn hmac_sha1(key: &[u8], value: &[u8]) -> Result<Vec<u8>> {
+    let mut mac = HmacSha1::new_from_slice(key)
+        .map_err(|_| anyhow!("invalid HMAC-SHA1 key"))?;
+    mac.update(value);
+    Ok(mac.finalize().into_bytes().to_vec())
+}
 
 pub fn digest_hex(algorithm: &str, value: &[u8]) -> Result<String> {
     let algorithm = normalize_algorithm(algorithm)?;
