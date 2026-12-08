@@ -2192,7 +2192,9 @@ def t_webapp():
         with tempfile.TemporaryDirectory(prefix="hashcrypt-dashboard-form-") as data_dir:
             os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = data_dir
             webapp_db_path = os.path.join(data_dir, "dashboard-test.db")
-            webapp.storage.AuditDB = lambda: original_audit_db(webapp_db_path)
+            webapp.storage.AuditDB = lambda *args, **kwargs: original_audit_db(
+                webapp_db_path, *args, **kwargs,
+            )
 
             wordlist_path = os.path.join(data_dir, "words.txt")
             with open(wordlist_path, "w", encoding="utf-8") as handle:
