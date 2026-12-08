@@ -2272,10 +2272,13 @@ else:
         error = None
         rows = None
         try:
-            db = storage.AuditDB(
-                encryption_passphrase=encryption_passphrase,
-                use_env_passphrase=use_env_passphrase,
-            )
+            if encryption_passphrase is None and use_env_passphrase:
+                db = storage.AuditDB()
+            else:
+                db = storage.AuditDB(
+                    encryption_passphrase=encryption_passphrase,
+                    use_env_passphrase=use_env_passphrase,
+                )
             rows = db.history(**options)
         except Exception:
             app.logger.exception("Dashboard history query failed")
