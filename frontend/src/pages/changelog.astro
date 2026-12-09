@@ -1,0 +1,37 @@
+---
+import changelog from "../../../CHANGELOG.md?raw";
+import "../styles/global.css";
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#080d12" />
+    <meta name="description" content="HashCrypt release notes and project changelog." />
+    <title>HashCrypt — Changelog</title>
+  </head>
+  <body>
+    <main class="changelog-page">
+      <a class="back-link" href="/">← Back to dashboard</a>
+      <header class="page-heading">
+        <div>
+          <div class="eyebrow">PROJECT RELEASE NOTES</div>
+          <h1>Changelog</h1>
+          <p>Release history from the repository's canonical CHANGELOG.md file.</p>
+        </div>
+      </header>
+      <pre class="changelog-content">{changelog}</pre>
+    </main>
+  </body>
+</html>
+
+<style>
+  .changelog-page { width: min(1120px, calc(100% - 40px)); margin: 0 auto; padding: 38px 0 64px; }
+  .back-link { display: inline-flex; margin-bottom: 30px; color: var(--accent); font-size: 13px; font-weight: 700; }
+  .page-heading { margin-bottom: 24px; }
+  .page-heading h1 { margin: 8px 0; font-size: clamp(28px, 4vw, 38px); letter-spacing: -.04em; }
+  .page-heading p { margin: 0; color: var(--muted); font-size: 13px; }
+  .changelog-content { overflow-x: auto; margin: 0; padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: #c6d3de; font: 12px/1.8 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (max-width: 640px) { .changelog-page { width: min(100% - 28px, 1120px); padding-top: 24px; } .changelog-content { padding: 16px; font-size: 11px; } }
+</style>
