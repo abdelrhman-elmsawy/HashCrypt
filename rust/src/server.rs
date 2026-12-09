@@ -1872,6 +1872,46 @@ async fn api_v1_export_history(
     })))
 }
 
+async fn api_v1_create_hashlist_job(
+    Json(request): Json<HashlistJobRequest>,
+) -> Result<Json<JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
+    if !valid_wordlist_id(&request.hashlist_wordlist_id)
+        || !valid_wordlist_id(&request.wordlist_id) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST,
+            "hashlist and candidate inputs must use saved wordlist identifiers"));
+    }
+    if request.hashlist_wordlist_id.eq_ignore_ascii_case(&request.wordlist_id) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST,
+            "hashlist and candidate wordlist must be different saved files"));
+    }
+    if request.default_algorithm.as_ref().is_some_and(|value| value.len() > 64) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST,
+            "default_algorithm must be at most 64 characters"));
+    }
+    let root = wordlist_root()
+        .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    let hashlist_content = load_saved_wordlist_content(&root, &request.hashlist_wordlist_id)
+        .map_err(|(status, error)| api_v1_error(status, error))?;
+    let candidate_content = load_saved_wordlist_content(&root, &request.wordlist_id)
+        .map_err(|(status, error)| api_v1_error(status, error))?;
+    let candidates = parse_candidate_wordlist(&candidate_content)
+        .map_err(|(status, error)| api_v1_error(status, error))?;
+    let default_algorithm = request.default_algorithm.as_deref()
+        .map(str::trim).filter(|value| !value.is_empty());
+    let targets = hashcrypt_rs::parse_hashlist(&hashlist_content, default_algorithm)
+        .map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
+    verify_hashlist_targets(&targets, candidates.len())
+        .map_err(|(status, error)| api_v1_error(status, error))?;
+    let checkpoint_data = HashlistCheckpointData { targets: targets.clone(), matches: Vec::new() };
+    let target_snapshot = serde_json::to_string(&checkpoint_data)
+        .map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    let response = insert_job(
+        "hashlist".to_string(), target_snapshot, None, candidates, 0, 0, None,
+        targets, Vec::new(),
+    ).await.map_err(versioned_job_error)?;
+    Ok(Json(response))
+}
+
 async fn api_v1_create_job(
     Json(request): Json<JobSearchRequest>,
 ) -> Result<Json<JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
@@ -2593,6 +2633,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/identify", post(identify))
         .route("/api/v1/identify", post(api_v1_identify))
         .route("/api/v1/jobs", get(api_v1_list_jobs).post(api_v1_create_job))
+        .route("/api/v1/jobs/hashlist", post(api_v1_create_hashlist_job))
         .route("/api/v1/jobs/:id", get(api_v1_job_status))
         .route("/api/v1/jobs/:id/:action", post(api_v1_control_job))
         .route("/api/v1/jobs/:id/checkpoint", get(api_v1_job_checkpoint))
