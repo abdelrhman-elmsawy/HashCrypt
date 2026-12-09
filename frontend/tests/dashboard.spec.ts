@@ -244,13 +244,38 @@ test("runs a synthetic benchmark in the Astro workspace with the Python backend"
   await expect(benchmark.getByText("8,000 H/s")).toBeVisible();
 });
 
-test("explains that Rust benchmark parity is not available yet", async ({ page }) => {
+test("runs a bounded Rust digest benchmark and excludes salted formats", async ({ page }) => {
   await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, formats: [
+      ...formats.formats,
+      { name: "sha256_pass_salt", label: "SHA-256(pass + salt)", mode: "salted",
+        supports_hashing: true, identifiable: false, candidate_search: true, supports_hashlist: true }
+    ] })
+  }));
+  await page.route("**/api/v1/benchmark", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ algorithms: ["sha256", "md5"], seconds: 0.25 });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, backend: "rust",
+      results: [
+        { algorithm: "sha256", name: "SHA-256", candidates: 1200, elapsed: 0.25, rate: 4800 },
+        { algorithm: "md5", name: "MD5", candidates: 2400, elapsed: 0.25, rate: 9600 }
+      ],
+      count: 2, seconds: 0.25, audit_saved: false
+    }) });
+  });
+
   await page.goto("/");
   const benchmark = page.locator(".benchmark-workspace");
-  await expect(benchmark.getByRole("heading", { name: "Python backend required" })).toBeVisible();
-  await expect(benchmark.getByText(/Rust benchmark parity is still pending/)).toBeVisible();
-  await expect(benchmark.getByRole("button", { name: "Run benchmark" })).toHaveCount(0);
+  await expect(benchmark.getByRole("heading", { name: "Local benchmark" })).toBeVisible();
+  await expect(benchmark.getByLabel("SHA-256(pass + salt)")).toHaveCount(0);
+  await expect(benchmark.getByLabel("SHA-256")).toBeChecked();
+  await benchmark.getByRole("button", { name: "Run benchmark" }).click();
+  await expect(benchmark.getByRole("status")).toContainText("not saved to audit history");
+  await expect(benchmark.getByRole("table").locator("tbody tr")).toHaveCount(2);
+  await expect(benchmark.getByText("9,600 H/s")).toBeVisible();
 });
 
 test("shows backend capabilities without enabling job actions", async ({ page }) => {
