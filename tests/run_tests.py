@@ -4768,6 +4768,35 @@ def t_dashboard_input_uploads():
                 check("v1 wordlist library stores files with private permissions",
                       os.stat(stored_path).st_mode & 0o777 == 0o600)
 
+            # Rust stores the same opaque ID in a legacy-compatible filename;
+            # Python must continue to list, read and delete that shared record.
+            rust_shared_id = "b" * 32
+            rust_shared_path = os.path.join(
+                webapp._dashboard_upload_root(),
+                f"wordlist-{rust_shared_id}-Rust-Shared.txt",
+            )
+            with open(rust_shared_path, "w", encoding="utf-8") as stream:
+                stream.write("alpha\nbeta\n")
+            rust_shared_list = client.get("/api/v1/wordlists", headers=origin)
+            rust_shared_items = (rust_shared_list.get_json() or {}).get("wordlists", [])
+            check("Python wordlist API recognizes Rust shared-library filenames",
+                  rust_shared_list.status_code == 200
+                  and any(item.get("id") == rust_shared_id
+                          and item.get("name") == "Rust-Shared.txt"
+                          for item in rust_shared_items))
+            rust_shared_detail = client.get(
+                f"/api/v1/wordlists/{rust_shared_id}", headers=origin,
+            )
+            check("Python wordlist API reads Rust shared-library content",
+                  rust_shared_detail.status_code == 200
+                  and rust_shared_detail.get_json().get("content") == "alpha\nbeta\n")
+            rust_shared_deleted = client.delete(
+                f"/api/v1/wordlists/{rust_shared_id}", headers=origin,
+            )
+            check("Python wordlist API deletes Rust shared-library files",
+                  rust_shared_deleted.status_code == 204
+                  and not os.path.exists(rust_shared_path))
+
             original_job = dict(webapp._job)
             webapp._job.clear()
             webapp._job.update({"state": "idle"})

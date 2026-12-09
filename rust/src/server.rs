@@ -2589,6 +2589,24 @@ fn store_wordlist(root: &FsPath, name: &str, content: &str) -> Result<V1Wordlist
     Ok(V1WordlistRecord { api_version: 1, id, name: safe_name, bytes, entries })
 }
 
+fn python_wordlist_metadata_name(root: &FsPath, id: &str) -> Result<Option<String>, String> {
+    let path = root.join(format!("wordlist-{id}.json"));
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(value) => value,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("wordlist metadata could not be read".into()),
+    };
+    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > 4096 {
+        return Err("wordlist metadata is invalid".into());
+    }
+    let bytes = fs::read(&path).map_err(|_| "wordlist metadata could not be read".to_string())?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "wordlist metadata is invalid".to_string())?;
+    let name = value.get("name").and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "wordlist metadata is invalid".to_string())?;
+    Ok(Some(safe_wordlist_name(name)))
+}
+
 fn list_wordlists(root: &FsPath) -> Result<Vec<V1WordlistRecord>, String> {
     let entries = fs::read_dir(root).map_err(|_| "wordlist storage is unavailable".to_string())?;
     let mut records = Vec::new();
@@ -2598,11 +2616,22 @@ fn list_wordlists(root: &FsPath) -> Result<Vec<V1WordlistRecord>, String> {
         if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > WORDLIST_MAX_BYTES as u64 { continue; }
         let filename = match entry.file_name().into_string() { Ok(value) => value, Err(_) => continue };
         let rest = match filename.strip_prefix("wordlist-") { Some(value) => value, None => continue };
-        let (id, name) = match rest.split_once('-') { Some(value) => value, None => continue };
-        if !valid_wordlist_id(id) { continue; }
+        let (id, name) = if let Some(id) = rest.strip_suffix(".txt") {
+            if !valid_wordlist_id(id) { continue; }
+            let name = match python_wordlist_metadata_name(root, id) {
+                Ok(Some(value)) => value,
+                _ => continue,
+            };
+            (id, name)
+        } else if let Some((id, legacy_name)) = rest.split_once('-') {
+            if !valid_wordlist_id(id) { continue; }
+            (id, safe_wordlist_name(legacy_name))
+        } else {
+            continue;
+        };
         let content = match fs::read_to_string(&path) { Ok(value) => value, Err(_) => continue };
         let count = match wordlist_entries(&content) { Ok(value) => value, Err(_) => continue };
-        records.push(V1WordlistRecord { api_version: 1, id: id.to_string(), name: name.to_string(), bytes: metadata.len(), entries: count });
+        records.push(V1WordlistRecord { api_version: 1, id: id.to_string(), name, bytes: metadata.len(), entries: count });
     }
     records.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(records)
@@ -2611,6 +2640,26 @@ fn list_wordlists(root: &FsPath) -> Result<Vec<V1WordlistRecord>, String> {
 fn delete_wordlist(root: &FsPath, id: &str) -> Result<(), (StatusCode, String)> {
     if !valid_wordlist_id(id) {
         return Err((StatusCode::BAD_REQUEST, "invalid wordlist id".into()));
+    }
+    let id = id.to_ascii_lowercase();
+    let current_path = root.join(format!("wordlist-{id}.txt"));
+    if let Ok(metadata) = fs::symlink_metadata(&current_path) {
+        if metadata.is_file() && !metadata.file_type().is_symlink() {
+            let metadata_path = root.join(format!("wordlist-{id}.json"));
+            let metadata_exists = match fs::symlink_metadata(&metadata_path) {
+                Ok(value) if value.is_file() && !value.file_type().is_symlink() => true,
+                Ok(_) => return Err((StatusCode::SERVICE_UNAVAILABLE, "wordlist metadata could not be removed".into())),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                Err(_) => return Err((StatusCode::SERVICE_UNAVAILABLE, "wordlist metadata could not be removed".into())),
+            };
+            fs::remove_file(&current_path)
+                .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be removed".into()))?;
+            if metadata_exists {
+                fs::remove_file(&metadata_path)
+                    .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist metadata could not be removed".into()))?;
+            }
+            return Ok(());
+        }
     }
     let prefix = format!("wordlist-{id}-");
     let entries = fs::read_dir(root)
@@ -2656,12 +2705,15 @@ async fn api_v1_get_wordlist(
         return Err(api_v1_error(StatusCode::BAD_REQUEST, "invalid wordlist id"));
     }
     let root = wordlist_root().map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
-    let prefix = format!("wordlist-{id}-");
+    let normalized_id = id.to_ascii_lowercase();
+    let current_filename = format!("wordlist-{normalized_id}.txt");
+    let prefix = format!("wordlist-{normalized_id}-");
     let entries = fs::read_dir(&root)
         .map_err(|_| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, "wordlist storage is unavailable"))?;
     for entry in entries.flatten() {
         let filename = match entry.file_name().into_string() { Ok(value) => value, Err(_) => continue };
-        if !filename.starts_with(&prefix) { continue; }
+        let current_format = filename == current_filename;
+        if !current_format && !filename.starts_with(&prefix) { continue; }
         let path = entry.path();
         let metadata = fs::symlink_metadata(&path)
             .map_err(|_| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be read"))?;
@@ -2673,10 +2725,17 @@ async fn api_v1_get_wordlist(
             .map_err(|_| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be read"))?;
         let count = wordlist_entries(&content)
             .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+        let name = if current_format {
+            python_wordlist_metadata_name(&root, &normalized_id)
+                .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?
+                .ok_or_else(|| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, "wordlist metadata is missing"))?
+        } else {
+            safe_wordlist_name(&filename[prefix.len()..])
+        };
         return Ok(Json(V1WordlistDetail {
             api_version: 1,
-            id,
-            name: filename[prefix.len()..].to_string(),
+            id: normalized_id,
+            name,
             bytes: metadata.len(),
             entries: count,
             content,
@@ -2795,6 +2854,57 @@ mod tests {
         assert_eq!(listed[0].bytes, record.bytes);
         delete_wordlist(directory.path(), &record.id).unwrap();
         assert!(list_wordlists(directory.path()).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn api_v1_wordlist_library_reads_and_deletes_python_dashboard_files() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let root = wordlist_root().unwrap();
+        let id = "a".repeat(32);
+        let content = "# shared list\nalpha\nbeta\n";
+        fs::write(root.join(format!("wordlist-{id}.txt")), content).unwrap();
+        fs::write(
+            root.join(format!("wordlist-{id}.json")),
+            r#"{"name":"Python Shared.txt"}"#,
+        ).unwrap();
+
+        let app = router_with_auth(None);
+        let list_response = app.clone().oneshot(
+            Request::builder().uri("/api/v1/wordlists").body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(list_response.status(), StatusCode::OK);
+        let list_body = to_bytes(list_response.into_body(), usize::MAX).await.unwrap();
+        let listed: serde_json::Value = serde_json::from_slice(&list_body).unwrap();
+        assert_eq!(listed["wordlists"][0]["id"], id);
+        assert_eq!(listed["wordlists"][0]["name"], "Python-Shared.txt");
+        assert_eq!(listed["wordlists"][0]["entries"], 2);
+
+        let detail_response = app.clone().oneshot(
+            Request::builder().uri(format!("/api/v1/wordlists/{id}")).body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(detail_response.status(), StatusCode::OK);
+        let detail_body = to_bytes(detail_response.into_body(), usize::MAX).await.unwrap();
+        let detail: serde_json::Value = serde_json::from_slice(&detail_body).unwrap();
+        assert_eq!(detail["id"], id);
+        assert_eq!(detail["name"], "Python-Shared.txt");
+        assert_eq!(detail["content"], content);
+
+        let delete_response = app.oneshot(
+            Request::builder().method("DELETE").uri(format!("/api/v1/wordlists/{id}"))
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(delete_response.status(), StatusCode::NO_CONTENT);
+        assert!(!root.join(format!("wordlist-{id}.txt")).exists());
+        assert!(!root.join(format!("wordlist-{id}.json")).exists());
+
+        match previous {
+            Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
+            None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
+        }
     }
 
     #[tokio::test]
