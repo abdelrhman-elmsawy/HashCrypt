@@ -503,6 +503,83 @@ pub fn clear_history(connection: &Connection) -> Result<(usize, usize)> {
     Ok((sessions, wordlists))
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ReportAlgorithm {
+    pub algorithm: String,
+    pub passes: i64,
+    pub recovered: i64,
+    pub failed: i64,
+    pub attempts: i64,
+    pub average_elapsed: f64,
+    pub average_rate: f64,
+    pub peak_rate: f64,
+    pub success_rate: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReportDay {
+    pub day: String,
+    pub passes: i64,
+    pub recovered: i64,
+    pub failed: i64,
+    pub attempts: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AuditReport {
+    pub days: usize,
+    pub from: String,
+    pub to: String,
+    pub algorithms: Vec<ReportAlgorithm>,
+    pub daily: Vec<ReportDay>,
+}
+
+pub fn reports(connection: &Connection, days: usize) -> Result<AuditReport> {
+    use chrono::Duration;
+    if !matches!(days, 7 | 30 | 90) {
+        anyhow::bail!("report period must be 7, 30, or 90 days");
+    }
+    let today = Utc::now().date_naive();
+    let start = today - Duration::days(days as i64 - 1);
+    let mut statement = connection.prepare(
+        "SELECT hash_algo, COUNT(*), COALESCE(SUM(found),0), COALESCE(SUM(attempts),0),
+                COALESCE(AVG(elapsed_sec),0), COALESCE(AVG(rate_hps),0), COALESCE(MAX(rate_hps),0)
+         FROM crack_sessions GROUP BY hash_algo ORDER BY COUNT(*) DESC, hash_algo ASC"
+    )?;
+    let rows = statement.query_map([], |row| {
+        let algorithm: String = row.get(0)?;
+        let passes: i64 = row.get(1)?;
+        let recovered: i64 = row.get(2)?;
+        Ok(ReportAlgorithm {
+            algorithm, passes, recovered, failed: (passes - recovered).max(0),
+            attempts: row.get(3)?, average_elapsed: row.get(4)?, average_rate: row.get(5)?,
+            peak_rate: row.get(6)?,
+            success_rate: if passes > 0 { (recovered as f64 / passes as f64 * 100.0 * 10.0).round() / 10.0 } else { 0.0 },
+        })
+    })?;
+    let algorithms = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let start_text = start.format("%Y-%m-%d").to_string();
+    let end_text = today.format("%Y-%m-%d").to_string();
+    let mut daily_statement = connection.prepare(
+        "SELECT substr(ts_utc,1,10), COUNT(*), COALESCE(SUM(found),0), COALESCE(SUM(attempts),0)
+         FROM crack_sessions WHERE ts_utc >= ?1 AND ts_utc < ?2
+         GROUP BY substr(ts_utc,1,10) ORDER BY substr(ts_utc,1,10) ASC"
+    )?;
+    let daily_rows = daily_statement.query_map(
+        params![format!("{start_text} 00:00:00 UTC"), format!("{} 00:00:00 UTC", today.succ_opt().context("date range overflow")?.format("%Y-%m-%d"))],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?))
+    )?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let daily_by_date: std::collections::HashMap<String, (i64,i64,i64)> = daily_rows.into_iter()
+        .map(|(day, passes, recovered, attempts)| (day, (passes,recovered,attempts))).collect();
+    let daily = (0..days).map(|offset| {
+        let day = (start + Duration::days(offset as i64)).format("%Y-%m-%d").to_string();
+        let (passes, recovered, attempts) = daily_by_date.get(&day).copied().unwrap_or((0,0,0));
+        ReportDay { day, passes, recovered, failed: (passes-recovered).max(0), attempts }
+    }).collect();
+    Ok(AuditReport { days, from: start_text, to: end_text, algorithms, daily })
+}
+
 pub fn stats(connection: &Connection) -> Result<AuditStats> {
     let (sessions, recovered, attempts, average_elapsed, best_rate): (i64, i64, i64, f64, f64) =
         connection.query_row(
