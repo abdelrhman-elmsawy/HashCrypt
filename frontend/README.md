@@ -38,11 +38,11 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The browser suite covers desktop/mobile navigation, overview rendering, Python live-session progress and controls, the in-app changelog route, and spreadsheet-safe CSV audit export. CI installs Chromium with its system dependencies.
+The browser suite covers desktop/mobile navigation, overview rendering, Python live-session progress and controls, the Python-only benchmark workspace, the in-app changelog route, and spreadsheet-safe CSV audit export. CI installs Chromium with its system dependencies.
 
 ## Integration boundary
 
-- The overview, hash-analysis, audit analytics, Audit Jobs, Python live-session bridge, Audit History, Mutation, and Wordlist workspaces use the versioned backend adapter. Benchmark and remaining operational views are still being migrated.
+- The overview, hash-analysis, audit analytics, Audit Jobs, Python live-session bridge, Python benchmark workspace, Audit History, Mutation, and Wordlist workspaces use the shared backend adapter. Remaining operational views are still being migrated.
 - No live job counts or audit records are fabricated; the page clearly indicates that a backend is not configured.
 - The shared backend adapter remains the contract boundary for Python and Rust APIs.
 - Hash identification, digest calculation, bounded Mutation expansion, capability-gated Audit Jobs, filtered Audit History with safe CSV/JSON export, 7/30/90-day audit analytics, an Astro changelog page backed by the canonical repository CHANGELOG.md, and persistent server-side Wordlist management are integrated.
@@ -59,6 +59,10 @@ The dashboard uses the same adapter source as the existing Flask dashboard. The 
 - The overview reads `GET /api/v1/formats` and `GET /api/v1/jobs`; Audit analytics reads `GET /api/v1/reports?days=7|30|90` from either backend. Hash analysis uses `POST /api/v1/identify` and `POST /api/v1/hash`. Mutation expansion uses the shared `POST /api/v1/mutate` endpoint with server-enforced word, candidate, and output limits. Audit Jobs uses the versioned lifecycle endpoints only when the backend advertises the matching capability. When Python is selected, the separate live-session panel polls `GET /api/v1/session` and validated checkpoint metadata from `GET /api/v1/session/checkpoint`; same-origin legacy routes provide pause, resume, stop, and resume-from-checkpoint. Audit History uses `GET /api/v1/history` on both backends. Filtered JSON export uses `GET /api/v1/history/export` and is capped at 1,000 rows. Both backends expose short-lived in-memory unlock sessions through `POST /api/v1/history/unlock` and `POST /api/v1/history/lock`; plaintext requires a valid token and explicit `include_plaintext=true`.
 - Do not put bearer tokens in `PUBLIC_*` environment variables or static build output. Authenticated deployment needs a server-side session/proxy design before enabling credentials.
 
+
+## Benchmark workspace
+
+The Astro dashboard exposes the existing bounded synthetic benchmark through the Python backend's same-origin `POST /benchmark` route. Select 1–8 digest algorithms and a duration of 0.05–2 seconds per algorithm. Results show candidate count, elapsed time, and measured throughput; they are never written to audit history. The UI explicitly reports that Rust benchmark parity is not implemented and does not fabricate Rust results.
 
 ## Audit Jobs workflow
 
