@@ -190,6 +190,7 @@ fn format_label(name: &str) -> &'static str {
         "aspnet_identity_v3" => "ASP.NET Identity V3",
         "netntlmv2" => "NetNTLMv2",
         "wpa_pmkid" => "WPA/WPA2 PMKID (22000)",
+        "wpa_eapol" => "WPA EAPOL handshake (22000)",
         "scrypt" => "scrypt (PHC)",
         "argon2" => "Argon2 (id/i/d)",
         "md5_pass_salt" => "MD5(pass + salt)",
@@ -223,7 +224,7 @@ fn format_family(name: &str) -> &'static str {
         "django_pbkdf2_sha256" | "django_pbkdf2_sha1" => "pbkdf2",
         "drupal7" => "drupal",
         "aspnet_identity_v3" => "aspnet",
-        "wpa_pmkid" => "wpa",
+        "wpa_pmkid" | "wpa_eapol" => "wpa",
         "scrypt" => "scrypt",
         "argon2" => "argon2",
         "md5_pass_salt" | "md5_salt_pass" => "md",
@@ -2601,6 +2602,15 @@ mod tests {
         assert_eq!(scrypt["supports_hashlist"], true);
         assert_eq!(scrypt["hashlist_target_limit"], 128);
         assert_eq!(scrypt["candidate_limit"], 128);
+        let wpa_eapol = formats.iter().find(|item| item["name"] == "wpa_eapol").unwrap();
+        assert_eq!(wpa_eapol["label"], "WPA EAPOL handshake (22000)");
+        assert_eq!(wpa_eapol["family"], "wpa");
+        assert_eq!(wpa_eapol["mode"], "encoded");
+        assert_eq!(wpa_eapol["supports_hashing"], false);
+        assert_eq!(wpa_eapol["candidate_search"], true);
+        assert_eq!(wpa_eapol["supports_hashlist"], true);
+        assert_eq!(wpa_eapol["hashlist_target_limit"], 128);
+        assert_eq!(wpa_eapol["candidate_limit"], 128);
         let argon2 = formats.iter().find(|item| item["name"] == "argon2").unwrap();
         assert_eq!(argon2["label"], "Argon2 (id/i/d)");
         assert_eq!(argon2["mode"], "encoded");
