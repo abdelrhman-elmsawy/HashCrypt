@@ -22,6 +22,7 @@ The dashboard now loads `hashcrypt/static/backend-adapter.js` before its main sc
 - `identify(hash)` uses the shared raw-hex identification shape.
 - `hash(algorithm, value, salt?)` uses the shared digest endpoint.
 - `getJobs()` reads the normalized read-only job envelope.
+- `getReports(days)` validates the shared 7/30/90-day analytics envelope from either backend.
 
 The dashboard uses the shared adapter for the server-authoritative format catalog, hash analysis, capability-gated Audit Jobs, Audit History, and persistent Wordlists. Rust exposes job lifecycle operations through explicit capability flags; Python currently advertises list-only job reads and retains its legacy single-job dashboard workflow. The adapter can be configured with a different API origin and an in-memory bearer token; credentials must not be persisted in browser storage or embedded in static assets. The adapter does not infer feature support from the backend label.
 
@@ -42,6 +43,7 @@ Format catalog capability fields are authoritative: `supports_hashing` indicates
 | POST | `/api/v1/jobs/:id/:action` | Control a job active in this server process | Actions: `pause`, `resume`, `cancel`; returns the updated live job status. If the ID exists only in persisted history after a restart, the API returns HTTP 409 Conflict and directs the client to load the checkpoint and use the dedicated resume endpoint. Unknown IDs return 404. |
 | GET | `/api/v1/jobs/:id/checkpoint` | Read a Rust job checkpoint | Returns versioned checkpoint metadata; candidate plaintext is not embedded. |
 | POST | `/api/v1/jobs/resume` | Resume work from a validated checkpoint as a new job | Request: `{checkpoint: JobCheckpoint, candidates: string[]}`; response: `{id, status, total_candidates}`. The exact original candidate values and order are required; the candidate fingerprint is validated before work resumes. The resumed work receives a new job ID. |
+| GET | `/api/v1/reports` | Read bounded audit analytics | Optional `days` query accepts only 7, 30, or 90; returns `{api_version: 1, backend, report: {days, from, to, algorithms, daily}}` with a gap-filled UTC daily series and all-time per-algorithm aggregates. Responses are `no-store`. |
 | GET | `/api/v1/history` | Read filtered audit history | Returns `api_version`, `backend`, `limit`, aggregate stats, safe history rows, and an encrypted-plaintext flag. Plaintext is omitted by default. |
 | GET | `/api/v1/history/export` | Export filtered audit history | Both backends return a versioned JSON envelope with up to 1,000 safe rows; plaintext is omitted unless explicitly requested with a valid unlock session. |
 | POST | `/api/v1/history/unlock` | Unlock encrypted audit plaintext in memory | Request: `{passphrase: string}`; returns `{api_version, backend, unlocked, session_token, expires_in_seconds}`. Session tokens expire after 15 minutes of inactivity, are memory-only, and are not written to SQLite. |
