@@ -359,6 +359,18 @@ struct V1JobsResponse {
 }
 
 #[derive(Debug, Deserialize, Default)]
+struct V1ReportsQuery {
+    days: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+struct V1ReportsResponse {
+    api_version: u8,
+    backend: &'static str,
+    report: crate::db::AuditReport,
+}
+
+#[derive(Debug, Deserialize, Default)]
 struct V1HistoryQuery {
     algo: Option<String>,
     status: Option<String>,
@@ -1300,6 +1312,23 @@ async fn api_v1_history_lock(
     })))
 }
 
+async fn api_v1_reports(
+    Query(query): Query<V1ReportsQuery>,
+) -> Result<(HeaderMap, Json<V1ReportsResponse>), (StatusCode, Json<ApiV1Error>)> {
+    let days = query.days.unwrap_or(30);
+    if !matches!(days, 7 | 30 | 90) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "report period must be 7, 30, or 90 days"));
+    }
+    let report = tokio::task::spawn_blocking(move || {
+        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
+        crate::db::reports(&connection, days).map_err(|error| error.to_string())
+    }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+      .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    Ok((no_store_headers(), Json(V1ReportsResponse {
+        api_version: 1, backend: "rust", report,
+    })))
+}
+
 async fn api_v1_history(
     headers: HeaderMap,
     Query(query): Query<V1HistoryQuery>,
@@ -2112,6 +2141,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/v1/jobs/:id/:action", post(api_v1_control_job))
         .route("/api/v1/jobs/:id/checkpoint", get(api_v1_job_checkpoint))
         .route("/api/v1/jobs/resume", post(api_v1_resume_job))
+        .route("/api/v1/reports", get(api_v1_reports))
         .route("/api/v1/history", get(api_v1_history))
         .route("/api/v1/history/export", get(api_v1_export_history))
         .route(
