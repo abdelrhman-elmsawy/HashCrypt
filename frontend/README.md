@@ -82,3 +82,7 @@ The new frontend can import a local UTF-8 text wordlist (10 MiB / 250,000 entrie
 ## Mutation workspace
 
 The Astro Mutation workspace calls the shared Python/Rust `POST /api/v1/mutate` endpoint. It accepts up to 10,000 input words (256 UTF-8 bytes per word and 1 MiB total), applies the selected deterministic rules, and enforces a maximum of 50,000 unique candidates and an 8 MiB response limit. The result preview is bounded in the browser; the operator can explicitly transfer the complete returned candidate list into the Rust Audit Job form. This workspace expands candidates only—it does not start a search until the operator submits an audit job.
+
+## Appearance
+
+The Astro dashboard supports dark and light themes. Dark is the default; the selected theme is stored under the shared `hashcrypt-theme` local-storage key and restored in the document head before React hydration. If browser storage is unavailable, the dashboard safely falls back to dark and the in-page toggle continues to work for the current session. The theme toggle exposes an accessible action label and pressed state.
