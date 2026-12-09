@@ -625,7 +625,50 @@ pub fn validate_sha256crypt_target(target: &str) -> Result<u32> {
     if !target.is_ascii() || target.len() > 128 {
         return Err(anyhow!("sha256crypt target must be an ASCII MCF string no longer than 128 bytes"));
     }
-    let fields: Vec<&str> = target.split('(target: &str) -> Result<u32> {
+    let fields: Vec<&str> = target.split('$').collect();
+    if fields.len() != 4 && fields.len() != 5 {
+        return Err(anyhow!("malformed sha256crypt target"));
+    }
+    if fields[0] != "" || fields[1] != "5" {
+        return Err(anyhow!("sha256crypt target must use algorithm identifier 5"));
+    }
+    let (rounds, salt, checksum) = if fields.len() == 5 {
+        let value = fields[2].strip_prefix("rounds=")
+            .ok_or_else(|| anyhow!("invalid sha256crypt rounds field"))?;
+        let rounds = value.parse::<u32>()
+            .map_err(|_| anyhow!("sha256crypt rounds must be an integer"))?;
+        (rounds, fields[3], fields[4])
+    } else {
+        (5_000, fields[2], fields[3])
+    };
+    if !(1_000..=1_000_000).contains(&rounds) {
+        return Err(anyhow!("sha256crypt rounds must be between 1,000 and 1,000,000"));
+    }
+    let valid_crypt64 = |value: &str| {
+        !value.is_empty() && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'/'
+        })
+    };
+    if !(1..=16).contains(&salt.len()) || !valid_crypt64(salt) {
+        return Err(anyhow!("sha256crypt salt must contain 1 to 16 crypt-base64 characters"));
+    }
+    if checksum.len() != 43 || !valid_crypt64(checksum) {
+        return Err(anyhow!("sha256crypt checksum must contain 43 crypt-base64 characters"));
+    }
+    Ok(rounds)
+}
+
+/// Verify one candidate against a validated SHA-256crypt target.
+pub fn verify_sha256crypt_candidate(candidate: &str, target: &str) -> Result<bool> {
+    validate_sha256crypt_target(target)?;
+    if candidate.len() > 512 {
+        return Ok(false);
+    }
+    Ok(ShaCrypt::SHA256.verify_password(candidate.as_bytes(), target).is_ok())
+}
+
+/// Validate a SHA-512crypt Modular Crypt Format target and return its rounds.
+pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
     if !target.is_ascii() || target.len() > 128 {
         return Err(anyhow!("sha512crypt target must be an ASCII MCF string no longer than 128 bytes"));
     }
@@ -637,10 +680,8 @@ pub fn validate_sha256crypt_target(target: &str) -> Result<u32> {
     if fields[0] != "" || fields[1] != "6" {
         return Err(anyhow!("sha512crypt target must use algorithm identifier 6"));
     }
-
     let (rounds, salt, checksum) = if fields.len() == 5 {
-        let value = fields[2]
-            .strip_prefix("rounds=")
+        let value = fields[2].strip_prefix("rounds=")
             .ok_or_else(|| anyhow!("invalid sha512crypt rounds field"))?;
         let rounds = value.parse::<u32>()
             .map_err(|_| anyhow!("sha512crypt rounds must be an integer"))?;
@@ -648,15 +689,13 @@ pub fn validate_sha256crypt_target(target: &str) -> Result<u32> {
     } else {
         (5_000, fields[2], fields[3])
     };
-
     if !(1_000..=MAX_SHA512CRYPT_ROUNDS).contains(&rounds) {
         return Err(anyhow!("sha512crypt rounds must be between 1,000 and 1,000,000"));
     }
     let valid_crypt64 = |value: &str| {
-        !value.is_empty()
-            && value.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'/'
-            })
+        !value.is_empty() && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'/'
+        })
     };
     if salt.len() > 16 || !valid_crypt64(salt) {
         return Err(anyhow!("sha512crypt salt must contain 1 to 16 crypt-base64 characters"));
