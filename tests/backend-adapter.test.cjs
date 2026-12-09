@@ -264,6 +264,48 @@ test("job lists normalize Python single-job and Rust persisted-job snapshots", a
 });
 
 
+test("Python session start uses the versioned route and validates its response", async () => {
+  const calls = [];
+  const adapter = createBackendAdapter({
+    fetchImpl: async (url, init = {}) => {
+      calls.push({ url, method: init.method || "GET", body: init.body });
+      return {
+        ok: true, status: 202,
+        json: async () => ({
+          api_version: 1, backend: "python", started: true, state: "queued"
+        })
+      };
+    }
+  });
+  const result = await adapter.startPythonSession({
+    hash: "a".repeat(32), algorithm: "md5",
+    wordlist_id: "0123456789abcdef0123456789abcdef",
+    salt: "pepper", threads: 2
+  });
+  assert.equal(result.started, true);
+  assert.equal(calls[0].url, "/api/v1/session/start");
+  assert.equal(calls[0].method, "POST");
+  assert.deepEqual(JSON.parse(calls[0].body), {
+    hash: "a".repeat(32), algorithm: "md5", charset: "",
+    threads: 2, min_length: 1, max_length: 6,
+    max_candidates: 1000000, rules: [],
+    wordlist_id: "0123456789abcdef0123456789abcdef", salt: "pepper"
+  });
+  await assert.rejects(adapter.startPythonSession({
+    hash: "abc", charset: "", wordlist_id: "../../outside"
+  }), /saved wordlist identifier/);
+  await assert.rejects(adapter.startPythonSession({ hash: "abc" }),
+    /saved wordlist or provide/);
+
+  const malformed = createBackendAdapter({
+    fetchImpl: fakeFetch({ api_version: 1, backend: "python", started: false, state: "idle" }, 202)
+  });
+  await assert.rejects(malformed.startPythonSession({
+    hash: "abc", charset: "ab"
+  }), /invalid shape/);
+});
+
+
 test("Python live session adapter validates metrics, checkpoints and lifecycle controls", async () => {
   const calls = [];
   let status = "running";
