@@ -6,11 +6,12 @@ import MutationWorkspace from "./MutationWorkspace.jsx";
 import Analytics from "./Analytics.jsx";
 import PythonSession from "./PythonSession.jsx";
 import BenchmarkWorkspace from "./Benchmark.jsx";
-import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2, Sparkles, BarChart3 } from "lucide-react";
+import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2, Sparkles, BarChart3, Sun, Moon } from "lucide-react";
 const navigation = [{ label: "Overview", icon: Gauge, active: true, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Mutation", icon: Sparkles, href: "#mutation" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }, { label: "Analytics", icon: BarChart3, href: "#analytics" }, { label: "Benchmark", icon: Gauge, href: "#benchmark" }, { label: "Changelog", icon: History, href: "/changelog" }];
 export default function DashboardShell() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [theme, setTheme] = useState("dark");
   const mobileNavTriggerRef = useRef(null);
   const [data, setData] = useState({ loading: true, error: "", backend: "", formats: [], jobs: [], capabilities: null });
   const [refreshing, setRefreshing] = useState(false);
@@ -32,6 +33,12 @@ export default function DashboardShell() {
     if (mobileNavOpen) mobileNavTriggerRef.current?.focus();
     setMobileNavOpen(false);
   };
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    setTheme(next);
+    try { window.localStorage.setItem("hashcrypt-theme", next); } catch (_) {}
+  };
   const load = async () => {
     if (!adapter) { setData((old) => ({ ...old, loading: false, error: "Backend adapter failed to load." })); return; }
     setRefreshing(true);
@@ -44,6 +51,9 @@ export default function DashboardShell() {
   };
   useEffect(() => {
     setHydrated(true);
+    const selected = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = selected;
+    setTheme(selected);
   }, []);
 
   useEffect(() => {
@@ -83,7 +93,7 @@ export default function DashboardShell() {
       <div><div className="nav-label">Security</div><nav className="nav-list" aria-label="Security navigation"><a className="nav-link" href="#security" onClick={closeMobileNav}><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
       <div className="sidebar-footer"><strong style={{ color: "#dce7ef" }}>Local-first workspace</strong><br />Audit data stays in your configured environment.</div>
     </aside>
-    <main className="main-area" id="overview" tabIndex="-1"><header className="topbar"><div className="mobile-brand"><span className="mobile-brand-title"><span className="brand-mark">H</span>HashCrypt</span><button ref={mobileNavTriggerRef} className="mobile-nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded={mobileNavOpen} aria-controls="primary-sidebar" onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? "Close" : "Menu"}</button></div><div className="eyebrow">Workspace / Overview</div><div className={data.error ? "status-pill status-warning" : "status-pill"} aria-live="polite" aria-atomic="true"><span className="status-dot" aria-hidden="true" />{data.loading ? "Connecting…" : data.error ? "Connection issue" : "Connected · " + data.backend}</div></header>
+    <main className="main-area" id="overview" tabIndex="-1"><header className="topbar"><div className="mobile-brand"><span className="mobile-brand-title"><span className="brand-mark">H</span>HashCrypt</span><button ref={mobileNavTriggerRef} className="mobile-nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded={mobileNavOpen} aria-controls="primary-sidebar" onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? "Close" : "Menu"}</button></div><div className="eyebrow">Workspace / Overview</div><div className="topbar-actions"><button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} aria-pressed={theme === "light"}><span className="theme-toggle-icon" aria-hidden="true">{theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}</span><span className="theme-toggle-label">{theme === "dark" ? "Light" : "Dark"}</span></button><div className={data.error ? "status-pill status-warning" : "status-pill"} aria-live="polite" aria-atomic="true"><span className="status-dot" aria-hidden="true" />{data.loading ? "Connecting…" : data.error ? "Connection issue" : "Connected · " + data.backend}</div></div></header>
       <section className="content"><div className="page-heading"><div><div className="eyebrow" style={{ marginBottom: 9 }}>SECURITY OPERATIONS</div><h1>Overview</h1><p>Your hash auditing workspace at a glance.</p></div><button className="refresh-button" type="button" onClick={load} disabled={refreshing || data.loading}><RefreshCw size={14} className={refreshing ? "spin" : ""} /> Refresh data</button></div>
         {data.error && <div className="error-banner" role="alert"><AlertCircle size={17} /><span>{data.error} Check that the selected HashCrypt v1 API is reachable.</span></div>}
         <div className="metric-grid" aria-label="Workspace summary"><article className="panel metric"><div className="metric-label">Active audit jobs</div><div className="metric-value">{data.loading ? "…" : data.error ? "—" : activeJobs}</div><div className="metric-note">Queued, running or paused jobs</div></article><article className="panel metric"><div className="metric-label">Candidate-search formats</div><div className="metric-value">{data.loading ? "…" : data.error ? "—" : data.formats.filter((format) => format.candidate_search).length}</div><div className="metric-note">Formats with candidate verification enabled</div></article><article className="panel metric"><div className="metric-label">Jobs in history</div><div className="metric-value">{data.loading ? "…" : data.error ? "—" : data.jobs.length}</div><div className="metric-note">Available v1 job snapshots</div></article></div>
