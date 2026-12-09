@@ -2591,6 +2591,14 @@ mod tests {
         assert_eq!(encoded["candidate_limit"], 128);
         let wpa = formats.iter().find(|item| item["name"] == "wpa_pmkid").unwrap();
         assert_eq!(wpa["label"], "WPA/WPA2 PMKID (22000)");
+        let scrypt = formats.iter().find(|item| item["name"] == "scrypt").unwrap();
+        assert_eq!(scrypt["label"], "scrypt (PHC)");
+        assert_eq!(scrypt["mode"], "encoded");
+        assert_eq!(scrypt["supports_hashing"], false);
+        assert_eq!(scrypt["candidate_search"], true);
+        assert_eq!(scrypt["supports_hashlist"], true);
+        assert_eq!(scrypt["hashlist_target_limit"], 128);
+        assert_eq!(scrypt["candidate_limit"], 128);
     }
 
     #[tokio::test]
