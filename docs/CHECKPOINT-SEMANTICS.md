@@ -1,0 +1,51 @@
+# Checkpoint Semantics and Backend Parity
+
+**Status: audit complete; implementation parity remains open.**
+
+This document records the current Python and Rust checkpoint contracts so backend selection is not enabled on the assumption that the two formats are already portable.
+
+## Python dashboard checkpoint
+
+- Storage: `dashboard_checkpoint.json` under `storage._default_data_dir()`.
+- Envelope: `schema_version: 1` plus a JSON object payload, handled by `hashcrypt/checkpoint.py`.
+- Atomicity: write to a temporary file in the destination directory, flush and fsync, then replace the destination. On POSIX, the temporary file is mode 0600.
+- Load safety: maximum 1 MiB, UTF-8 JSON, exact schema version, and object payload required.
+- Payload: search configuration, phase, algorithm/candidate offsets, and wordlist signature. Hashlist mode additionally records target/match metadata and candidate offsets.
+- Validation: the dashboard revalidates configuration, trusted file locations, input signatures, algorithm compatibility, candidate bounds, and recorded matches before exposing or resuming a checkpoint.
+- Lifecycle: progress is periodically persisted; checkpoint inspection returns safe metadata; resume validates again; discard is rejected while a session is active.
+- Candidate source: trusted input files are reopened and validated. Recovered plaintext is not stored as a checkpoint value.
+
+## Rust async-job checkpoint
+
+- Storage: JSON serialized in SQLite `async_jobs.checkpoint_json`.
+- Envelope: `JobCheckpoint` version 1, containing algorithm/target/salt metadata, progress, candidate count, attempts, and a fingerprint of the exact ordered candidate list. Hashlist target and partial-match metadata are embedded in the target field.
+- Persistence: snapshots are written periodically (after batches of attempts) and on pause/terminal transitions. A persisted active-state row from a previous server process is exposed as interrupted and can be recovered.
+- Resume: the caller must supply the original ordered candidate list; the fingerprint and progress metadata are checked before a new job is created. Hashlist match metadata is reverified against the supplied candidates.
+- Privacy: recovered candidate plaintext is stripped from the durable checkpoint before it is written to SQLite.
+- Lifecycle: job checkpoint inspection and resume are exposed through the versioned jobs API. The checkpoint belongs to a job record; it is not the Python dashboard's single global checkpoint file.
+
+## Compatibility decision
+
+The two version-1 records are **not the same schema** and are not cross-backend portable:
+
+| Concern | Python dashboard | Rust async jobs |
+|---|---|---|
+| Scope | One resumable dashboard session | One persisted async job |
+| Candidate source | Trusted saved wordlist / generated keyspace | Caller resupplies exact ordered candidates |
+| Integrity binding | File signature and backend validation | SHA-256 fingerprint of ordered candidates |
+| Persistence | Atomic JSON file | SQLite job snapshot |
+| Hashlist progress | Target/match offsets in dashboard payload | Embedded target/match metadata in job checkpoint |
+| Discard | Idle-only checkpoint-file removal | No equivalent global dashboard-checkpoint operation; job history remains separately persisted |
+
+Do not reinterpret one backend's checkpoint as the other's. Do not delete, rewrite, or migrate existing checkpoint data as part of backend selection without an explicit migration contract and recovery tests.
+
+## Required implementation gates
+
+1. Define a shared lifecycle/capability contract while retaining backend-specific checkpoint payloads behind explicit adapters.
+2. Decide and document whether resume is same-backend only or cross-backend. Cross-backend resume requires a canonical candidate-source representation, not merely translating offsets.
+3. Align inspect, pause, resume, cancel, and discard semantics, including active-job conflicts and idempotent behavior.
+4. Specify durability guarantees and crash windows; test restart recovery and interrupted snapshots for both engines.
+5. Test missing/changed wordlists, reordered candidate vectors, malformed/tampered metadata, partial hashlist matches, and legacy checkpoint compatibility.
+6. Keep backend selection hidden until these gates and the remaining operational-workflow parity tests pass.
+
+**Security constraint:** neither backend may persist recovered plaintext in a checkpoint. Rust remote hosting remains NOT READY and loopback-only; this document does not authorize remote exposure.
