@@ -123,7 +123,7 @@ export default function DashboardShell() {
         </section>
         <MutationWorkspace adapter={adapter} backendLoading={data.loading} backendError={data.error} onUseCandidates={(candidates) => setCandidateTransfer((previous) => ({ id: (previous?.id ?? 0) + 1, candidates }))} />
         <Wordlists adapter={adapter} currentWordlist={wordlist} onImport={setWordlist} onClear={() => setWordlist(null)} />
-        <AuditHistory adapter={adapter} backend={data.backend} formats={data.formats} connectionLoading={data.loading} />
+        <AuditHistory adapter={adapter} backend={data.backend} formats={data.formats} connectionLoading={data.loading} activeJobs={activeJobs} />
         <section className="panel security-panel" id="security" aria-labelledby="security-heading">
           <div className="panel-head"><h2 id="security-heading">Security & access</h2><span className="tag">Local-first</span></div>
           <div className="panel-body">
