@@ -1121,7 +1121,7 @@ def t_salted_and_adaptive_formats():
     adaptive_word = "adaptive-check-2026"
     adaptive_vectors = (
         ("bcrypt", bcrypt_handler.using(rounds=4).hash(adaptive_word)),
-        ("md5crypt", md5crypt_handler.using(salt="salt").hash("password")),
+        ("md5crypt", md5crypt_handler.using(salt="salt").hash(adaptive_word)),
         ("sha512crypt", sha512crypt_handler.using(rounds=5000).hash(adaptive_word)),
         ("phpass", phpass_handler.using(rounds=12).hash(adaptive_word)),
     )
