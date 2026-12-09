@@ -1,6 +1,6 @@
 # HashCrypt launch readiness roadmap
 
-Last reviewed: 2026-12-09
+Last reviewed: 2026-12-10
 Release: [HashCrypt v2.4.0](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.4.0) — published 2026-12-08
 Release commit: `2f05d7be73ccd977d26035394d0d8ead54013966`
 Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275863 (11/11 jobs successful)
@@ -10,6 +10,9 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
+- The latest direct-to-main integration commit is `765c7f2e18434662ec571a8bf922756c6c370d0c`. Its CI run [48414730121](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48414730121) completed successfully with 11/11 jobs, and the CodeQL workflow [48414728591](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48414728591) completed successfully. A successful CodeQL workflow run is not, by itself, a claim that the repository has zero code-scanning alerts.
+- No pull requests are currently open. Continue to integrate verified changes directly to `main`; do not force-update the branch or bypass failed checks.
+- Astro is now the production dashboard shell staged and served by Flask, with the legacy Flask template retained only as a fallback when Astro assets are unavailable. This runtime migration does not mean every legacy workflow or backend/storage operation has reached full parity.
 - The v2.4.0 release-source CI run `47984275863` passed all 11 jobs on commit `2f05d7be73ccd977d26035394d0d8ead54013966`: Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile Playwright tests, legacy-crypto boundary validation, source/wheel builds, and release metadata checks. This CI guard is not a CodeQL scan and does not establish that any CodeQL alerts were closed or resolved.
 - The portable release workflow `47984275780` passed Windows x64 and Linux x86_64 builds, packaged CLI/dashboard smoke tests, clean-runner extraction and re-verification, SHA-256 manifest generation/validation, and publication (5/5 jobs successful).
 - GitHub Pages deployment of `docs/site` completed successfully in run `47984275734` (1/1 job successful). The website obtains its download assets from the published GitHub Release; it does not host or emulate the local backend.
@@ -143,7 +146,7 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - Astro Python live-session controls now include bounded brute-force character set and length configuration, candidate-budget estimate and auto-fit, worker limit, and optional dictionary mutation rules.
 - Adapter and Playwright coverage verifies request bounds, auto-fit calculations, worker configuration, mutation rules, and the actual versioned Python session start payload on desktop and mobile.
 - CI run [48306847550](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48306847550) passed all 11/11 jobs, including Astro desktop/mobile browser tests, Rust Windows/Ubuntu tests, Python 3.9–3.13, Windows compatibility, and distribution builds.
-- This is a verified increment to the Flask-to-Astro migration, not completion of the migration. Keep Flask as the default full-featured dashboard until remaining operational views, backend-selection/storage parity, and end-to-end release gates are complete. Remote Rust hosting remains **NOT READY** and loopback-only.
+- This is a verified increment to the Flask-to-Astro migration, not completion of full feature parity. Astro is the production dashboard shell served by Flask; the legacy Flask template is a fallback when Astro assets are not staged. Remaining migration work includes a user-facing, safely constrained backend-selection flow, verified storage/data continuity across supported operating modes, and end-to-end parity for every legacy operational workflow. Remote Rust hosting remains **NOT READY** and loopback-only.
 
 
 ## Integration continuation — 2026-12-09 (Python checkpoint discard safety)
@@ -207,3 +210,12 @@ Before reconsidering remote hosting, produce and independently review a deployme
 - CI builds Astro once, shares that artifact with the Python package matrix, tests the installed wheel outside the repository, and validates built assets through Flask's test client.
 - Windows and Linux portable workflows build and stage Astro before freezing the application; portable smoke tests require the Astro page, changelog, backend adapter, CSS, and JavaScript to be served successfully.
 - Feature-level parity remains in progress: this closes the production delivery/runtime shell gap, but does not claim every legacy Flask workflow or full Rust/Python feature parity is complete.
+
+
+## Status reconciliation — 2026-12-10
+
+- The scoped implementation increments recorded above are present on `main`; the latest CI and CodeQL workflow runs completed successfully (see the run links under Current verified status).
+- The Astro runtime/package-delivery shell is integrated, and the dashboard currently discovers the backend through its configured API base URL. It does not yet provide a complete user-facing backend switch. Do not add a switch that bypasses the same-origin/local-only security model.
+- Treat Flask-to-Astro as **runtime integrated, feature migration still in progress**. Before calling it complete, inventory every remaining legacy operational view and verify end-to-end behavior, saved-data continuity, and supported Python/Rust capability differences in the packaged app.
+- The scoped checklist entries for candidate-search formats, Rust salted/adaptive workflows, async mutation, history unlock, and frontend coverage describe completed increments. They must not be interpreted as a claim of complete Python/Rust product parity across every format, workflow, storage mode, or deployment model.
+- Rust remote hosting remains **NOT READY**. Keep the listener loopback-only; do not enable public bind, proxy deployment, or a release path that exposes the API until the independent threat-model/design review and its required implementation/tests are complete.
