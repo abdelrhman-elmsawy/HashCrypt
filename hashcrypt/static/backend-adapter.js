@@ -264,6 +264,48 @@
         return normalizeJob({ ...payload, next_index: checkpoint.next_index, attempts: checkpoint.attempts, algorithm: checkpoint.algorithm }, jobs.backend);
       },
 
+      async getPythonSession() {
+        const payload = await request("/api/v1/session");
+        const session = payload && payload.session;
+        if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
+            !session || typeof session.status !== "string" ||
+            !session.progress || !["completed", "total", "percent"].every((key) =>
+              Number.isFinite(session.progress[key])) ||
+            !["attempts", "elapsed_seconds", "rate_per_second"].every((key) =>
+              Number.isFinite(session[key])) ||
+            (session.eta_seconds !== null && !Number.isFinite(session.eta_seconds))) {
+          throw new Error("HashCrypt Python session response has an invalid shape");
+        }
+        return Object.freeze({
+          ...session,
+          progress: Object.freeze({ ...session.progress })
+        });
+      },
+
+      async getPythonSessionCheckpoint() {
+        const payload = await request("/api/v1/session/checkpoint");
+        const checkpoint = payload && payload.checkpoint;
+        if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
+            !checkpoint || typeof checkpoint.available !== "boolean" ||
+            (checkpoint.available && (!Number.isInteger(checkpoint.next_index) ||
+              typeof checkpoint.phase !== "string" || typeof checkpoint.algorithm !== "string"))) {
+          throw new Error("HashCrypt Python checkpoint response has an invalid shape");
+        }
+        return Object.freeze({ ...checkpoint });
+      },
+
+      async controlPythonSession(action) {
+        const routes = {
+          pause: "/pause", resume: "/resume", stop: "/stop",
+          resume_checkpoint: "/resume-checkpoint"
+        };
+        if (!Object.prototype.hasOwnProperty.call(routes, action)) {
+          throw new TypeError("unsupported Python session action");
+        }
+        await request(routes[action], "POST");
+        return this.getPythonSession();
+      },
+
       async getJobs() {
         const payload = await readCapabilities();
         return Object.freeze({
