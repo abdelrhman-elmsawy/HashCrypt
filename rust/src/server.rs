@@ -2518,11 +2518,13 @@ fn valid_wordlist_id(id: &str) -> bool {
 }
 
 fn wordlist_root() -> Result<PathBuf, String> {
-    let database = crate::db::default_db_path();
-    let parent = database.parent().ok_or_else(|| "wordlist storage is unavailable".to_string())?;
-    fs::create_dir_all(parent).map_err(|_| "wordlist storage is unavailable".to_string())?;
-    let canonical_parent = parent.canonicalize().map_err(|_| "wordlist storage is unavailable".to_string())?;
-    let root = canonical_parent.join("dashboard_uploads");
+    wordlist_root_at(&crate::db::default_data_dir())
+}
+
+fn wordlist_root_at(data_dir: &FsPath) -> Result<PathBuf, String> {
+    fs::create_dir_all(data_dir).map_err(|_| "wordlist storage is unavailable".to_string())?;
+    let canonical_data = data_dir.canonicalize().map_err(|_| "wordlist storage is unavailable".to_string())?;
+    let root = canonical_data.join("dashboard_uploads");
     if let Ok(metadata) = fs::symlink_metadata(&root) {
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
             return Err("wordlist storage is unavailable".into());
@@ -2536,7 +2538,7 @@ fn wordlist_root() -> Result<PathBuf, String> {
             .map_err(|_| "wordlist storage is unavailable".to_string())?;
     }
     let canonical_root = root.canonicalize().map_err(|_| "wordlist storage is unavailable".to_string())?;
-    if !canonical_root.starts_with(&canonical_parent) {
+    if !canonical_root.starts_with(&canonical_data) {
         return Err("wordlist storage is unavailable".into());
     }
     Ok(canonical_root)
@@ -2755,6 +2757,14 @@ mod tests {
         ] {
             assert!(!is_active_job_status(status), "{status:?} must not block history clearing");
         }
+    }
+
+    #[test]
+    fn wordlist_library_uses_application_data_directory_not_legacy_database_parent() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = wordlist_root_at(directory.path()).unwrap();
+        assert_eq!(root, directory.path().join("dashboard_uploads").canonicalize().unwrap());
+        assert!(root.starts_with(directory.path()));
     }
 
     #[test]

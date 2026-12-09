@@ -228,3 +228,12 @@ Before reconsidering remote hosting, produce and independently review a deployme
 - CI run [48423165620](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48423165620) passed all 11/11 jobs: Astro desktop/mobile browser tests, Python 3.9–3.13, Rust Windows/Ubuntu, Windows compatibility, and source/wheel distribution builds.
 - Portable workflow [48423165581](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48423165581) passed both Windows/Linux builds and both clean-runner verification jobs. Its publication job was correctly skipped because this was not a release-tagged source commit; no new release was created.
 - This closes the current active-navigation regression and verifies the targeted history-expiry test. It does not complete the broader Flask-to-Astro feature migration or authorize remote Rust hosting; the migration and loopback-only security decision remain as documented above.
+
+
+## Storage-directory parity increment — 2026-12-10
+
+- Rust's `default_data_dir()` now matches Python's per-user data-directory resolution for explicit `HASHCRYPT_DATA_DIR`, Windows Local/AppData, macOS Application Support, XDG, and home-directory fallback.
+- Rust saved-wordlist storage is now rooted in that application-data directory rather than the audit database's parent. This preserves Python/Rust wordlist-library continuity when an existing checkout-level legacy audit database is selected.
+- Rust also detects the existing source-checkout `data/audit_log.db` fallback used by Python when no explicit override is configured.
+- Added Rust regression tests for both legacy DB path detection and the application-data wordlist root.
+- Backend selection remains hidden until broader workflow and checkpoint parity is verified; Rust remote hosting remains loopback-only.

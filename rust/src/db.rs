@@ -232,26 +232,45 @@ pub struct AuditStats {
     pub wordlists_tracked: i64,
 }
 
-pub fn default_db_path() -> PathBuf {
+/// Resolve the same per-user application-data directory as the Python backend.
+/// Audit databases may use the legacy checkout path below, but dashboard uploads,
+/// checkpoints, and other mutable application data always live in this directory.
+pub fn default_data_dir() -> PathBuf {
     if let Some(dir) = env::var_os("HASHCRYPT_DATA_DIR") {
-        return PathBuf::from(dir).join("audit_log.db");
+        return PathBuf::from(dir);
     }
     if cfg!(target_os = "windows") {
         if let Some(dir) = env::var_os("LOCALAPPDATA").or_else(|| env::var_os("APPDATA")) {
-            return PathBuf::from(dir).join("HashCrypt").join("audit_log.db");
+            return PathBuf::from(dir).join("HashCrypt");
         }
     } else if cfg!(target_os = "macos") {
         if let Some(home) = env::var_os("HOME") {
-            return PathBuf::from(home).join("Library/Application Support/HashCrypt/audit_log.db");
+            return PathBuf::from(home).join("Library/Application Support/HashCrypt");
         }
     }
     if let Some(dir) = env::var_os("XDG_DATA_HOME") {
-        return PathBuf::from(dir).join("hashcrypt/audit_log.db");
+        return PathBuf::from(dir).join("hashcrypt");
     }
     env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."))
-        .join(".local/share/hashcrypt/audit_log.db")
+        .join(".local/share/hashcrypt")
+}
+
+fn legacy_checkout_db_path(manifest_dir: &Path) -> Option<PathBuf> {
+    let repository_root = manifest_dir.parent()?;
+    let candidate = repository_root.join("data").join("audit_log.db");
+    candidate.is_file().then_some(candidate)
+}
+
+pub fn default_db_path() -> PathBuf {
+    if let Some(dir) = env::var_os("HASHCRYPT_DATA_DIR") {
+        return PathBuf::from(dir).join("audit_log.db");
+    }
+    if let Some(legacy) = legacy_checkout_db_path(Path::new(env!("CARGO_MANIFEST_DIR"))) {
+        return legacy;
+    }
+    default_data_dir().join("audit_log.db")
 }
 
 pub fn open(path: Option<&Path>) -> Result<Connection> {
@@ -966,4 +985,29 @@ mod tests {
         assert_eq!(decrypted[0].plaintext.as_deref(), Some("recovered"));
         assert_eq!(stats(&connection).unwrap().wordlists_tracked, 1);
     }
+    #[test]
+    fn legacy_checkout_database_path_is_preserved() {
+        let directory = tempfile::tempdir().unwrap();
+        let repository = directory.path();
+        let manifest = repository.join("rust");
+        let legacy = repository.join("data").join("audit_log.db");
+        fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        fs::create_dir_all(&manifest).unwrap();
+        fs::write(&legacy, []).unwrap();
+
+        assert_eq!(
+            legacy_checkout_db_path(&manifest),
+            Some(legacy),
+            "Rust must select the same existing checkout database as Python",
+        );
+    }
+
+    #[test]
+    fn missing_legacy_checkout_database_does_not_override_user_data() {
+        let directory = tempfile::tempdir().unwrap();
+        let manifest = directory.path().join("rust");
+        fs::create_dir_all(&manifest).unwrap();
+        assert_eq!(legacy_checkout_db_path(&manifest), None);
+    }
+
 }

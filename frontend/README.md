@@ -44,7 +44,7 @@ The browser suite covers desktop/mobile navigation, overview rendering, Python l
 
 - The overview, hash-analysis, audit analytics, Audit Jobs, Python live-session bridge, Python benchmark workspace, Audit History, Mutation, and Wordlist workspaces use the shared backend adapter. The Python single-target session now exposes bounded brute-force charset/length controls, candidate-budget estimates and auto-fit, worker limits, and optional mutation rules; the remaining Flask workflows and full backend-selection parity are still being migrated.
 - No live job counts or audit records are fabricated; the page clearly indicates that a backend is not configured.
-- The shared backend adapter remains the contract boundary for Python and Rust APIs.
+- The shared backend adapter remains the contract boundary for Python and Rust APIs. Python and Rust resolve the saved-wordlist library under the same per-user application-data directory; an existing checkout-level legacy audit database does not relocate that library.
 - Hash identification, digest calculation, bounded Mutation expansion, capability-gated Audit Jobs, filtered Audit History whose algorithm options come from the backend capability catalog, clearly labeled all-time summary totals, safe CSV/JSON export, 7/30/90-day audit analytics, an Astro changelog page backed by the canonical repository CHANGELOG.md, and persistent server-side Wordlist management are integrated.
 - The packaged Python application and Windows/Linux portable builds now serve the Astro dashboard from Flask. The legacy Flask-rendered page remains a source-checkout fallback only when no Astro build has been staged. This completes frontend delivery/runtime integration, not every legacy workflow or full Rust/Python feature parity.
 

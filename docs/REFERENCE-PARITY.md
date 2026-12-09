@@ -4,7 +4,7 @@ Reviewed on 2026-12-09 against [xismail606/Hash-Cracker](https://github.com/xism
 
 This is a behavior-level comparison, not a directive to copy the reference architecture or its branding. HashCrypt retains its Python package, Flask dashboard, SQLite store, CLI, and MIT license. Features are counted as implemented only where the corresponding behavior exists in the target repository; a similarly named module or a catalog entry alone is not parity.
 
-The current Python/Rust endpoint and payload differences are inventoried in [the API contract](API-CONTRACT.md). A versioned `/api/v1` contract is now implemented for shared hash/format operations and Rust job lifecycle operations; Python advertises only the job capabilities it actually supports. The backend adapter gates operations using those explicit capabilities. Full backend behavior and storage parity is still incomplete.
+The current Python/Rust endpoint and payload differences are inventoried in [the API contract](API-CONTRACT.md). A versioned `/api/v1` contract is now implemented for shared hash/format operations and Rust job lifecycle operations; Python advertises only the job capabilities it actually supports. The backend adapter gates operations using those explicit capabilities. Full backend behavior and storage parity is still incomplete. Rust now resolves the same explicit per-user data directory as Python for wordlists and checkpoints, while preserving the existing source-checkout `data/audit_log.db` fallback for audit history.
 
 ## Feature matrix
 
@@ -114,3 +114,12 @@ The latest GitHub Actions CI run [47984275863](https://github.com/abdelrhman-elm
 - The Playwright workflow test verifies the computed candidate space, auto-fit result, worker setting, mutation-rule selection, and exact versioned start payload on desktop and mobile.
 - CI run [48306847550](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48306847550) passed all 11/11 jobs on commit `1244b6a80f8bf755344e3077b0b3a3b533c8eb60`, including Astro desktop/mobile browser tests, Rust tests on Ubuntu and Windows, Python 3.9–3.13, Windows compatibility, SQLite interoperability, and release distribution builds.
 - This advances the Flask-to-Astro migration but does not complete it. Flask remains the default full-featured dashboard; remaining operational workflows and shared backend-selection/storage parity are still open. Rust remote hosting remains **NOT READY** and loopback-only.
+
+
+## Storage-directory parity — 2026-12-10
+
+- Python keeps an existing source-checkout `data/audit_log.db` as its legacy audit database, while dashboard uploads and checkpoints remain in the per-user application-data directory. Rust previously derived its wordlist directory from the audit database's parent, which could split the saved-wordlist library when that legacy database existed.
+- Rust now exposes a shared `default_data_dir()` matching Python's `HASHCRYPT_DATA_DIR`, Windows Local/AppData, macOS Application Support, XDG, and home-directory conventions. Rust's saved wordlists now live under that data directory independently of the selected audit database path.
+- Rust also preserves the same existing checkout database fallback as Python when no explicit `HASHCRYPT_DATA_DIR` is set. Explicit data-directory overrides retain highest precedence.
+- Added deterministic Rust tests for legacy database detection and for keeping the wordlist library under the application-data directory.
+- This closes a concrete directory-resolution mismatch. It does not yet enable a user-facing backend switch; shared checkpoint semantics and end-to-end migration parity remain open.
