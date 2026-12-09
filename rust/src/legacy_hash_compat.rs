@@ -92,6 +92,28 @@ fn lm_des_key(key: &[u8; 7]) -> [u8; 8] {
     ]
 }
 
+
+/// Compute a NetNTLMv1 24-byte challenge response from a 16-byte NT hash.
+/// This compatibility-only DES operation is for authorized offline verification.
+pub(crate) fn netntlmv1_response(nt_hash: &[u8], challenge: &[u8]) -> Result<Vec<u8>> {
+    if nt_hash.len() != 16 || challenge.len() != 8 {
+        return Err(anyhow!("NetNTLMv1 requires a 16-byte NT hash and 8-byte challenge"));
+    }
+    let mut padded = [0u8; 21];
+    padded[..16].copy_from_slice(nt_hash);
+    let mut response = Vec::with_capacity(24);
+    for chunk in padded.chunks_exact(7) {
+        let key_bytes: [u8; 7] = chunk.try_into().expect("seven-byte NetNTLMv1 key chunk");
+        let key = lm_des_key(&key_bytes);
+        let cipher = Des::new_from_slice(&key)
+            .map_err(|error| anyhow!("invalid NetNTLMv1 DES key: {error}"))?;
+        let mut block = GenericArray::clone_from_slice(challenge);
+        cipher.encrypt_block(&mut block);
+        response.extend_from_slice(&block);
+    }
+    Ok(response)
+}
+
 /// Compute the legacy LM hash using Passlib-compatible uppercase then CP437 encoding.
 pub fn compute_lm_hash(password: &str) -> Result<String> {
     let uppercase = password.to_uppercase();
