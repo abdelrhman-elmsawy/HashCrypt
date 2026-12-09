@@ -1,5 +1,6 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use digest::Digest;
+use md5::Md5;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
 
@@ -197,6 +198,20 @@ pub(crate) fn validate_target(algorithm: &str, target: &str) -> Result<()> {
                 return Err(anyhow!("invalid ASP.NET Identity V3 subkey length"));
             }
         }
+        "netntlmv1" => {
+            if target.len() > 2_048 {
+                return Err(anyhow!("NetNTLMv1 target exceeds the input limit"));
+            }
+            let parts: Vec<&str> = target.split(':').collect();
+            if parts.len() != 5 || !parts[1].is_empty()
+                || parts[0].is_empty() || parts[0].len() > 256
+                || parts[2].len() > 256
+                || !matches!(parts[3].len(), 16 | 32)
+                || parts[4].len() != 48
+                || !all_hex(parts[3]) || !all_hex(parts[4]) {
+                return Err(anyhow!("invalid NetNTLMv1 capture structure"));
+            }
+        }
         "netntlmv2" => {
             if target.len() > 16_384 {
                 return Err(anyhow!("NetNTLMv2 target exceeds the input limit"));
@@ -310,6 +325,24 @@ pub(crate) fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -
                 _ => return Ok(false),
             }
             Ok(constant_time_eq(&actual, expected))
+        }
+        "netntlmv1" => {
+            let parts: Vec<&str> = target.split(':').collect();
+            let challenge_data = decode_hex(parts[3])?;
+            let mut challenge = [0u8; 8];
+            if challenge_data.len() == 8 {
+                challenge.copy_from_slice(&challenge_data);
+            } else {
+                let digest = Md5::digest(&challenge_data);
+                challenge.copy_from_slice(&digest[..8]);
+            }
+            if candidate.encode_utf16().count().saturating_mul(2) > 512 {
+                return Ok(false);
+            }
+            let nt_hash = decode_hex(&crate::digest_hex("ntlm", candidate.as_bytes())?)?;
+            let actual = crate::legacy_hash_compat::netntlmv1_response(&nt_hash, &challenge)?;
+            let expected = decode_hex(parts[4])?;
+            Ok(constant_time_eq(&actual, &expected))
         }
         "netntlmv2" => {
             let parts: Vec<&str> = target.split(':').collect();
