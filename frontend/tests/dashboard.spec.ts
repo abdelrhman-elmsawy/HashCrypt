@@ -118,7 +118,7 @@ test("loads audit analytics and switches reporting periods", async ({ page }) =>
   await expect(analytics.getByText("sha256", { exact: true })).toBeVisible();
   await analytics.getByLabel("Reporting period").selectOption("7");
   await expect(analytics.getByText("Across 7 days")).toBeVisible();
-  await expect(analytics.locator("tbody tr")).toHaveCount(7);
+  await expect(analytics.getByRole("table", { name: "Daily totals (accessible data table)" }).locator("tbody tr")).toHaveCount(7);
 });
 
 test("renders live backend metrics and recent jobs", async ({ page }) => {
@@ -664,6 +664,8 @@ test("dashboard has keyboard skip navigation, named controls, and valid landmark
 test("opens the canonical project changelog from the Astro dashboard", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
+  const mobileMenu = page.getByRole("button", { name: "Menu" });
+  if (await mobileMenu.isVisible()) await mobileMenu.click();
   await expect(page.getByRole("link", { name: "Changelog" })).toBeVisible();
   await page.getByRole("link", { name: "Changelog" }).click();
   await expect(page).toHaveURL(/\/changelog\/?$/);
@@ -697,7 +699,7 @@ test("exports filtered audit history as spreadsheet-safe CSV", async ({ page }) 
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export CSV" }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/^hashcrypt-audit-.*\\.csv$/);
+  expect(download.suggestedFilename()).toMatch(/^hashcrypt-audit-.*\.csv$/);
   const stream = await download.createReadStream();
   let csv = "";
   for await (const chunk of stream) csv += chunk.toString("utf8");
