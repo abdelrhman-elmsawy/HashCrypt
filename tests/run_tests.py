@@ -3947,6 +3947,16 @@ def t_webapp_checkpoint_api():
         empty = client.get("/checkpoint")
         check("checkpoint API reports no saved job when absent",
               empty.status_code == 200 and empty.get_json().get("available") is False)
+
+        v1_empty_checkpoint = client.get("/api/v1/session/checkpoint")
+        v1_empty_payload = v1_empty_checkpoint.get_json(silent=True) or {}
+        check("v1 session checkpoint reports an absent checkpoint safely",
+              v1_empty_checkpoint.status_code == 200
+              and v1_empty_payload.get("api_version") == 1
+              and v1_empty_payload.get("backend") == "python"
+              and v1_empty_payload.get("checkpoint") == {"available": False}
+              and v1_empty_checkpoint.headers.get("Cache-Control") == "no-store"
+              and v1_empty_checkpoint.headers.get("X-Content-Type-Options") == "nosniff")
         signature = webapp._wordlist_signature(wordlist)
         payload = {
             "config": {"hash": hashlib.sha256(b"target").hexdigest(),
@@ -3961,16 +3971,6 @@ def t_webapp_checkpoint_api():
               available.status_code == 200
               and available.get_json().get("available") is True
               and available.get_json().get("candidate_index") == 1)
-
-        v1_empty_checkpoint = client.get("/api/v1/session/checkpoint")
-        v1_empty_payload = v1_empty_checkpoint.get_json(silent=True) or {}
-        check("v1 session checkpoint reports an absent checkpoint safely",
-              v1_empty_checkpoint.status_code == 200
-              and v1_empty_payload.get("api_version") == 1
-              and v1_empty_payload.get("backend") == "python"
-              and v1_empty_payload.get("checkpoint") == {"available": False}
-              and v1_empty_checkpoint.headers.get("Cache-Control") == "no-store"
-              and v1_empty_checkpoint.headers.get("X-Content-Type-Options") == "nosniff")
 
         v1_checkpoint = client.get("/api/v1/session/checkpoint")
         v1_checkpoint_payload = v1_checkpoint.get_json(silent=True) or {}
