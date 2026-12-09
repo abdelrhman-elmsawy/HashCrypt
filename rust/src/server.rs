@@ -1379,11 +1379,11 @@ fn normalize_v1_history_filters(
         None => None,
     };
     let status = match query.status.as_deref().map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_ascii_lowercase).as_deref() {
-        None | Some("all") => None,
-        Some("recovered") => Some("recovered"),
-        Some("failed") => Some("failed"),
+        .filter(|value| !value.is_empty()) {
+        None => None,
+        Some(value) if value.eq_ignore_ascii_case("all") => None,
+        Some(value) if value.eq_ignore_ascii_case("recovered") => Some("recovered"),
+        Some(value) if value.eq_ignore_ascii_case("failed") => Some("failed"),
         _ => return Err(api_v1_error(StatusCode::BAD_REQUEST,
             "status must be all, recovered, or failed")),
     };
