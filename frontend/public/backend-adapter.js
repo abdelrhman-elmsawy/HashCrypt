@@ -65,31 +65,46 @@
           (job.algorithm !== null && job.algorithm !== undefined && typeof job.algorithm !== "string")) {
         throw new Error("HashCrypt job response has an invalid shape");
       }
-      const sourceProgress = job.progress && typeof job.progress === "object" ? job.progress : {};
-      const completed = Number.isInteger(sourceProgress.completed) ? sourceProgress.completed :
-        (Number.isInteger(job.next_index) ? job.next_index : null);
-      const total = Number.isInteger(sourceProgress.total) ? sourceProgress.total :
-        (Number.isInteger(job.total_candidates) ? job.total_candidates : null);
-      const percent = typeof sourceProgress.percent === "number" && Number.isFinite(sourceProgress.percent)
-        ? Math.min(100, Math.max(0, sourceProgress.percent))
+      const sourceProgress = job.progress && typeof job.progress === "object" &&
+        !Array.isArray(job.progress) ? job.progress : {};
+      const safeCount = (value) => Number.isSafeInteger(value) && value >= 0;
+      let completed = safeCount(sourceProgress.completed) ? sourceProgress.completed :
+        (safeCount(job.next_index) ? job.next_index : null);
+      let total = safeCount(sourceProgress.total) ? sourceProgress.total :
+        (safeCount(job.total_candidates) ? job.total_candidates : null);
+      if (completed !== null && total !== null && completed > total) {
+        completed = null;
+        total = null;
+      }
+      const sourcePercent = sourceProgress.percent;
+      const percent = typeof sourcePercent === "number" && Number.isFinite(sourcePercent) &&
+        sourcePercent >= 0 && sourcePercent <= 100
+        ? sourcePercent
         : (completed !== null && total !== null && total > 0
-          ? Math.min(100, Math.max(0, completed / total * 100)) : null);
+          ? completed / total * 100 : null);
+      let targetCount = safeCount(job.target_count) ? job.target_count : null;
+      let matchedCount = safeCount(job.matched_count) ? job.matched_count : null;
+      if (targetCount !== null && matchedCount !== null && matchedCount > targetCount) {
+        targetCount = null;
+        matchedCount = null;
+      }
       return Object.freeze({
         id: typeof job.id === "string" && job.id ? job.id : null,
         backend,
         status: job.status,
         algorithm: typeof job.algorithm === "string" ? job.algorithm : null,
         progress: Object.freeze({ completed, total, percent }),
-        attempts: Number.isInteger(job.attempts) ? job.attempts : null,
-        elapsed_seconds: Number.isFinite(job.elapsed_seconds) && job.elapsed_seconds >= 0
+        attempts: safeCount(job.attempts) ? job.attempts : null,
+        elapsed_seconds: typeof job.elapsed_seconds === "number" &&
+          Number.isFinite(job.elapsed_seconds) && job.elapsed_seconds >= 0
           ? job.elapsed_seconds : null,
-        rate_per_second: Number.isFinite(job.rate_per_second) && job.rate_per_second >= 0
+        rate_per_second: typeof job.rate_per_second === "number" &&
+          Number.isFinite(job.rate_per_second) && job.rate_per_second >= 0
           ? job.rate_per_second : null,
-        eta_seconds: Number.isInteger(job.eta_seconds) && job.eta_seconds >= 0
-          ? job.eta_seconds : null,
+        eta_seconds: safeCount(job.eta_seconds) ? job.eta_seconds : null,
         matched: typeof job.matched === "boolean" ? job.matched : null,
-        target_count: Number.isInteger(job.target_count) && job.target_count >= 0 ? job.target_count : null,
-        matched_count: Number.isInteger(job.matched_count) && job.matched_count >= 0 ? job.matched_count : null,
+        target_count: targetCount,
+        matched_count: matchedCount,
         matched_candidate: typeof job.matched_candidate === "string" ? job.matched_candidate : null,
         error: typeof job.error === "string" ? job.error : null
       });
@@ -100,6 +115,7 @@
       const metrics = ["average_elapsed", "best_rate"];
       if (!stats || typeof stats !== "object" || Array.isArray(stats) ||
           !counts.every((key) => Number.isSafeInteger(stats[key]) && stats[key] >= 0) ||
+          stats.recovered > stats.sessions ||
           !metrics.every((key) => typeof stats[key] === "number" &&
             Number.isFinite(stats[key]) && stats[key] >= 0)) {
         throw new Error("HashCrypt audit history stats have an invalid shape");
@@ -652,24 +668,45 @@
         }
         const payload = await request("/api/v1/reports?days=" + period);
         const report = payload && payload.report;
+        const validIsoDay = (value) => {
+          if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+          const timestamp = Date.parse(value + "T00:00:00.000Z");
+          return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value;
+        };
+        const shiftIsoDay = (value, offset) =>
+          new Date(Date.parse(value + "T00:00:00.000Z") + offset * 86400000)
+            .toISOString().slice(0, 10);
         if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
-            !report || report.days !== period || typeof report.from !== "string" ||
-            typeof report.to !== "string" || !Array.isArray(report.algorithms) ||
+            !report || report.days !== period || !validIsoDay(report.from) ||
+            !validIsoDay(report.to) || shiftIsoDay(report.from, period - 1) !== report.to ||
+            !Array.isArray(report.algorithms) ||
             !Array.isArray(report.daily) || report.daily.length !== period) {
           throw new Error("HashCrypt audit reports response has an invalid shape");
         }
+        const seenAlgorithms = new Set();
         const algorithms = report.algorithms.map((row) => {
-          if (!row || typeof row.algorithm !== "string" ||
-              !["passes", "recovered", "failed", "attempts"].every((key) => Number.isInteger(row[key])) ||
-              !["success_rate", "average_elapsed", "average_rate", "peak_rate"].every((key) =>
-                typeof row[key] === "number" && Number.isFinite(row[key]))) {
+          const countsValid = row &&
+            ["passes", "recovered", "failed", "attempts"].every((key) =>
+              Number.isSafeInteger(row[key]) && row[key] >= 0);
+          const metricsValid = row &&
+            ["success_rate", "average_elapsed", "average_rate", "peak_rate"].every((key) =>
+              typeof row[key] === "number" && Number.isFinite(row[key]) && row[key] >= 0);
+          const expectedRate = row && row.passes > 0 ? row.recovered / row.passes * 100 : 0;
+          if (!row || typeof row.algorithm !== "string" || !row.algorithm.trim() ||
+              seenAlgorithms.has(row.algorithm) || !countsValid || !metricsValid ||
+              row.recovered > row.passes || row.failed !== row.passes - row.recovered ||
+              row.success_rate > 100 || Math.abs(row.success_rate - expectedRate) > 0.11) {
             throw new Error("HashCrypt audit reports contain an invalid algorithm aggregate");
           }
+          seenAlgorithms.add(row.algorithm);
           return Object.freeze({ ...row });
         });
-        const daily = report.daily.map((row) => {
-          if (!row || typeof row.day !== "string" ||
-              !["passes", "recovered", "failed", "attempts"].every((key) => Number.isInteger(row[key]))) {
+        const daily = report.daily.map((row, index) => {
+          const expectedDay = shiftIsoDay(report.from, index);
+          if (!row || !validIsoDay(row.day) || row.day !== expectedDay ||
+              !["passes", "recovered", "failed", "attempts"].every((key) =>
+                Number.isSafeInteger(row[key]) && row[key] >= 0) ||
+              row.recovered > row.passes || row.failed !== row.passes - row.recovered) {
             throw new Error("HashCrypt audit reports contain an invalid daily aggregate");
           }
           return Object.freeze({ ...row });

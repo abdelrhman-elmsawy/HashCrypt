@@ -704,6 +704,55 @@ test("loads validated versioned audit reports for the selected backend", async (
   await assert.rejects(() => adapter.getReports(14, "rust"), /7, 30, or 90/);
 });
 
+test("rejects inconsistent report totals, rates, and calendar ranges", async () => {
+  const validReport = {
+    api_version: 1, backend: "rust",
+    report: {
+      days: 7, from: "2026-12-03", to: "2026-12-09",
+      algorithms: [{
+        algorithm: "sha256", passes: 2, recovered: 1, failed: 1,
+        attempts: 12, success_rate: 50, average_elapsed: 0.5,
+        average_rate: 12, peak_rate: 20
+      }],
+      daily: Array.from({ length: 7 }, (_, index) => ({
+        day: "2026-12-" + String(3 + index).padStart(2, "0"),
+        passes: index === 6 ? 2 : 0,
+        recovered: index === 6 ? 1 : 0,
+        failed: index === 6 ? 1 : 0,
+        attempts: index === 6 ? 12 : 0
+      }))
+    }
+  };
+  const invalidPayloads = [];
+  for (const patch of [
+    { algorithms: [{ ...validReport.report.algorithms[0], passes: -1 }] },
+    { algorithms: [{ ...validReport.report.algorithms[0], recovered: 3 }] },
+    { algorithms: [{ ...validReport.report.algorithms[0], failed: 0 }] },
+    { algorithms: [{ ...validReport.report.algorithms[0], success_rate: 101 }] },
+    { algorithms: [{ ...validReport.report.algorithms[0], success_rate: 25 }] },
+    { algorithms: [{ ...validReport.report.algorithms[0], average_elapsed: -1 }] },
+    { algorithms: [
+      validReport.report.algorithms[0],
+      validReport.report.algorithms[0]
+    ] },
+    { daily: validReport.report.daily.map((row, index) =>
+      index === 0 ? { ...row, day: "2026-02-30" } : row) },
+    { daily: validReport.report.daily.map((row, index) =>
+      index === 0 ? { ...row, recovered: 1 } : row) },
+    { daily: validReport.report.daily.map((row, index) =>
+      index === 1 ? { ...row, day: "2026-12-03" } : row) },
+    { from: "2026-12-04" },
+    { to: "2026-12-10" }
+  ]) {
+    const payload = {
+      ...validReport,
+      report: { ...validReport.report, ...patch }
+    };
+    const adapter = createBackendAdapter({ fetchImpl: fakeFetch(payload) });
+    await assert.rejects(adapter.getReports(7, "rust"), /audit reports/);
+  }
+});
+
 test("clears Python and Rust audit history through the shared versioned adapter", async () => {
   for (const backend of ["python", "rust"]) {
     const capture = {};
@@ -772,17 +821,20 @@ test("normalizes invalid live job metrics without exposing negative ETA or rates
       jobs: [{
         id: "job-edge", status: "running", algorithm: "sha256",
         progress: { completed: 12, total: 10, percent: 145 },
-        attempts: 12, elapsed_seconds: -1, rate_per_second: -2,
-        eta_seconds: -3, matched: false, error: null
+        attempts: -1, elapsed_seconds: -1, rate_per_second: -2,
+        eta_seconds: -3, matched: false, target_count: 1, matched_count: 2, error: null
       }]
     })
   });
 
   const job = (await adapter.getJobs()).jobs[0];
-  assert.deepEqual(job.progress, { completed: 12, total: 10, percent: 100 });
+  assert.deepEqual(job.progress, { completed: null, total: null, percent: null });
+  assert.equal(job.attempts, null);
   assert.equal(job.elapsed_seconds, null);
   assert.equal(job.rate_per_second, null);
   assert.equal(job.eta_seconds, null);
+  assert.equal(job.target_count, null);
+  assert.equal(job.matched_count, null);
 });
 
 test("rejects inconsistent or malformed audit export envelopes and rows", async () => {

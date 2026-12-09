@@ -159,3 +159,10 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - The Astro backend adapter now validates Python live-session state against the shared progress/ETA contract: recognized lifecycle states, safe nonnegative counters, bounded progress percentages, nonnegative elapsed/rate/ETA metrics, worker limits, boolean match state, and consistent target/match counts.
 - Adapter regression tests reject negative or non-finite metrics, invalid worker limits, impossible progress, unknown states, malformed match flags, unsafe counters, and match counts exceeding target counts.
 - This closes a client-side validation gap; it does not complete Flask-to-Astro feature migration or make Rust remote hosting ready.
+
+
+## API parity hardening continuation — 2026-12-09
+
+- Hardened the shared frontend job normalizer so negative/unsafe counters, impossible completed-versus-total progress, out-of-range percentages, and inconsistent target/match counts are not presented as valid metrics.
+- Tightened report contract validation for safe nonnegative totals, recovered/failed arithmetic, bounded and mathematically consistent success rates, unique algorithm aggregates, valid ISO calendar dates, contiguous daily rows, and exact report-period boundaries.
+- Added regression cases for malformed progress and report payloads. The corresponding Python and packaged dashboard adapter copies must remain byte-identical; completion remains pending CI verification.
