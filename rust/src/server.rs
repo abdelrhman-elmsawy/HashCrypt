@@ -2541,6 +2541,7 @@ mod tests {
         assert_eq!(md5["family"], "md");
         assert_eq!(md5["digest_length"], 32);
         assert_eq!(md5["supports_hashing"], true);
+        assert_eq!(md5["identifiable"], true);
         assert_eq!(md5["candidate_search"], true);
         assert_eq!(md5["supports_hashlist"], true);
         assert_eq!(md5["hashlist_target_limit"], 100_000);
@@ -2549,6 +2550,7 @@ mod tests {
         assert_eq!(sha512_224["digest_length"], 56);
         let salted = formats.iter().find(|item| item["name"] == "sha256_pass_salt").unwrap();
         assert_eq!(salted["mode"], "salted");
+        assert_eq!(salted["identifiable"], false);
         assert_eq!(salted["candidate_search"], true);
         assert_eq!(salted["supports_hashlist"], true);
         assert_eq!(salted["hashlist_target_limit"], 128);
@@ -2557,6 +2559,7 @@ mod tests {
         assert_eq!(bcrypt["mode"], "adaptive");
         assert_eq!(bcrypt["digest_length"], 60);
         assert_eq!(bcrypt["supports_hashing"], false);
+        assert_eq!(bcrypt["identifiable"], false);
         assert_eq!(bcrypt["candidate_search"], true);
         assert_eq!(bcrypt["supports_hashlist"], true);
         assert_eq!(bcrypt["hashlist_target_limit"], 128);
@@ -2605,6 +2608,7 @@ mod tests {
         assert_eq!(encoded["mode"], "encoded");
         assert_eq!(encoded["digest_length"], 0);
         assert_eq!(encoded["supports_hashing"], false);
+        assert_eq!(encoded["identifiable"], false);
         assert_eq!(encoded["candidate_search"], true);
         assert_eq!(encoded["supports_hashlist"], true);
         assert_eq!(encoded["candidate_limit"], 128);
