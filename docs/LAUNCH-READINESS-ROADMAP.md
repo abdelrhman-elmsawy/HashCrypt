@@ -53,6 +53,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
 - [x] Add bounded Rust synthetic benchmark API and Astro adapter/UI parity for raw digest formats; benchmark work runs outside the async runtime and never writes audit history.
 - [ ] Complete remaining progress/ETA parity and audit stats/CSV/JSON schema edge-case coverage; algorithm/status/date/query filter normalization is now aligned and tested.
 - [x] Port the Flask dashboard's persisted dark/light theme into Astro, retaining the `hashcrypt-theme` storage key, dark default, accessible toggle state, and pre-hydration restoration. CI run [48235013927](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48235013927) passed all 11/11 jobs.
+- [ ] Complete Flask-to-Astro job-creation parity: add a versioned multi-target hashlist job contract for Python and Rust, expose Python session start in Astro, migrate single-target/hashlist mode and trusted hashlist input, and cover mixed/salted/adaptive limits plus checkpoint/pause/resume behavior.
 - [ ] Expand frontend end-to-end coverage for major dashboard flows, accessibility, responsive behavior, validation/error paths, upload constraints, and backend adapter fallbacks.
 
 ### P2 — release quality
