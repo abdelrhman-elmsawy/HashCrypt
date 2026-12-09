@@ -3,7 +3,8 @@ import React, { useEffect, useState } from "react";
 const DURATIONS = [0.1, 0.25, 0.5, 1, 2];
 
 export default function BenchmarkWorkspace({ adapter, backend, formats, connectionLoading }) {
-  const available = (formats || []).filter((item) => item.supports_hashing === true);
+  const available = (formats || []).filter((item) =>
+    item.supports_hashing === true && item.mode === "digest");
   const [selected, setSelected] = useState([]);
   const [seconds, setSeconds] = useState(0.25);
   const [results, setResults] = useState(null);
@@ -49,9 +50,9 @@ export default function BenchmarkWorkspace({ adapter, backend, formats, connecti
         <p>Measure synthetic digest throughput without target hashes, candidate lists, or audit-history writes.</p></div>
     </div>
     {connectionLoading ? <p className="empty-state" role="status">Waiting for the backend connection…</p> :
-      backend !== "python" ? <div className="panel benchmark-unavailable">
-        <div className="panel-head"><h3>{backend ? "Python backend required" : "Backend connection required"}</h3><span className="tag">Not available</span></div>
-        <div className="panel-body"><p>{backend ? "The current backend does not expose a compatible benchmark endpoint yet. Rust benchmark parity is still pending; no results are simulated." : "Connect the dashboard to a supported backend before running a benchmark. No results are simulated."}</p></div>
+      (backend !== "python" && backend !== "rust") ? <div className="panel benchmark-unavailable">
+        <div className="panel-head"><h3>Backend connection required</h3><span className="tag">Not available</span></div>
+        <div className="panel-body"><p>Connect the dashboard to a supported Python or Rust backend before running a benchmark. No results are simulated.</p></div>
       </div> : <section className="panel benchmark-panel" aria-label="Benchmark controls">
         <div className="panel-head"><h3>Select algorithms</h3><span className="tag">{available.length} available</span></div>
         <div className="panel-body">
