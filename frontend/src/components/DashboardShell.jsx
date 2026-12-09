@@ -10,6 +10,7 @@ import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, A
 const navigation = [{ label: "Overview", icon: Gauge, active: true, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Mutation", icon: Sparkles, href: "#mutation" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }, { label: "Analytics", icon: BarChart3, href: "#analytics" }, { label: "Benchmark", icon: Gauge, href: "#benchmark" }, { label: "Changelog", icon: History, href: "/changelog" }];
 export default function DashboardShell() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const mobileNavTriggerRef = useRef(null);
   const [data, setData] = useState({ loading: true, error: "", backend: "", formats: [], jobs: [], capabilities: null });
   const [refreshing, setRefreshing] = useState(false);
@@ -37,6 +38,10 @@ export default function DashboardShell() {
     } catch (error) { setData((old) => ({ ...old, loading: false, error: error instanceof Error ? error.message : "Unable to load backend data." })); }
     finally { setRefreshing(false); }
   };
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
   useEffect(() => {
     let active = true;
     if (!adapter) { setData((old) => ({ ...old, loading: false, error: "Backend adapter failed to load." })); return () => { active = false; }; }
@@ -66,7 +71,7 @@ export default function DashboardShell() {
     } catch (error) { setHashError(error instanceof Error ? error.message : "Digest calculation failed."); }
     finally { setHashLoading(false); }
   };
-  return <div className="app-shell">
+  return <div className="app-shell" data-hydrated={hydrated ? "true" : "false"}>
     <a className="skip-link" href="#overview">Skip to main content</a>
     <aside id="primary-sidebar" style={mobileNavOpen ? { display: "flex" } : undefined} className={"sidebar" + (mobileNavOpen ? " mobile-open" : "")} onKeyDown={(event) => { if (event.key === "Escape") { setMobileNavOpen(false); mobileNavTriggerRef.current?.focus(); } }}>
       <a className="brand" href="/" aria-label="HashCrypt home"><span className="brand-mark">H</span><span className="brand-name">HashCrypt</span></a>
