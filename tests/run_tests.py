@@ -86,6 +86,16 @@ def t_identifier():
     check("truncated DCC2 digest is not identified",
           malformed_dcc2.best != "MS Cache 2 (DCC2)")
 
+    eapol_probe = bytearray(99)
+    eapol_probe[0:4] = b"\\x02\\x03\\x00\\x5f"
+    eapol_probe[4] = 2
+    eapol_probe[5:7] = (0x010A).to_bytes(2, "big")
+    eapol_probe[17:49] = b"\\x01" * 32
+    wpa_eapol_probe = (
+        "WPA*02*" + "a" * 32 + "*" + "001122334455" + "*"
+        + "66778899aabb" + "*48617368*" + "b" * 64 + "*"
+        + eapol_probe.hex() + "*00"
+    )
     recognition_only_cases = [
         ("$1$salt$" + "a" * 22, "MD5 crypt (md5crypt, Unix $1$)"),
         ("$5$salt$" + "a" * 43, "SHA-256 crypt (Unix $5$)"),
@@ -107,7 +117,7 @@ def t_identifier():
         ("$krb5tgs$23$user$realm$spn$" + "a" * 32 + "$" + "b" * 64, "Kerberos 5 TGS-REP"),
         ("$krb5asrep$23$user@REALM:" + "a" * 64, "Kerberos 5 AS-REP"),
         ("WPA*01*" + "a" * 32 + "*" + "b" * 12 + "*" + "c" * 12 + "*" + "64" * 4 + "***", "WPA PMKID (22000)"),
-        ("WPA*02*" + "a" * 32 + "*" + "b" * 12 + "*" + "c" * 12 + "*capture", "WPA EAPOL (22000)"),
+        (wpa_eapol_probe, "WPA EAPOL (22000)"),
     ]
     newly_searchable = {
         "MD5 crypt (md5crypt, Unix $1$)": "md5crypt",
@@ -126,6 +136,7 @@ def t_identifier():
         "NetNTLMv1": "netntlmv1",
         "NetNTLMv2": "netntlmv2",
         "WPA PMKID (22000)": "wpa_pmkid",
+        "WPA EAPOL (22000)": "wpa_eapol",
     }
     for sample, expected in recognition_only_cases:
         result = identifier.analyze_hash(sample)
@@ -499,11 +510,56 @@ def t_engines():
           str(wpa_dictionary))
     check("WPA PMKID rejects short passphrases",
           not cracker.verify_candidate("short", wpa_target, "wpa_pmkid"))
-    check("WPA EAPOL remains identify-only",
-          not cracker.validate_hash_target(
-              "WPA*02*" + "a" * 32 + "*" + "b" * 12 + "*" + "c" * 12 + "*capture",
-              "wpa_pmkid",
-          ))
+    # Build a synthetic, structurally valid WPA*02 handshake and its MIC
+    # so the EAPOL candidate verifier is tested end-to-end without external captures.
+    eapol_password = "hashcrypt-wifi-pass"
+    eapol_ssid = b"HashCrypt"
+    eapol_ap = bytes.fromhex("001122334455")
+    eapol_client = bytes.fromhex("66778899aabb")
+    eapol_anonce = b"\\xaa" * 32
+    eapol_snonce = b"\\xbb" * 32
+    eapol_pmk = hashlib.pbkdf2_hmac(
+        "sha1", eapol_password.encode("utf-8"), eapol_ssid, 4096, dklen=32,
+    )
+    eapol_frame = bytearray(99)
+    eapol_frame[0:4] = b"\\x02\\x03\\x00\\x5f"
+    eapol_frame[4] = 2
+    eapol_frame[5:7] = (0x010A).to_bytes(2, "big")
+    eapol_frame[17:49] = eapol_snonce
+    context = (
+        b"Pairwise key expansion\\x00"
+        + min(eapol_ap, eapol_client) + max(eapol_ap, eapol_client)
+        + min(eapol_anonce, eapol_snonce) + max(eapol_anonce, eapol_snonce)
+    )
+    ptk = b"".join(
+        hmac.new(eapol_pmk, context + bytes((counter,)), hashlib.sha1).digest()
+        for counter in range(4)
+    )[:64]
+    eapol_frame[81:97] = hmac.new(
+        ptk[:16], bytes(eapol_frame), hashlib.sha1,
+    ).digest()[:16]
+    wpa_eapol_target = (
+        "WPA*02*" + eapol_frame[81:97].hex() + "*"
+        + eapol_ap.hex() + "*" + eapol_client.hex() + "*"
+        + eapol_ssid.hex() + "*" + eapol_anonce.hex() + "*"
+        + eapol_frame.hex() + "*00"
+    )
+    check("WPA EAPOL validates a complete 22000 handshake",
+          cracker.validate_hash_target(wpa_eapol_target, "wpa_eapol"))
+    check("WPA EAPOL verifies its passphrase",
+          cracker.verify_candidate(eapol_password, wpa_eapol_target, "wpa_eapol"))
+    check("WPA EAPOL rejects an incorrect passphrase",
+          not cracker.verify_candidate("incorrect-passphrase", wpa_eapol_target, "wpa_eapol"))
+    eapol_dictionary = cracker.crack_dictionary(
+        wpa_eapol_target, "wpa_eapol",
+        ["incorrect-passphrase", eapol_password], workers=1,
+    )
+    check("WPA EAPOL dictionary candidate verification",
+          eapol_dictionary.get("found")
+          and eapol_dictionary.get("plaintext") == eapol_password,
+          str(eapol_dictionary))
+    check("WPA EAPOL record is not misclassified as PMKID",
+          not cracker.validate_hash_target(wpa_eapol_target, "wpa_pmkid"))
 
     from Crypto.Cipher import DES
     netntlm1_password = "hashcrypt-format-test"
