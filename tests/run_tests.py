@@ -4682,6 +4682,49 @@ def t_dashboard_input_uploads():
                 check("v1 wordlist library stores files with private permissions",
                       os.stat(stored_path).st_mode & 0o777 == 0o600)
 
+            original_job = dict(webapp._job)
+            webapp._job.clear()
+            webapp._job.update({"state": "idle"})
+            try:
+                started = client.post(
+                    "/api/v1/session/start",
+                    json={
+                        "hash": hashlib.md5(b"alpha").hexdigest(),
+                        "algorithm": "md5",
+                        "wordlist_id": saved.get("id"),
+                        "threads": 1,
+                    },
+                    headers=origin,
+                )
+                started_payload = started.get_json() or {}
+                deadline = time.monotonic() + 3
+                live_session = {}
+                while time.monotonic() < deadline:
+                    live_session = (client.get("/api/v1/session", headers=origin).get_json() or {}).get("session", {})
+                    if live_session.get("status") == "completed":
+                        break
+                    time.sleep(0.02)
+                check("v1 Python session starts from an opaque trusted wordlist id",
+                      started.status_code == 202
+                      and started_payload.get("api_version") == 1
+                      and started_payload.get("backend") == "python"
+                      and started_payload.get("started") is True
+                      and live_session.get("status") == "completed"
+                      and live_session.get("found") is True,
+                      f"start={started.status_code}, session={live_session!r}")
+                rejected = client.post(
+                    "/api/v1/session/start",
+                    json={"hash": hashlib.md5(b"alpha").hexdigest(),
+                          "algorithm": "md5", "wordlist_id": "../../outside"},
+                    headers=origin,
+                )
+                check("v1 Python session rejects path-like wordlist identifiers",
+                      rejected.status_code == 404
+                      and rejected.get_json().get("api_version") == 1)
+            finally:
+                webapp._job.clear()
+                webapp._job.update(original_job if original_job else {"state": "idle"})
+
             response = client.delete(f"/api/v1/wordlists/{saved.get('id')}", headers=origin)
             after_delete = client.get("/api/v1/wordlists", headers=origin).get_json() or {}
             check("v1 wordlist library deletes only the selected opaque id",
