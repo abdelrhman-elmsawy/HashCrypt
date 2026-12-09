@@ -109,7 +109,7 @@ export default function AuditHistory({ adapter, backend, connectionLoading }) {
       ];
       const cell = (value) => {
         let text = value === null || value === undefined ? "" : String(value);
-        if (/^[\\t\\r\\n ]*[=+\\-@]/.test(text)) text = "'" + text;
+        if (/^[\t\r\n ]*[=+\-@]/.test(text)) text = "'" + text;
         return '"' + text.replaceAll('"', '""') + '"';
       };
       const csv = "\\uFEFF" + [
