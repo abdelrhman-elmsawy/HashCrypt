@@ -84,6 +84,7 @@ All v1 validation failures use the JSON envelope `{api_version: 1, error: string
 
 | Method | Path | Purpose | Request/response |
 |---|---|---|---|
+| POST | `/api/v1/benchmark` | Run bounded Rust synthetic digest benchmark | JSON `{algorithms: string[], seconds: number}`; accepts 1–8 raw digest algorithms and 0.05–2 seconds per algorithm, returns `{api_version: 1, backend: "rust", results, count, seconds, audit_saved: false}`; runs off the async runtime, sets `Cache-Control: no-store`, and does not write audit history. Salted/adaptive/encoded formats are rejected. |
 | POST | `/api/hash` | Compute a supported digest | JSON `{algorithm, value, salt?}`; returns `{algorithm, digest}`. |
 | POST | `/api/identify` | Identify a hash | JSON `{value}`; returns identification metadata. |
 | POST | `/api/crack/salted` | Search salted digest candidates | JSON `{algorithm, target, salt, candidates}`. |
