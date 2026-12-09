@@ -52,7 +52,7 @@ export default function DashboardShell() {
   };
   useEffect(() => {
     const syncActiveNavigation = () => {
-      if (window.location.pathname.replace(/\\/$/, "") === "/changelog") {
+      if (window.location.pathname.replace(/\/$/, "") === "/changelog") {
         setActiveHref("/changelog");
         return;
       }
@@ -109,7 +109,7 @@ export default function DashboardShell() {
     <a className="skip-link" href="#overview">Skip to main content</a>
     <aside id="primary-sidebar" style={mobileNavOpen ? { display: "flex" } : undefined} className={"sidebar" + (mobileNavOpen ? " mobile-open" : "")} onKeyDown={(event) => { if (event.key === "Escape") { setMobileNavOpen(false); mobileNavTriggerRef.current?.focus(); } }}>
       <a className="brand" href="/" aria-label="HashCrypt home"><span className="brand-mark">H</span><span className="brand-name">HashCrypt</span></a>
-      <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (item.active ? " active" : "")} href={item.href} key={item.label} aria-current={activeHref === item.href ? "page" : undefined} onClick={closeMobileNav}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
+      <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (activeHref === item.href ? " active" : "")} href={item.href} key={item.label} aria-current={activeHref === item.href ? "page" : undefined} onClick={closeMobileNav}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
       <div><div className="nav-label">Security</div><nav className="nav-list" aria-label="Security navigation"><a className="nav-link" href="#security" aria-current={activeHref === "#security" ? "page" : undefined} onClick={closeMobileNav}><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
       <div className="sidebar-footer"><strong style={{ color: "#dce7ef" }}>Local-first workspace</strong><br />Audit data stays in your configured environment.</div>
     </aside>
