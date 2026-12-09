@@ -171,6 +171,7 @@ fn format_label(name: &str) -> &'static str {
         "blake2b" => "BLAKE2b-512",
         "blake2s" => "BLAKE2s-256",
         "bcrypt" => "bcrypt",
+        "sha256crypt" => "SHA-256crypt",
         "sha512crypt" => "SHA-512crypt",
         "phpass" => "PHPass portable",
         "lm" => "LanManager (LM)",
@@ -203,6 +204,7 @@ fn format_family(name: &str) -> &'static str {
         "sha3_224" | "sha3_256" | "sha3_384" | "sha3_512" => "sha3",
         "ripemd160" => "ripemd",
         "blake2b" | "blake2s" => "blake2",
+        "sha256crypt" => "sha256crypt",
         "sha512crypt" => "sha512crypt",
         "phpass" => "phpass",
         "lm" | "netntlmv2" => "windows",
@@ -840,6 +842,7 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
     }
     let target_valid = match algorithm.as_str() {
         "bcrypt" => hashcrypt_rs::validate_bcrypt_target(&request.target).map(|_| ()),
+        "sha256crypt" => hashcrypt_rs::validate_sha256crypt_target(&request.target).map(|_| ()),
         "sha512crypt" => hashcrypt_rs::validate_sha512crypt_target(&request.target).map(|_| ()),
         "phpass" => hashcrypt_rs::validate_phpass_target(&request.target).map(|_| ()),
         "lm" => hashcrypt_rs::validate_lm_target(&request.target),
@@ -869,7 +872,7 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
     if algorithm == "bcrypt" && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES {
         return Err((StatusCode::BAD_REQUEST, "bcrypt jobs are limited to 128 candidates".to_string()));
     }
-    if matches!(algorithm.as_str(), "sha512crypt" | "phpass" | "lm")
+    if matches!(algorithm.as_str(), "sha256crypt" | "sha512crypt" | "phpass" | "lm")
         && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
     {
         return Err((StatusCode::BAD_REQUEST, "adaptive jobs are limited to 128 candidates".to_string()));
@@ -1496,6 +1499,18 @@ async fn formats() -> Json<FormatResponse> {
         family: "bcrypt",
         mode: "adaptive",
         digest_length: 60,
+        supports_hashing: false,
+        candidate_search: true,
+        supports_hashlist: true,
+        hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
+        candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
+    });
+    entries.push(FormatEntry {
+        name: "sha256crypt",
+        label: "SHA-256crypt",
+        family: "sha256crypt",
+        mode: "adaptive",
+        digest_length: 43,
         supports_hashing: false,
         candidate_search: true,
         supports_hashlist: true,
@@ -2483,6 +2498,14 @@ mod tests {
         assert_eq!(bcrypt["supports_hashlist"], true);
         assert_eq!(bcrypt["hashlist_target_limit"], 128);
         assert_eq!(bcrypt["candidate_limit"], 128);
+        let sha256crypt = formats.iter().find(|item| item["name"] == "sha256crypt").unwrap();
+        assert_eq!(sha256crypt["mode"], "adaptive");
+        assert_eq!(sha256crypt["digest_length"], 43);
+        assert_eq!(sha256crypt["supports_hashing"], false);
+        assert_eq!(sha256crypt["candidate_search"], true);
+        assert_eq!(sha256crypt["supports_hashlist"], true);
+        assert_eq!(sha256crypt["hashlist_target_limit"], 128);
+        assert_eq!(sha256crypt["candidate_limit"], 128);
         let sha512crypt = formats.iter().find(|item| item["name"] == "sha512crypt").unwrap();
         assert_eq!(sha512crypt["mode"], "adaptive");
         assert_eq!(sha512crypt["digest_length"], 86);
