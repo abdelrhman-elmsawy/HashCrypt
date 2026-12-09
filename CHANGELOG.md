@@ -5,8 +5,6 @@ All notable HashCrypt changes are documented here.
 ## 2.4.0 — 2026-12-08
 
 ### Added
-- Added an Astro changelog route backed by the canonical repository `CHANGELOG.md` and linked it from the new dashboard navigation.
-- Added filtered CSV export to the Astro Audit History view with spreadsheet-formula injection mitigation; recovered plaintext is included only when explicitly revealed in an unlocked session.
 - Experimental Rust backend with a Clap CLI, loopback-only Axum API, bounded digest searches, mixed-format hashlist support, shared SQLite audit writes, and Python-compatible encrypted-audit interoperability.
 - Filtered CSV/JSON audit-history export, transactional clear-history, server-authoritative format catalog, and bounded private wordlist/hashlist uploads.
 - Dashboard hashlist pause/resume and restart-safe checkpoint recovery with input-signature and candidate-index validation.
@@ -28,6 +26,8 @@ All notable HashCrypt changes are documented here.
 - Synchronized the launch roadmap, security support policy, and Python/Rust parity documentation with the published v2.4.0 release and verified CI evidence.
 
 ### Added
+- Added an Astro changelog route backed by the canonical repository `CHANGELOG.md` and linked it from the new dashboard navigation.
+- Added filtered CSV export to the Astro Audit History view with spreadsheet-formula injection mitigation; recovered plaintext is included only when explicitly revealed in an unlocked session.
 - Rust asynchronous job creation now supports bounded mutation expansion before worker execution and checkpoint fingerprinting.
 - Added matching Python/Rust versioned history unlock and lock endpoints with 15-minute in-memory sessions, explicit plaintext opt-in, redacted defaults, and no-store responses; the frontend now provides unlock, reveal, export, and lock controls.
 - The shared frontend adapter now normalizes per-format candidate ceilings and keeps history unlock tokens in memory only.
