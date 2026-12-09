@@ -235,6 +235,11 @@
       "algorithm": "netntlmv1",
       "password": "Password",
       "target": "User::Domain:0123456789abcdefaaaaaaaaaaaaaaaa:7537f803ae367128ca458204bde7caf81e97ed2683267232"
+    },
+    {
+      "algorithm": "scrypt",
+      "password": "hashcrypt-scrypt-vector",
+      "target": "$scrypt$ln=10,r=1,p=1$aGFzaGNyeXB0LXNhbHQ$73Vh6VE3gNmIsj5NFQ9DzhDZ3bONlq8Ahf2V0Y7HC8I"
     }
   ]
 }
