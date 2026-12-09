@@ -2,7 +2,11 @@ import React, { useEffect, useState } from "react";
 
 const emptyFilters = { algorithm: "all", status: "all", query: "", dateFrom: "", dateTo: "", limit: "25" };
 
-export default function AuditHistory({ adapter, backend, connectionLoading }) {
+export default function AuditHistory({ adapter, backend, formats = [], connectionLoading }) {
+  const availableAlgorithms = formats
+    .filter((item) => item && item.candidate_search === true && typeof item.name === "string")
+    .slice()
+    .sort((left, right) => (left.label || left.name).localeCompare(right.label || right.name));
   const [filters, setFilters] = useState(emptyFilters);
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
@@ -160,7 +164,7 @@ export default function AuditHistory({ adapter, backend, connectionLoading }) {
       <div className="panel-head"><h2>Filter audit records</h2><span className="tag">{backend || "—"} backend</span></div>
       <div className="panel-body">
         <form className="history-filters" onSubmit={loadHistory}>
-          <div><label htmlFor="history-algorithm">Algorithm</label><select id="history-algorithm" value={filters.algorithm} onChange={(event) => update("algorithm", event.target.value)}><option value="all">All algorithms</option>{["md5","sha1","sha256","sha512","ntlm","bcrypt","sha512crypt","phpass","lm"].map((item) => <option value={item} key={item}>{item}</option>)}</select></div>
+          <div><label htmlFor="history-algorithm">Algorithm</label><select id="history-algorithm" value={filters.algorithm} onChange={(event) => update("algorithm", event.target.value)}><option value="all">All algorithms</option>{availableAlgorithms.map((item) => <option value={item.name} key={item.name}>{item.label || item.name}</option>)}</select></div>
           <div><label htmlFor="history-status">Result</label><select id="history-status" value={filters.status} onChange={(event) => update("status", event.target.value)}><option value="all">All results</option><option value="recovered">Recovered</option><option value="failed">Not recovered</option></select></div>
           <div className="history-query"><label htmlFor="history-query">Target hash contains</label><input id="history-query" value={filters.query} onChange={(event) => update("query", event.target.value)} maxLength={128} placeholder="Search hash text" /></div>
           <div><label htmlFor="history-from">From date</label><input id="history-from" type="date" value={filters.dateFrom} onChange={(event) => update("dateFrom", event.target.value)} /></div>
