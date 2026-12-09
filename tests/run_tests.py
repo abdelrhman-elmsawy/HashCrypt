@@ -4134,6 +4134,23 @@ def t_webapp_checkpoint_api():
               and versioned_discarded.headers.get("Cache-Control") == "no-store"
               and versioned_discarded.headers.get("X-Content-Type-Options") == "nosniff"
               and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is None)
+        # Checkpoint writers must hold the job lock across the atomic file write;
+        # otherwise a delayed runner snapshot could recreate a discarded file.
+        lock_observations = []
+        original_save = checkpoint_store.save_checkpoint
+        def observe_checkpoint_lock(path, saved_payload):
+            acquired = webapp._job_lock.acquire(blocking=False)
+            lock_observations.append(acquired)
+            if acquired:
+                webapp._job_lock.release()
+            return original_save(path, saved_payload)
+        checkpoint_store.save_checkpoint = observe_checkpoint_lock
+        try:
+            webapp._save_dashboard_checkpoint(payload["config"], "dictionary", 0, 1)
+        finally:
+            checkpoint_store.save_checkpoint = original_save
+        check("dashboard checkpoint persistence is serialized with job lifecycle changes",
+              lock_observations == [False])
         discarded = client.post("/discard-checkpoint")
         check("legacy discard endpoint remains idempotent when checkpoint is absent",
               discarded.status_code == 200

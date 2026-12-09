@@ -148,7 +148,14 @@ else:
             "candidate_index": int(candidate_index),
             "wordlist_signature": _wordlist_signature(config.get("wordlist")),
         }
-        checkpoint.save_checkpoint(_CHECKPOINT_PATH, payload)
+        # Serialize checkpoint writes with terminal-state transitions and discard.
+        # Holding the job lock through the atomic replace prevents a stale runner
+        # snapshot from recreating a checkpoint after it has been discarded.
+        with _job_lock:
+            if _job.get("state") in ("done", "aborted", "error", "idle"):
+                return False
+            checkpoint.save_checkpoint(_CHECKPOINT_PATH, payload)
+        return True
 
     def _valid_dashboard_hashlist_checkpoint(payload):
         """Validate a saved hashlist offset without storing or trusting plaintext."""
@@ -1651,10 +1658,10 @@ else:
 
                 if result.get("aborted"):
                     persist(force=True)
-                else:
-                    checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
                 with _job_lock:
                     _job["state"] = ("aborted" if result.get("aborted") else "done")
+                    if not result.get("aborted"):
+                        checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
                     _job["found"] = bool(result.get("found"))
                     _job["plaintext"] = result.get("plaintext")
                     # Final counters represent every algorithm pass, not only
@@ -1697,8 +1704,10 @@ else:
 
 
     def _save_hashlist_checkpoint_from_job():
-        """Persist a hashlist offset and candidate indexes, never plaintext."""
+        """Persist a paused hashlist offset and candidate indexes, never plaintext."""
         with _job_lock:
+            if _job.get("state") != "paused":
+                return False
             config = _job.get("checkpoint_config")
             if not isinstance(config, dict):
                 return False
@@ -1709,14 +1718,14 @@ else:
                 for (algorithm, target), index in _job.get("checkpoint_matches", {}).items()
                 if index < offset
             ]
-        checkpoint.save_checkpoint(_CHECKPOINT_PATH, {
-            "mode": "hashlist", "config": config,
-            "phase": "hashlist", "algorithm_index": 0,
-            "candidate_index": offset,
-            "wordlist_signature": _wordlist_signature(config.get("wordlist")),
-            "hashlist_signature": _wordlist_signature(config.get("hashlist_path")),
-            "matches": saved_matches,
-        })
+            checkpoint.save_checkpoint(_CHECKPOINT_PATH, {
+                "mode": "hashlist", "config": config,
+                "phase": "hashlist", "algorithm_index": 0,
+                "candidate_index": offset,
+                "wordlist_signature": _wordlist_signature(config.get("wordlist")),
+                "hashlist_signature": _wordlist_signature(config.get("hashlist_path")),
+                "matches": saved_matches,
+            })
         return True
 
 
@@ -1832,6 +1841,8 @@ else:
 
         def save_checkpoint(candidate_offset=None):
             with _job_lock:
+                if _job.get("state") in ("done", "aborted", "error", "idle"):
+                    return False
                 offset = (_job.get("candidate_offset", start_index)
                           if candidate_offset is None else candidate_offset)
                 saved_matches = [
@@ -1840,14 +1851,15 @@ else:
                     for (algorithm, target), index in _job.get("checkpoint_matches", {}).items()
                     if index < offset
                 ]
-            checkpoint.save_checkpoint(_CHECKPOINT_PATH, {
-                "mode": "hashlist", "config": checkpoint_config,
-                "phase": "hashlist", "algorithm_index": 0,
-                "candidate_index": int(offset),
-                "wordlist_signature": _wordlist_signature(wordlist_path),
-                "hashlist_signature": _wordlist_signature(hashlist_path),
-                "matches": saved_matches,
-            })
+                checkpoint.save_checkpoint(_CHECKPOINT_PATH, {
+                    "mode": "hashlist", "config": checkpoint_config,
+                    "phase": "hashlist", "algorithm_index": 0,
+                    "candidate_index": int(offset),
+                    "wordlist_signature": _wordlist_signature(wordlist_path),
+                    "hashlist_signature": _wordlist_signature(hashlist_path),
+                    "matches": saved_matches,
+                })
+            return True
 
         def match_found(algorithm, target, word, candidate_index):
             with _job_lock:
@@ -1939,10 +1951,10 @@ else:
 
                 if result["aborted"]:
                     save_checkpoint(candidate_offset)
-                else:
-                    checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
                 with _job_lock:
                     _job["state"] = "aborted" if result["aborted"] else "done"
+                    if not result["aborted"]:
+                        checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
                     _job["attempts"] = cumulative_attempts
                     _job["progress"] = candidate_offset
                     _job["candidate_offset"] = candidate_offset
