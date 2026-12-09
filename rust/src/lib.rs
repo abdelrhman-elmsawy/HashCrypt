@@ -1332,7 +1332,7 @@ mod tests {
             let algorithm = vector["algorithm"].as_str().unwrap();
             let candidate = vector["password"].as_str().unwrap();
             let target = vector["target"].as_str().unwrap();
-            assert!(validate_encoded_target(algorithm, target).unwrap());
+            validate_encoded_target(algorithm, target).unwrap();
             assert!(verify_candidate(algorithm, candidate, target).unwrap(),
                 "known-answer candidate failed for {algorithm}");
             assert!(!verify_candidate(algorithm, "definitely-wrong", target).unwrap(),
