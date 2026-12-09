@@ -16,7 +16,7 @@ This document records the API shapes currently implemented on `main` and defines
 
 ### Browser backend adapter
 
-The dashboard now loads `hashcrypt/static/backend-adapter.js` before its main script. It exposes `HashCryptBackend.createBackendAdapter({ baseUrl, token, fetchImpl })` and consumes only the versioned v1 contract for the shared operations:
+The dashboard now loads `hashcrypt/static/backend-adapter.js` before its main script. It exposes `HashCryptBackend.createBackendAdapter({ baseUrl, token, fetchImpl })` and uses the versioned v1 contract for shared operations plus explicitly documented legacy Python-only bridges:
 
 - `getFormats()` normalizes the Python and Rust format catalogs while preserving each format's explicit capability flags.
 - `identify(hash)` uses the shared raw-hex identification shape.
