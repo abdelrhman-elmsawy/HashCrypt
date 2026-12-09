@@ -670,6 +670,52 @@ test("history unlock tokens stay in memory and gate plaintext reads and exports"
   assert.equal(calls[3].init.headers["X-HashCrypt-Unlock-Token"], "a".repeat(64));
 });
 
+
+test("history unlock state expires after inactivity and refreshes on plaintext access", async () => {
+  const calls = [];
+  const originalNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  const adapter = createBackendAdapter({
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      if (url.endsWith("/api/v1/history/unlock")) {
+        return { ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "rust", unlocked: true,
+          session_token: "b".repeat(64), expires_in_seconds: 900
+        }) };
+      }
+      if (url.includes("/api/v1/history?")) {
+        return { ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "rust", limit: 25,
+          stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 },
+          history: []
+        }) };
+      }
+      throw new Error("unexpected request: " + url);
+    }
+  });
+  try {
+    await adapter.unlockHistory("correct horse battery staple", "rust");
+    assert.equal(adapter.isHistoryUnlocked("rust"), true);
+
+    now += 14 * 60 * 1000;
+    await adapter.getHistory({}, "rust", true);
+    assert.equal(calls[1].init.headers["X-HashCrypt-Unlock-Token"], "b".repeat(64));
+    assert.equal(adapter.isHistoryUnlocked("rust"), true);
+
+    now += 14 * 60 * 1000;
+    assert.equal(adapter.isHistoryUnlocked("rust"), true,
+      "successful plaintext access should refresh the local idle deadline");
+
+    now += 901 * 1000;
+    assert.equal(adapter.isHistoryUnlocked("rust"), false,
+      "an inactive unlock session should no longer appear unlocked");
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
 test("loads validated versioned audit reports for the selected backend", async () => {
   const calls = [];
   const adapter = createBackendAdapter({

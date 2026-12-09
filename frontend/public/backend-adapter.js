@@ -12,6 +12,23 @@
     const token = typeof config.token === "string" ? config.token : null;
     const historyUnlockTokens = new Map();
 
+    function getHistoryUnlockSession(backend) {
+      const session = historyUnlockTokens.get(backend);
+      if (!session) return null;
+      if (!Number.isFinite(session.expiresAt) || Date.now() >= session.expiresAt) {
+        historyUnlockTokens.delete(backend);
+        return null;
+      }
+      return session;
+    }
+
+    function touchHistoryUnlockSession(backend) {
+      const session = getHistoryUnlockSession(backend);
+      if (!session) return false;
+      session.expiresAt = Date.now() + session.ttlMs;
+      return true;
+    }
+
     if (typeof fetchImpl !== "function") {
       throw new TypeError("A Fetch-compatible function is required");
     }
@@ -585,11 +602,11 @@
         if (typeof passphrase !== "string" || passphrase.length < 12 || passphrase.length > 1024) {
           throw new TypeError("history passphrase must contain 12 to 1024 characters");
         }
-        const existingToken = historyUnlockTokens.get(selectedBackend);
-        if (existingToken) {
+        const existingSession = getHistoryUnlockSession(selectedBackend);
+        if (existingSession) {
           try {
             await request("/api/v1/history/lock", "POST", undefined,
-              { "X-HashCrypt-Unlock-Token": existingToken });
+              { "X-HashCrypt-Unlock-Token": existingSession.token });
           } catch (error) {
             if (!error || error.status !== 401) throw error;
           }
@@ -598,10 +615,16 @@
         const payload = await request("/api/v1/history/unlock", "POST", { passphrase });
         if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
             payload.unlocked !== true || typeof payload.session_token !== "string" ||
-            payload.session_token.length < 32 || !Number.isInteger(payload.expires_in_seconds)) {
+            payload.session_token.length < 32 || !Number.isSafeInteger(payload.expires_in_seconds) ||
+            payload.expires_in_seconds <= 0 || payload.expires_in_seconds > 86400) {
           throw new Error("HashCrypt history unlock response has an invalid shape");
         }
-        historyUnlockTokens.set(selectedBackend, payload.session_token);
+        const ttlMs = payload.expires_in_seconds * 1000;
+        historyUnlockTokens.set(selectedBackend, {
+          token: payload.session_token,
+          ttlMs,
+          expiresAt: Date.now() + ttlMs
+        });
         return Object.freeze({
           backend: selectedBackend, unlocked: true,
           expires_in_seconds: payload.expires_in_seconds
@@ -613,15 +636,15 @@
         if (selectedBackend !== "rust" && selectedBackend !== "python") {
           throw new Error("Unsupported HashCrypt history backend");
         }
-        const unlockToken = historyUnlockTokens.get(selectedBackend);
-        if (!unlockToken) {
+        const session = getHistoryUnlockSession(selectedBackend);
+        if (!session) {
           throw new Error("History is not unlocked for the selected backend");
         }
         let payload;
         try {
           payload = await request(
             "/api/v1/history/lock", "POST", undefined,
-            { "X-HashCrypt-Unlock-Token": unlockToken }
+            { "X-HashCrypt-Unlock-Token": session.token }
           );
         } catch (error) {
           if (error && error.status === 401) historyUnlockTokens.delete(selectedBackend);
@@ -654,7 +677,7 @@
       },
 
       isHistoryUnlocked(backend) {
-        return historyUnlockTokens.has(backend);
+        return Boolean(getHistoryUnlockSession(backend));
       },
 
       async getReports(days, backend) {
@@ -739,14 +762,15 @@
         });
         if (!params.has("limit")) params.set("limit", "25");
         if (includePlaintext === true) params.set("include_plaintext", "true");
-        const unlockToken = includePlaintext === true
-          ? historyUnlockTokens.get(selectedBackend) : null;
-        const headers = unlockToken ? { "X-HashCrypt-Unlock-Token": unlockToken } : undefined;
+        const session = includePlaintext === true
+          ? getHistoryUnlockSession(selectedBackend) : null;
+        const headers = session ? { "X-HashCrypt-Unlock-Token": session.token } : undefined;
         let payload;
         try {
           payload = await request("/api/v1/history?" + params.toString(), "GET", undefined, headers);
+          if (session) touchHistoryUnlockSession(selectedBackend);
         } catch (error) {
-          if (error && error.status === 401 && unlockToken) historyUnlockTokens.delete(selectedBackend);
+          if (error && error.status === 401 && session) historyUnlockTokens.delete(selectedBackend);
           throw error;
         }
         if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
@@ -804,14 +828,15 @@
         // The table's page-size control must not silently truncate downloads.
         params.set("limit", "1000");
         if (includePlaintext === true) params.set("include_plaintext", "true");
-        const unlockToken = includePlaintext === true
-          ? historyUnlockTokens.get(selectedBackend) : null;
-        const headers = unlockToken ? { "X-HashCrypt-Unlock-Token": unlockToken } : undefined;
+        const session = includePlaintext === true
+          ? getHistoryUnlockSession(selectedBackend) : null;
+        const headers = session ? { "X-HashCrypt-Unlock-Token": session.token } : undefined;
         let payload;
         try {
           payload = await request("/api/v1/history/export?" + params.toString(), "GET", undefined, headers);
+          if (session) touchHistoryUnlockSession(selectedBackend);
         } catch (error) {
-          if (error && error.status === 401 && unlockToken) historyUnlockTokens.delete(selectedBackend);
+          if (error && error.status === 401 && session) historyUnlockTokens.delete(selectedBackend);
           throw error;
         }
         if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||

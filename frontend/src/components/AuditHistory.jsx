@@ -24,8 +24,27 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
   const [showPlaintext, setShowPlaintext] = useState(false);
 
   useEffect(() => {
-    setUnlocked(Boolean(adapter && backend && adapter.isHistoryUnlocked?.(backend)));
+    if (!adapter || !backend) {
+      setUnlocked(false);
+      setShowPlaintext(false);
+      return undefined;
+    }
+    const syncUnlockState = () => {
+      const active = Boolean(adapter.isHistoryUnlocked?.(backend));
+      setUnlocked((current) => current === active ? current : active);
+      if (!active) setShowPlaintext(false);
+    };
     setShowPlaintext(false);
+    syncUnlockState();
+    const timer = window.setInterval(syncUnlockState, 5000);
+    const onVisibilityChange = () => {
+      if (!document.hidden) syncUnlockState();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [adapter, backend]);
 
   const loadHistory = async (event) => {
