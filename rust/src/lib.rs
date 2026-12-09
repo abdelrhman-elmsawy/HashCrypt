@@ -728,7 +728,7 @@ pub fn verify_md5crypt_candidate(candidate: &str, target: &str) -> Result<bool> 
     let actual = md5crypt_checksum(candidate.as_bytes(), fields[2].as_bytes());
     let expected = fields[3].as_bytes();
     Ok(actual.len() == expected.len()
-        && actual.as_bytes().iter().zip(expected).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0)
+        && actual.as_bytes().iter().zip(expected).fold(0u8, |diff, (a, b)| diff | (*a ^ *b)) == 0)
 }
 
 /// Search one MD5-crypt target using the bounded adaptive candidate budget.
