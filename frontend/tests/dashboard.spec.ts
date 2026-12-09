@@ -784,8 +784,10 @@ test("unlocks, reveals and locks encrypted audit history through the session tok
   });
 
   await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Audit History" })).toBeVisible();
   await page.getByLabel("Encryption passphrase").fill("correct-history-passphrase");
+  await expect(page.getByRole("button", { name: "Unlock history" })).toBeEnabled();
   await page.getByRole("button", { name: "Unlock history" }).click();
   const reveal = page.getByLabel("Reveal recovered values and include them in JSON export");
   await expect(reveal).toBeVisible();
@@ -820,7 +822,9 @@ test("re-locks the history UI when the backend expires an unlock session", async
   });
 
   await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
   await page.getByLabel("Encryption passphrase").fill("correct-history-passphrase");
+  await expect(page.getByRole("button", { name: "Unlock history" })).toBeEnabled();
   await page.getByRole("button", { name: "Unlock history" }).click();
   const reveal = page.getByLabel("Reveal recovered values and include them in JSON export");
   await expect(reveal).toBeVisible();
