@@ -332,6 +332,7 @@ test("supports keyboard-operable mobile navigation and Escape dismissal", async 
   await expect(page).toHaveURL(/#hash-analysis$/);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(sidebar).toBeHidden();
+  await expect(toggle).toBeFocused();
 });
 
 
