@@ -552,7 +552,8 @@ pub fn reports(connection: &Connection, days: usize) -> Result<AuditReport> {
         let recovered: i64 = row.get(2)?;
         Ok(ReportAlgorithm {
             algorithm, passes, recovered, failed: (passes - recovered).max(0),
-            attempts: row.get(3)?, average_elapsed: row.get(4)?, average_rate: row.get(5)?,
+            attempts: row.get(3)?, average_elapsed: (row.get::<_, f64>(4)? * 1000.0).round() / 1000.0,
+            average_rate: (row.get::<_, f64>(5)? * 100.0).round() / 100.0,
             peak_rate: row.get(6)?,
             success_rate: if passes > 0 { (recovered as f64 / passes as f64 * 100.0 * 10.0).round() / 10.0 } else { 0.0 },
         })
