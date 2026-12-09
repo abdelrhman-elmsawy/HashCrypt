@@ -96,3 +96,10 @@ The latest GitHub Actions CI run [47984275863](https://github.com/abdelrhman-elm
 - Astro now provides the Flask dashboard's dark/light theme choice, using the same `hashcrypt-theme` local-storage key and dark as the default. A small head script restores the saved selection before React hydration; storage access failures are safely ignored.
 - The dashboard color palette is tokenized for both themes. The accessible toggle updates its label and pressed state, and the compact mobile toolbar hides the redundant breadcrumb to preserve narrow-screen layout.
 - Playwright verifies theme selection persists across reloads. CI run [48235013927](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48235013927) passed all 11/11 jobs, including Astro desktop/mobile browser tests, Rust on Windows and Ubuntu, Python 3.9–3.13, Windows compatibility, and source/wheel builds.
+
+## Remaining dashboard migration gap — Hashlist and Python job creation
+
+- The Flask dashboard exposes an audit-mode switch for single-target and hashlist workflows, accepts mixed-format hashlist input, and starts the Python worker through `/hashlist` or `/crack`.
+- Astro `AuditJobs` currently creates only single-target Rust `/api/v1/jobs` jobs. Its `PythonSession` component observes and controls an already-running legacy Python session but does not expose a start form.
+- The Rust CLI/library already parses and searches mixed-format hashlists, including salted and bounded adaptive/encoded targets. The current Axum async job API and checkpoint model are single-target, so this CLI capability is not yet available through Astro's job lifecycle.
+- Remaining migration work: define a versioned hashlist job contract, expose bounded Python and Rust start/progress/control/checkpoint behavior, add the Astro single-target/hashlist mode and trusted hashlist input flow, and test mixed, salted, adaptive, malformed, and over-limit cases. Do not mark Flask-to-Astro migration complete until this parity gap is closed.
