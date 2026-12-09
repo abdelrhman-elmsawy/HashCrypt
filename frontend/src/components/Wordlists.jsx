@@ -47,7 +47,12 @@ export default function Wordlists({ adapter, onImport, onClear, currentWordlist 
     try {
       if (file.size === 0) throw new Error("The selected wordlist is empty.");
       if (file.size > MAX_BYTES) throw new Error("Wordlists are limited to 10 MiB.");
-      const decoded = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      let decoded;
+      try {
+        decoded = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      } catch {
+        throw new Error("The wordlist could not be read. Please use a valid UTF-8 text file.");
+      }
       const entries = parseWordlist(decoded);
       onImport({ name: file.name, entries, bytes: file.size, content: decoded });
       setPendingUpload({ name: file.name, content: decoded });
