@@ -2763,8 +2763,9 @@ mod tests {
     fn wordlist_library_uses_application_data_directory_not_legacy_database_parent() {
         let directory = tempfile::tempdir().unwrap();
         let root = wordlist_root_at(directory.path()).unwrap();
-        assert_eq!(root, directory.path().join("dashboard_uploads").canonicalize().unwrap());
-        assert!(root.starts_with(directory.path()));
+        let canonical_data = directory.path().canonicalize().unwrap();
+        assert_eq!(root, canonical_data.join("dashboard_uploads").canonicalize().unwrap());
+        assert!(root.starts_with(&canonical_data));
     }
 
     #[test]
