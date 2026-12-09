@@ -52,6 +52,7 @@ test("expands mutation candidates through the shared API and loads them into an 
     }) });
   });
   await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
   const mutation = page.locator(".mutation-workspace");
   await expect(mutation.getByRole("heading", { name: "Mutation" })).toBeVisible();
   await mutation.getByLabel("Input words").fill("alpha\nbeta");
@@ -70,6 +71,7 @@ test("announces mutation API validation errors without losing the input list", a
     body: JSON.stringify({ api_version: 1, error: "mutation expansion exceeds the 100-candidate safety limit" })
   }));
   await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
   const mutation = page.locator(".mutation-workspace");
   await mutation.getByLabel("Input words").fill("alpha\nbeta");
   await mutation.getByRole("button", { name: "Expand candidates" }).click();
