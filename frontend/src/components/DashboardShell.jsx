@@ -4,7 +4,7 @@ import AuditHistory from "./AuditHistory.jsx";
 import Wordlists from "./Wordlists.jsx";
 import MutationWorkspace from "./MutationWorkspace.jsx";
 import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2, Sparkles } from "lucide-react";
-const navigation = [{ label: "Overview", icon: Gauge, active: true, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Mutation", icon: Sparkles, href: "#mutation" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }];
+const navigation = [{ label: "Overview", icon: Gauge, active: true, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Mutation", icon: Sparkles, href: "#mutation" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }, { label: "Changelog", icon: History, href: "/changelog" }];
 export default function DashboardShell() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const mobileNavTriggerRef = useRef(null);
