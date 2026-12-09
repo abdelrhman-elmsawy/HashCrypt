@@ -4710,7 +4710,9 @@ def t_dashboard_input_uploads():
                       and started_payload.get("backend") == "python"
                       and started_payload.get("started") is True
                       and live_session.get("status") == "completed"
-                      and live_session.get("found") is True,
+                      and live_session.get("found") is True
+                      and live_session.get("target_count") == 1
+                      and live_session.get("match_count") == 1,
                       f"start={started.status_code}, session={live_session!r}")
                 rejected = client.post(
                     "/api/v1/session/start",
