@@ -2,6 +2,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use digest::Digest;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
+use argon2::{Algorithm as Argon2Algorithm, Argon2, Params as Argon2Params, Version as Argon2Version};
 use scrypt::{password_hash::{phc::PasswordHash, PasswordVerifier}, Params as ScryptParams, Scrypt};
 
 use anyhow::{anyhow, Result};
@@ -183,6 +184,41 @@ fn scrypt_parameters(target: &str) -> Result<(PasswordHash, ScryptParams)> {
     Ok((parsed, params))
 }
 
+fn argon2_parameters(
+    target: &str,
+) -> Result<(PasswordHash, Argon2Algorithm, Argon2Version, Argon2Params)> {
+    if !target.is_ascii() || target.len() > 1_024 {
+        return Err(anyhow!("Argon2 target must be an ASCII PHC string no longer than 1024 bytes"));
+    }
+    let parsed = PasswordHash::new(target)
+        .map_err(|_| anyhow!("invalid Argon2 PHC target"))?;
+    let algorithm = match parsed.algorithm.as_str() {
+        "argon2id" => Argon2Algorithm::Argon2id,
+        "argon2i" => Argon2Algorithm::Argon2i,
+        "argon2d" => Argon2Algorithm::Argon2d,
+        _ => return Err(anyhow!("unsupported Argon2 PHC variant")),
+    };
+    let version = match parsed.version.unwrap_or(19) {
+        16 => Argon2Version::V0x10,
+        19 => Argon2Version::V0x13,
+        _ => return Err(anyhow!("unsupported Argon2 version")),
+    };
+    let params = Argon2Params::try_from(&parsed)
+        .map_err(|_| anyhow!("invalid Argon2 PHC parameters"))?;
+    if !(1..=3).contains(&params.t_cost())
+        || !(1..=65_536).contains(&params.m_cost())
+        || !(1..=4).contains(&params.p_cost())
+    {
+        return Err(anyhow!("Argon2 work factors exceed supported bounds (t 1-3, m 1-65536 KiB, p 1-4)"));
+    }
+    let salt_len = parsed.salt.as_ref().map(|salt| salt.len()).unwrap_or(0);
+    let output_len = parsed.hash.as_ref().map(|hash| hash.as_bytes().len()).unwrap_or(0);
+    if !(8..=64).contains(&salt_len) || !(16..=64).contains(&output_len) {
+        return Err(anyhow!("Argon2 salt or derived-key length is outside supported bounds"));
+    }
+    Ok((parsed, algorithm, version, params))
+}
+
 pub(crate) fn validate_target(algorithm: &str, target: &str) -> Result<()> {
     match algorithm {
         "joomla_md5" => {
@@ -274,6 +310,7 @@ pub(crate) fn validate_target(algorithm: &str, target: &str) -> Result<()> {
             pbkdf2_mcf_parameters(algorithm, target)?;
         }
         "scrypt" => { scrypt_parameters(target)?; }
+        "argon2" => { argon2_parameters(target)?; }
         _ => return Err(anyhow!("unsupported encoded Rust format: {algorithm}")),
     }
     Ok(())
@@ -408,6 +445,14 @@ pub(crate) fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -
                 return Ok(false);
             }
             Ok(Scrypt::default().verify_password(candidate.as_bytes(), &parsed).is_ok())
+        }
+        "argon2" => {
+            let (parsed, algorithm, version, params) = argon2_parameters(target)?;
+            if candidate.len() > 512 {
+                return Ok(false);
+            }
+            Ok(Argon2::new(algorithm, version, params)
+                .verify_password(candidate.as_bytes(), &parsed).is_ok())
         }
         "pbkdf2_sha1" | "pbkdf2_sha256" | "pbkdf2_sha512" => {
             let (rounds, salt, expected) = pbkdf2_mcf_parameters(algorithm, target)?;
