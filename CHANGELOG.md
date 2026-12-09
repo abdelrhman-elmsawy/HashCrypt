@@ -26,7 +26,7 @@ All notable HashCrypt changes are documented here.
 - Synchronized the launch roadmap, security support policy, and Python/Rust parity documentation with the published v2.4.0 release and verified CI evidence.
 
 ### Added
-- Added an Astro benchmark workspace backed by the bounded Python benchmark endpoint, with explicit Rust-unavailable messaging and no audit-history persistence.
+- Added bounded Rust `/api/v1/benchmark` support and enabled the Astro benchmark workspace for raw digest algorithms on both Python and Rust without audit-history persistence.
 - Added shared versioned audit reports for Python and Rust, including all-time algorithm comparisons and gap-filled 7/30/90-day UTC activity trends.
 - Added an Astro Audit Analytics workspace with selectable reporting periods, summary metrics, daily activity visualization, and accessible data tables.
 - Added a safe Python live-session API and Astro workspace for progress, speed, ETA, validated checkpoint metadata, pause/resume/stop, and restart checkpoint recovery through the existing same-origin Flask controls.
