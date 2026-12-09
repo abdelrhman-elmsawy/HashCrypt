@@ -559,6 +559,18 @@ test("reuses an imported wordlist to prepare an interrupted-job resume", async (
 
 test("renders and filters Rust audit history without exposing plaintext", async ({ page }) => {
   await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, formats: [
+      ...formats.formats,
+      { name: "krb5tgs", label: "Kerberos 5 TGS-REP", family: "kerberos",
+        mode: "encoded", supports_hashing: false, identifiable: false,
+        candidate_search: true, supports_hashlist: true },
+      { name: "wpa_eapol", label: "WPA EAPOL (22000)", family: "wpa",
+        mode: "encoded", supports_hashing: false, identifiable: false,
+        candidate_search: true, supports_hashlist: true }
+    ] })
+  }));
   const historyRequests = [];
   await page.route("**/api/v1/history**", async (route) => {
     historyRequests.push(new URL(route.request().url()));
@@ -574,12 +586,16 @@ test("renders and filters Rust audit history without exposing plaintext", async 
   await expect(page.getByRole("heading", { name: "Audit History" })).toBeVisible();
   await expect(page.getByText("abc123")).toBeVisible();
   await expect(page.getByText("secret-value")).toHaveCount(0);
-  await page.locator(".history-workspace").getByLabel("Algorithm").selectOption("sha256");
+  const algorithmFilter = page.locator(".history-workspace").getByLabel("Algorithm");
+  await expect(algorithmFilter.locator('option[value="krb5tgs"]')).toHaveCount(1);
+  await expect(algorithmFilter.locator('option[value="wpa_eapol"]')).toHaveCount(1);
+  await expect(algorithmFilter.locator('option[value="yescrypt"]')).toHaveCount(0);
+  await algorithmFilter.selectOption("krb5tgs");
   await page.getByLabel("Result").selectOption("recovered");
   await page.getByLabel("Target hash contains").fill("abc");
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect.poll(() => historyRequests.length).toBeGreaterThan(1);
-  expect(historyRequests.at(-1).searchParams.get("algo")).toBe("sha256");
+  expect(historyRequests.at(-1).searchParams.get("algo")).toBe("krb5tgs");
   expect(historyRequests.at(-1).searchParams.get("status")).toBe("recovered");
   expect(historyRequests.at(-1).searchParams.get("q")).toBe("abc");
 });
