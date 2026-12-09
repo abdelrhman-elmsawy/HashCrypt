@@ -1206,10 +1206,9 @@ fn parse_candidate_wordlist(content: &str) -> Result<Vec<String>, (StatusCode, S
             "candidate wordlist exceeds its size limit or contains binary data".to_string()));
     }
     let mut candidates = Vec::new();
-    let mut seen = std::collections::HashSet::new();
     let mut total_bytes = 0usize;
     for line in content.lines() {
-        if line.trim().is_empty() || line.trim_start().starts_with('#') || !seen.insert(line.to_string()) {
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
             continue;
         }
         if line.as_bytes().len() > WORDLIST_MAX_ENTRY_BYTES {
