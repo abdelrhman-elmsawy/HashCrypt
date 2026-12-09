@@ -152,3 +152,10 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - Added API-adapter regression cases for wrong API versions, backend mismatches, and non-boolean discard results.
 - Added desktop/mobile Playwright coverage for queued/cancelling transition states (no start/resume/discard controls), confirmation cancellation, successful discard, and a race where the backend rejects a discard because an audit became active after the UI read.
 - This closes a narrow checkpoint-control parity gap in Astro; it does not complete the Flask-to-Astro migration. Flask remains the default full-featured dashboard, and Rust remote hosting remains **NOT READY** and loopback-only.
+
+
+## Python live-session contract hardening — 2026-12-09
+
+- The Astro backend adapter now validates Python live-session state against the shared progress/ETA contract: recognized lifecycle states, safe nonnegative counters, bounded progress percentages, nonnegative elapsed/rate/ETA metrics, worker limits, boolean match state, and consistent target/match counts.
+- Adapter regression tests reject negative or non-finite metrics, invalid worker limits, impossible progress, unknown states, malformed match flags, unsafe counters, and match counts exceeding target counts.
+- This closes a client-side validation gap; it does not complete Flask-to-Astro feature migration or make Rust remote hosting ready.

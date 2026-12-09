@@ -455,17 +455,29 @@
       async getPythonSession() {
         const payload = await request("/api/v1/session");
         const session = payload && payload.session;
+        const validStatuses = ["idle", "queued", "running", "paused", "cancelling", "completed", "interrupted", "failed"];
+        const progress = session && session.progress;
+        const count = (value) => Number.isSafeInteger(value) && value >= 0;
+        const metric = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
         if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
-            !session || typeof session.status !== "string" ||
-            !session.progress || !["completed", "total", "percent"].every((key) =>
-              Number.isFinite(session.progress[key])) ||
-            !["attempts", "elapsed_seconds", "rate_per_second"].every((key) =>
-              Number.isFinite(session[key])) ||
-            (session.eta_seconds !== null && !Number.isFinite(session.eta_seconds)) ||
-            (session.target_count !== undefined &&
-              (!Number.isInteger(session.target_count) || session.target_count < 0)) ||
-            (session.match_count !== undefined &&
-              (!Number.isInteger(session.match_count) || session.match_count < 0))) {
+            !session || !validStatuses.includes(session.status) ||
+            (session.algorithm !== null && session.algorithm !== undefined && typeof session.algorithm !== "string") ||
+            (session.mode !== null && session.mode !== undefined && typeof session.mode !== "string") ||
+            !progress || !count(progress.completed) || !count(progress.total) ||
+            progress.completed > progress.total ||
+            typeof progress.percent !== "number" || !Number.isFinite(progress.percent) ||
+            progress.percent < 0 || progress.percent > 100 ||
+            !count(session.attempts) || !metric(session.elapsed_seconds) ||
+            !metric(session.rate_per_second) ||
+            (session.eta_seconds !== null && !count(session.eta_seconds)) ||
+            (session.workers !== null && session.workers !== undefined &&
+              (!Number.isSafeInteger(session.workers) || session.workers < 1 || session.workers > 16)) ||
+            typeof session.found !== "boolean" ||
+            (session.error !== null && session.error !== undefined && typeof session.error !== "string") ||
+            (session.target_count !== undefined && !count(session.target_count)) ||
+            (session.match_count !== undefined && !count(session.match_count)) ||
+            (session.target_count !== undefined && session.match_count !== undefined &&
+              session.match_count > session.target_count)) {
           throw new Error("HashCrypt Python session response has an invalid shape");
         }
         return Object.freeze({

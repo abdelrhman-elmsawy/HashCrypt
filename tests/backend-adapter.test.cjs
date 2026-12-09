@@ -460,6 +460,33 @@ test("Python live session adapter validates metrics, checkpoints and lifecycle c
     })
   });
   await assert.rejects(malformed.getPythonSession(), /invalid shape/);
+
+  const validSession = {
+    status: "running", algorithm: "sha256", mode: "dictionary",
+    progress: { completed: 5, total: 20, percent: 25 },
+    attempts: 5, elapsed_seconds: 2.5, rate_per_second: 2,
+    eta_seconds: 7, workers: 1, found: false, error: null,
+    target_count: 1, match_count: 0
+  };
+  const invalidSessions = [
+    { ...validSession, elapsed_seconds: -1 },
+    { ...validSession, rate_per_second: Number.POSITIVE_INFINITY },
+    { ...validSession, eta_seconds: -1 },
+    { ...validSession, workers: 0 },
+    { ...validSession, workers: 17 },
+    { ...validSession, found: "false" },
+    { ...validSession, status: "unknown" },
+    { ...validSession, progress: { completed: 21, total: 20, percent: 105 } },
+    { ...validSession, progress: { completed: 5, total: 20, percent: -1 } },
+    { ...validSession, attempts: Number.MAX_SAFE_INTEGER + 1 },
+    { ...validSession, target_count: 1, match_count: 2 }
+  ];
+  for (const invalidSession of invalidSessions) {
+    const invalidAdapter = createBackendAdapter({
+      fetchImpl: fakeFetch({ api_version: 1, backend: "python", session: invalidSession })
+    });
+    await assert.rejects(invalidAdapter.getPythonSession(), /invalid shape/);
+  }
 });
 
 test("runs bounded Python and Rust benchmarks through the shared adapter", async () => {
