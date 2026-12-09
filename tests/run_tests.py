@@ -4275,15 +4275,36 @@ def t_dashboard_formats_and_clear_history():
             }
             encoded_format = v1_formats.get("pbkdf2_sha256", {})
             check("v1 catalog separates candidate search from digest generation",
-                  encoded_format.get("candidate_search") is True
+                  encoded_format.get("identifiable") is True
+                  and encoded_format.get("candidate_search") is True
                   and encoded_format.get("supports_hashing") is False
                   and encoded_format.get("supports_hashlist") is False
                   and encoded_format.get("hashlist_target_limit") is None
                   and encoded_format.get("candidate_limit")
                   == cracker.MAX_ADAPTIVE_CANDIDATES)
+            recognition_only = {
+                name: v1_formats.get(name, {})
+                for name in (
+                    "yescrypt", "kerberos5_tgs_rep", "kerberos5_as_rep",
+                    "apr1", "scram_sha256", "ms_cache2", "mysql41",
+                    "ntlm_hash_pair",
+                )
+            }
+            check("Python catalog exposes recognition-only formats without search or hashing",
+                  all(item.get("mode") == "identify"
+                      and item.get("identifiable") is True
+                      and item.get("candidate_search") is False
+                      and item.get("supports_hashing") is False
+                      and item.get("supports_hashlist") is False
+                      and item.get("hashlist_target_limit") is None
+                      and item.get("candidate_limit") is None
+                      for item in recognition_only.values())
+                  and len(recognition_only) == 8
+                  and all(item for item in recognition_only.values()))
             salted_format = v1_formats.get("sha256_pass_salt", {})
             check("Python catalog advertises supported single-format salted hashlists",
-                  salted_format.get("candidate_search") is True
+                  salted_format.get("identifiable") is False
+                  and salted_format.get("candidate_search") is True
                   and salted_format.get("supports_hashing") is True
                   and salted_format.get("supports_hashlist") is True
                   and salted_format.get("hashlist_target_limit") == hashlist.MAX_HASHES
