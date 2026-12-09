@@ -835,6 +835,10 @@ test("re-locks the history UI when the backend expires an unlock session", async
 
 test("clears audit history only after explicit confirmation", async ({ page }) => {
   await mockApi(page);
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...jobs, jobs: [] })
+  }));
   let clearCalls = 0;
   await page.route("**/api/v1/history/clear", async (route) => {
     expect(route.request().method()).toBe("POST");
