@@ -155,6 +155,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
         </div>}
       </div>
     </section>
+    {stats && <p className="history-summary-note">All-time totals across saved audit records. Filters below change the table and exports, not these summary totals.</p>}
     {stats && <div className="history-stats">
       <article className="panel metric"><div className="metric-label">Total sessions</div><div className="metric-value">{stats.sessions ?? "—"}</div></article>
       <article className="panel metric"><div className="metric-label">Recovered</div><div className="metric-value">{stats.recovered ?? "—"}</div></article>
