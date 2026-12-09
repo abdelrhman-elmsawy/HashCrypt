@@ -2,7 +2,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use digest::Digest;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
-use scrypt::{password_hash::{PasswordHash, PasswordVerifier}, Params as ScryptParams, Scrypt};
+use scrypt::{password_hash::{phc::PasswordHash, PasswordVerifier}, Params as ScryptParams, Scrypt};
 
 use anyhow::{anyhow, Result};
 
@@ -158,7 +158,7 @@ fn pbkdf2_mcf_parameters(
     Ok((rounds, salt, checksum))
 }
 
-fn scrypt_parameters(target: &str) -> Result<(PasswordHash<'_>, ScryptParams)> {
+fn scrypt_parameters(target: &str) -> Result<(PasswordHash, ScryptParams)> {
     if !target.is_ascii() || target.len() > 512 {
         return Err(anyhow!("scrypt target must be an ASCII PHC string no longer than 512 bytes"));
     }
@@ -175,7 +175,7 @@ fn scrypt_parameters(target: &str) -> Result<(PasswordHash<'_>, ScryptParams)> {
     {
         return Err(anyhow!("scrypt work factors exceed supported bounds (ln 1-16, r 1-8, p 1-2)"));
     }
-    let salt_len = parsed.salt.as_ref().map(|salt| salt.as_str().len()).unwrap_or(0);
+    let salt_len = parsed.salt.as_ref().map(|salt| salt.len()).unwrap_or(0);
     let output_len = parsed.hash.as_ref().map(|hash| hash.as_bytes().len()).unwrap_or(0);
     if !(8..=128).contains(&salt_len) || !(16..=64).contains(&output_len) {
         return Err(anyhow!("scrypt salt or derived-key length is outside supported bounds"));
