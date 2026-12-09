@@ -277,6 +277,28 @@ struct JobSearchRequest {
     max_candidates: Option<usize>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+struct HashlistJobRequest {
+    hashlist_wordlist_id: String,
+    wordlist_id: String,
+    #[serde(default)]
+    default_algorithm: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct HashlistCheckpointMatch {
+    algorithm: String,
+    target: String,
+    candidate_index: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct HashlistCheckpointData {
+    targets: Vec<hashcrypt_rs::HashTarget>,
+    #[serde(default)]
+    matches: Vec<HashlistCheckpointMatch>,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum JobStatus {
@@ -327,6 +349,8 @@ struct JobStatusResponse {
     attempts: usize,
     matched: bool,
     matched_candidate: Option<String>,
+    target_count: usize,
+    matched_count: usize,
     elapsed_seconds: Option<f64>,
     rate_per_second: Option<f64>,
     eta_seconds: Option<u64>,
@@ -345,6 +369,8 @@ struct JobRecord {
     started_at: Instant,
     attempts_at_start: usize,
     matched: Option<hashcrypt_rs::HashMatch>,
+    targets: Vec<hashcrypt_rs::HashTarget>,
+    matches: Vec<hashcrypt_rs::HashMatch>,
     status: JobStatus,
     error: Option<String>,
 }
@@ -409,6 +435,8 @@ struct V1Job {
     progress: V1JobProgress,
     attempts: i64,
     matched: bool,
+    target_count: i64,
+    matched_count: i64,
     elapsed_seconds: Option<f64>,
     rate_per_second: Option<f64>,
     eta_seconds: Option<u64>,
