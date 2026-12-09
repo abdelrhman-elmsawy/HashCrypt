@@ -4145,10 +4145,15 @@ def t_webapp_checkpoint_api():
                 webapp._job_lock.release()
             return original_save(path, saved_payload)
         checkpoint_store.save_checkpoint = observe_checkpoint_lock
+        with webapp._job_lock:
+            previous_state = webapp._job.get("state")
+            webapp._job["state"] = "running"
         try:
             webapp._save_dashboard_checkpoint(payload["config"], "dictionary", 0, 1)
         finally:
             checkpoint_store.save_checkpoint = original_save
+            with webapp._job_lock:
+                webapp._job["state"] = previous_state
         check("dashboard checkpoint persistence is serialized with job lifecycle changes",
               lock_observations == [False])
         discarded = client.post("/discard-checkpoint")
