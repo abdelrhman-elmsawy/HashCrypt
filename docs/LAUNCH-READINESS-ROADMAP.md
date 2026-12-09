@@ -10,7 +10,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- The latest direct-to-main integration commit is `1cfa7c180c83471ed71f2b063c63221feac55c4c`. CI run [48425722910](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48425722910) completed successfully across all 11 jobs: Astro desktop/mobile browser tests, Python 3.9–3.13, Windows compatibility on Python 3.9/3.13, Rust on Windows/Ubuntu, and source/wheel builds. This verifies the Python/Rust data-directory alignment and the Windows path regression fix.
+- The latest direct-to-main integration commit is `d394a295d9acba90c8bc4c2bb943957beba71ed5`. CI run [48433280053](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48433280053) passed all 11 jobs: Astro desktop/mobile browser tests, Python 3.9–3.13, Windows compatibility on Python 3.9/3.13, Rust on Windows/Ubuntu, and source/wheel builds. CodeQL run [48433280024](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48433280024) also succeeded. Portable builds and clean-runner verification passed on Windows/Linux in run [48433280023](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48433280023); release publication was skipped because this was not a release-tagged commit.
 - No pull requests are currently open. Continue to integrate verified changes directly to `main`; do not force-update the branch or bypass failed checks.
 - Astro is now the production dashboard shell staged and served by Flask, with the legacy Flask template retained only as a fallback when Astro assets are unavailable. This runtime migration does not mean every legacy workflow or backend/storage operation has reached full parity.
 - The v2.4.0 release-source CI run `47984275863` passed all 11 jobs on commit `2f05d7be73ccd977d26035394d0d8ead54013966`: Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile Playwright tests, legacy-crypto boundary validation, source/wheel builds, and release metadata checks. This CI guard is not a CodeQL scan and does not establish that any CodeQL alerts were closed or resolved.
@@ -260,3 +260,29 @@ Before reconsidering remote hosting, produce and independently review a deployme
 - Decision: do not convert or overwrite either backend's existing checkpoints, and do not claim cross-backend checkpoint portability. Backend selection must remain unavailable until the product defines whether it promises same-backend resume only or genuine cross-backend resume, then implements an explicit versioned adapter/migration with integrity checks and non-destructive compatibility tests.
 - Remaining parity gaps to resolve: a unified lifecycle/capability contract for inspect, pause, resume, cancel, and discard; consistent persistence guarantees and crash windows; explicit handling of missing/changed candidate sources; and regression tests for restart recovery, malformed/tampered metadata, and non-destructive handling of legacy checkpoints.
 - This is an investigation and design decision, not completion of checkpoint parity. Rust remote hosting remains **NOT READY** and loopback-only.
+
+## Flask-to-Astro operational workflow inventory — 2026-12-10
+
+The legacy dashboard template and its browser controller were compared against the Astro production shell, React workspaces, shared backend adapter, and Playwright coverage.
+
+| Legacy dashboard responsibility | Astro owner | Verification present |
+|---|---|---|
+| Hash identification, digest calculation, format catalog, theme, navigation and security status | `DashboardShell` | Identify/hash API tests, theme persistence, keyboard/mobile navigation, capability and connection-state tests |
+| Single-target Python audit, hashlist audit, dictionary/brute-force settings, mutation rules, pause/resume/stop, saved Python checkpoint actions | `PythonSession` | Python live-session, start-from-wordlist, mixed hashlist, queued/cancelling controls, checkpoint resume/discard and conflict tests |
+| Rust async-job create/list/detail, hashlist jobs, pause/resume/cancel and exact-candidate checkpoint resume | `AuditJobs` | Rust job creation, hashlist creation, detail/control, live metrics, capability-gating and exact-candidate resume tests |
+| Import, preview, save, list, load and delete wordlists | `Wordlists` | Local import, server library CRUD, malformed/oversized/binary input tests |
+| Mutation candidate expansion and transfer into audit workflows | `MutationWorkspace` | Mutation success, validation-error and candidate-transfer tests |
+| Audit filters, encrypted-value unlock/lock, clear, CSV and JSON export | `AuditHistory` | Python/Rust history filters, unlock expiry, plaintext gating, confirmation, JSON and spreadsheet-safe CSV tests |
+| Daily/algorithm reporting | `Analytics` | Report periods, chart data and invalid date-range error-path tests |
+| Non-persistent synthetic benchmark | `Benchmark` | Python and Rust benchmark tests, including bounded algorithms and no audit-history writes |
+
+The inventory confirms that every major user-facing dashboard section has an Astro counterpart and that targeted browser coverage exists for the listed workflows. It is not a claim that all backend semantics are interchangeable or that every packaged operating mode has complete end-to-end parity. The legacy Flask template remains a fallback when Astro assets are not staged; packaged production builds stage and serve the Astro application.
+
+### Remaining migration gates
+
+- Keep the user-facing backend switch unavailable. The adapter reports backend capabilities and the UI gates actions accordingly; do not present Rust as feature-complete or bypass the local-only security model.
+- Complete packaged end-to-end scenario coverage for saved-data continuity across Python and Rust operation, including wordlist library, audit history, encrypted-history unlock, checkpoint recovery, cancel/pause transitions, and restart behavior.
+- Keep checkpoint resume same-backend only. Python dashboard checkpoints and Rust job checkpoints are different schemas and candidate-source models; no cross-backend conversion is implemented or promised.
+- Keep Rust remote hosting **NOT READY** and loopback-only. A user-facing backend switch or remote deployment must not be added until the separate security and capability gates are met.
+
+This inventory narrows the remaining Flask-to-Astro work from missing top-level screens to backend-mode, storage, lifecycle and packaged-workflow parity. It does not close the migration item by itself.
