@@ -849,7 +849,7 @@ test("exports filtered audit history as spreadsheet-safe CSV", async ({ page }) 
   await mockApi(page);
   await page.route("**/api/v1/history/export**", async (route) => {
     expect(route.request().method()).toBe("GET");
-    expect(route.request().url()).toContain("limit=25");
+    expect(route.request().url()).toContain("limit=1000");
     await route.fulfill({
       status: 200, contentType: "application/json",
       body: JSON.stringify({
