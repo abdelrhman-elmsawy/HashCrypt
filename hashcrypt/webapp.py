@@ -2446,6 +2446,34 @@ else:
         return result
 
 
+    @app.route("/api/v1/reports")
+    def api_v1_reports():
+        try:
+            days = int(request.args.get("days", "30"))
+        except (TypeError, ValueError):
+            return jsonify(api_version=1, error="report period must be 7, 30, or 90 days"), 400
+        if days not in (7, 30, 90):
+            return jsonify(api_version=1, error="report period must be 7, 30, or 90 days"), 400
+        db = None
+        try:
+            db = storage.AuditDB()
+            report = db.reports(days=days)
+        except Exception:
+            app.logger.exception("Versioned audit reports query failed")
+            return jsonify(api_version=1, error="audit reports are temporarily unavailable"), 503
+        finally:
+            if db is not None:
+                try:
+                    db.close()
+                except Exception:
+                    app.logger.exception("Versioned audit reports database close failed")
+                    return jsonify(api_version=1, error="audit reports are temporarily unavailable"), 503
+        response = jsonify(api_version=1, backend="python", report=report)
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
     @app.route("/api/v1/history")
     def api_v1_history():
         options, error = _history_options()
