@@ -4725,7 +4725,10 @@ def t_dashboard_input_uploads():
                 hashlist_saved_response = client.post(
                     "/api/v1/wordlists",
                     json={"name": "targets.txt",
-                          "content": "md5:" + hashlib.md5(b"alpha").hexdigest() + "\n"},
+                          "content": (
+                              "md5:" + hashlib.md5(b"alpha").hexdigest() + "\n"
+                              + "sha256:" + hashlib.sha256(b"beta").hexdigest() + "\n"
+                          )},
                     headers=origin,
                 )
                 hashlist_saved = hashlist_saved_response.get_json() or {}
@@ -4756,11 +4759,13 @@ def t_dashboard_input_uploads():
                       and hashlist_started.status_code == 202
                       and hashlist_payload.get("api_version") == 1
                       and hashlist_payload.get("backend") == "python"
-                      and hashlist_payload.get("target_count") == 1
+                      and hashlist_payload.get("target_count") == 2
+                      and hashlist_payload.get("algorithms") == ["md5", "sha256"]
                       and hashlist_session.get("mode") == "hashlist"
                       and hashlist_session.get("status") == "completed"
                       and hashlist_session.get("found") is True
-                      and hashlist_session.get("match_count") == 1,
+                      and hashlist_session.get("target_count") == 2
+                      and hashlist_session.get("match_count") == 2,
                       f"start={hashlist_started.status_code}, session={hashlist_session!r}")
                 same_input = client.post(
                     "/api/v1/session/hashlist/start",
