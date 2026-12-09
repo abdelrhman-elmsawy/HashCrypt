@@ -2844,6 +2844,20 @@ mod tests {
         assert_eq!(wpa_eapol["supports_hashlist"], true);
         assert_eq!(wpa_eapol["hashlist_target_limit"], 128);
         assert_eq!(wpa_eapol["candidate_limit"], 128);
+        for (name, label) in [
+            ("krb5tgs", "Kerberos 5 TGS-REP (etype 23)"),
+            ("krb5asrep", "Kerberos 5 AS-REP (etype 23)"),
+        ] {
+            let kerberos = formats.iter().find(|item| item["name"] == name).unwrap();
+            assert_eq!(kerberos["label"], label);
+            assert_eq!(kerberos["family"], "kerberos");
+            assert_eq!(kerberos["mode"], "encoded");
+            assert_eq!(kerberos["supports_hashing"], false);
+            assert_eq!(kerberos["candidate_search"], true);
+            assert_eq!(kerberos["supports_hashlist"], true);
+            assert_eq!(kerberos["hashlist_target_limit"], 128);
+            assert_eq!(kerberos["candidate_limit"], 128);
+        }
         let argon2 = formats.iter().find(|item| item["name"] == "argon2").unwrap();
         assert_eq!(argon2["label"], "Argon2 (id/i/d)");
         assert_eq!(argon2["mode"], "encoded");
