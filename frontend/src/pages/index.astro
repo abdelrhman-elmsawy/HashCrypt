@@ -11,6 +11,14 @@ const apiBaseUrl = import.meta.env.PUBLIC_HASHCRYPT_API_URL || "";
     <meta name="theme-color" content="#080d12" />
     <meta name="description" content="HashCrypt security auditing workspace." />
     <title>HashCrypt — Security Operations</title>
+    <script is:inline>
+      try {
+        const savedTheme = localStorage.getItem("hashcrypt-theme");
+        if (savedTheme === "light" || savedTheme === "dark") {
+          document.documentElement.dataset.theme = savedTheme;
+        }
+      } catch (_) {}
+    </script>
   </head>
   <body data-api-base-url={apiBaseUrl}>
     <script is:inline src="/backend-adapter.js"></script>
