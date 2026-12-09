@@ -1979,11 +1979,8 @@ async fn api_v1_create_hashlist_job(
         .map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
     verify_hashlist_targets(&targets, candidates.len())
         .map_err(|(status, error)| api_v1_error(status, error))?;
-    let checkpoint_data = HashlistCheckpointData { targets: targets.clone(), matches: Vec::new() };
-    let target_snapshot = serde_json::to_string(&checkpoint_data)
-        .map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     let response = insert_job(
-        "hashlist".to_string(), target_snapshot, None, candidates, 0, 0, None,
+        "hashlist".to_string(), "hashlist".to_string(), None, candidates, 0, 0, None,
         targets, Vec::new(),
     ).await.map_err(versioned_job_error)?;
     Ok(Json(response))
@@ -2964,6 +2961,29 @@ mod tests {
             .count();
         assert_eq!(successful, 1);
         assert_eq!(fs::read_dir(directory.path()).unwrap().count(), WORDLIST_MAX_FILES);
+    }
+
+    #[test]
+    fn async_hashlist_limits_enforce_salted_adaptive_and_encoded_caps() {
+        let salted = vec![hashcrypt_rs::HashTarget {
+            algorithm: "md5_pass_salt".to_string(),
+            target: format!("salt:{}", "0".repeat(32)),
+        }; 129];
+        assert_eq!(verify_hashlist_targets(&salted, 250_000).unwrap_err().0, StatusCode::BAD_REQUEST);
+
+        let adaptive = vec![hashcrypt_rs::HashTarget {
+            algorithm: "bcrypt".to_string(),
+            target: "$2b$12$invalid-placeholder-target".to_string(),
+        }];
+        assert!(verify_hashlist_targets(&adaptive, 128).is_ok());
+        assert_eq!(verify_hashlist_targets(&adaptive, 129).unwrap_err().0, StatusCode::BAD_REQUEST);
+
+        let encoded = vec![hashcrypt_rs::HashTarget {
+            algorithm: "argon2".to_string(),
+            target: "$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$ZGF0YQ".to_string(),
+        }];
+        assert!(verify_hashlist_targets(&encoded, 128).is_ok());
+        assert_eq!(verify_hashlist_targets(&encoded, 129).unwrap_err().0, StatusCode::BAD_REQUEST);
     }
 
     #[test]
