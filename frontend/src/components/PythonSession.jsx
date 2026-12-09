@@ -17,6 +17,12 @@ export default function PythonSession({ adapter, backend }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [wordlists, setWordlists] = useState([]);
+  const [startHash, setStartHash] = useState("");
+  const [startAlgorithm, setStartAlgorithm] = useState("sha256");
+  const [selectedWordlistId, setSelectedWordlistId] = useState("");
+  const [startCharset, setStartCharset] = useState("");
+  const [startSalt, setStartSalt] = useState("");
   const lastCheckpointRead = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -28,6 +34,12 @@ export default function PythonSession({ adapter, backend }) {
       ]);
       setSession(nextSession);
       setCheckpoint(nextCheckpoint);
+      try {
+        const library = await adapter.getWordlists();
+        setWordlists(library.wordlists);
+      } catch (_) {
+        setWordlists([]);
+      }
       lastCheckpointRead.current = Date.now();
       setError("");
     } catch (cause) {
@@ -64,6 +76,11 @@ export default function PythonSession({ adapter, backend }) {
       }
     };
     poll();
+    adapter.getWordlists().then((library) => {
+      if (active) setWordlists(library.wordlists);
+    }).catch(() => {
+      if (active) setWordlists([]);
+    });
     const interval = window.setInterval(poll, 1000);
     return () => {
       active = false;
@@ -86,6 +103,28 @@ export default function PythonSession({ adapter, backend }) {
     }
   };
 
+  const startSession = async (event) => {
+    event.preventDefault();
+    setBusy("start");
+    setError("");
+    setNotice("");
+    try {
+      await adapter.startPythonSession({
+        hash: startHash,
+        algorithm: startAlgorithm,
+        wordlist_id: selectedWordlistId || undefined,
+        charset: startCharset,
+        salt: startSalt || undefined
+      });
+      setNotice("Python audit session started.");
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Python session could not be started.");
+    } finally {
+      setBusy("");
+    }
+  };
+
   if (backend !== "python") return null;
   const status = session?.status || "idle";
   const active = ACTIVE.includes(status);
@@ -98,6 +137,24 @@ export default function PythonSession({ adapter, backend }) {
     </div>
     <div className="panel-body">
       {loading && !session ? <p className="empty-state" role="status">Loading Python session…</p> : error && !session ? <p className="empty-state" role="alert">{error}</p> : <>
+        {!active && <form className="tool-form python-session-start" onSubmit={startSession}>
+          <h3>Start a Python audit</h3>
+          <label htmlFor="python-session-hash">Target hash</label>
+          <input id="python-session-hash" value={startHash} onChange={(event) => setStartHash(event.target.value)} maxLength={512} required placeholder="Paste the target hash" />
+          <label htmlFor="python-session-algorithm">Hash format <span className="optional-label">Use auto-detect or select a format</span></label>
+          <input id="python-session-algorithm" value={startAlgorithm} onChange={(event) => setStartAlgorithm(event.target.value)} maxLength={64} placeholder="sha256" />
+          <label htmlFor="python-session-wordlist">Saved wordlist</label>
+          <select id="python-session-wordlist" value={selectedWordlistId} onChange={(event) => setSelectedWordlistId(event.target.value)}>
+            <option value="">No saved wordlist</option>
+            {wordlists.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.entries.toLocaleString()} entries</option>)}
+          </select>
+          <label htmlFor="python-session-charset">Brute-force character set <span className="optional-label">Optional; use with a length range from the defaults</span></label>
+          <input id="python-session-charset" value={startCharset} onChange={(event) => setStartCharset(event.target.value)} maxLength={32} placeholder="abc123" />
+          <label htmlFor="python-session-salt">Salt <span className="optional-label">Required only for salted formats</span></label>
+          <input id="python-session-salt" value={startSalt} onChange={(event) => setStartSalt(event.target.value)} maxLength={256} placeholder="Optional salt" />
+          <p className="tool-disclaimer">Only start audits for hashes and candidate lists you own or are explicitly authorized to test. At least one saved wordlist or character set is required.</p>
+          <button className="refresh-button" type="submit" disabled={!!busy || !startHash.trim() || (!selectedWordlistId && !startCharset)}>{busy === "start" ? "Starting…" : "Start Python audit"}</button>
+        </form>}
         <div className="python-session-progress">
           <div className="detail-pair"><span>Progress</span><strong>{progress.completed.toLocaleString()} / {progress.total.toLocaleString()} ({progress.percent.toFixed(1)}%)</strong></div>
           <progress max="100" value={progress.percent} aria-label="Python audit session progress">{progress.percent}%</progress>
