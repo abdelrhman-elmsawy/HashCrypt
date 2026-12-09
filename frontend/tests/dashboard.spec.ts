@@ -894,3 +894,39 @@ test("exports filtered audit history as spreadsheet-safe CSV", async ({ page }) 
   expect(csv).toContain('"\'=1+1"');
   expect(csv).not.toContain('"=1+1"');
 });
+
+
+test("rejects oversized wordlists and oversized individual candidates accessibly", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  const fileInput = page.locator(".wordlist-dropzone input");
+
+  await fileInput.setInputFiles({
+    name: "too-large.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 0x61)
+  });
+  await expect(page.getByRole("alert")).toContainText("Wordlists are limited to 10 MiB.");
+
+  await fileInput.setInputFiles({
+    name: "oversized-entry.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("a".repeat(4097), "utf8")
+  });
+  await expect(page.getByRole("alert")).toContainText("Each candidate must be 4 KiB or smaller.");
+  await expect(page.locator(".wordlist-loaded")).toHaveCount(0);
+});
+
+test("rejects malformed UTF-8 wordlists without importing partial text", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name: "invalid-utf8.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from([0x61, 0xC3, 0x28, 0x62])
+  });
+  await expect(page.getByRole("alert")).toContainText("The wordlist could not be read.");
+  await expect(page.locator(".wordlist-loaded")).toHaveCount(0);
+});
