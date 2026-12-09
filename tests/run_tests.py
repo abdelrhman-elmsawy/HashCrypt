@@ -4731,7 +4731,7 @@ def t_dashboard_input_uploads():
                 hashlist_saved = hashlist_saved_response.get_json() or {}
                 candidate_saved_response = client.post(
                     "/api/v1/wordlists",
-                    json={"name": "candidate-words.txt", "content": "alpha\\nbeta\\n"},
+                    json={"name": "candidate-words.txt", "content": "alpha\nbeta\n"},
                     headers=origin,
                 )
                 candidate_saved = candidate_saved_response.get_json() or {}
