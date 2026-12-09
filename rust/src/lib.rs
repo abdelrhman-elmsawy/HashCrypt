@@ -26,7 +26,7 @@ pub const FORMATS: &[&str] = &[
     "sha256_pass_salt", "sha256_salt_pass", "sha512_pass_salt", "sha512_salt_pass",
 ];
 
-pub const ADAPTIVE_FORMATS: &[&str] = &["bcrypt", "sha256crypt", "sha512crypt", "phpass", "lm"];
+pub const ADAPTIVE_FORMATS: &[&str] = &["bcrypt", "md5crypt", "sha256crypt", "sha512crypt", "phpass", "lm"];
 pub const ENCODED_FORMATS: &[&str] = &[
     "joomla_md5", "django_sha1", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
     "pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512",
@@ -64,6 +64,7 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         "sha512passsalt" => "sha512_pass_salt",
         "sha512saltpass" => "sha512_salt_pass",
         "bcrypt" => "bcrypt",
+        "md5crypt" => "md5crypt",
         "sha256crypt" => "sha256crypt",
         "sha512crypt" => "sha512crypt",
         "phpass" => "phpass",
@@ -135,6 +136,7 @@ pub fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -> Resul
     }
     match canonical {
         "bcrypt" => verify_bcrypt_candidate(candidate, target),
+        "md5crypt" => verify_md5crypt_candidate(candidate, target),
         "sha256crypt" => verify_sha256crypt_candidate(candidate, target),
         "sha512crypt" => verify_sha512crypt_candidate(candidate, target),
         "phpass" => verify_phpass_candidate(candidate, target),
@@ -178,7 +180,7 @@ pub fn expected_hex_len(algorithm: &str) -> Result<usize> {
         "sha256" | "sha512_256" | "sha3_256" | "blake2s" | "sha256_pass_salt" | "sha256_salt_pass" => 64,
         "sha384" | "sha3_384" => 96,
         "sha512" | "sha3_512" | "blake2b" | "sha512_pass_salt" | "sha512_salt_pass" => 128,
-        "bcrypt" | "sha256crypt" | "sha512crypt" | "phpass" | "lm" =>
+        "bcrypt" | "md5crypt" | "sha256crypt" | "sha512crypt" | "phpass" | "lm" =>
             return Err(anyhow!("{canonical} uses an encoded target, not a fixed-length digest")),
         "joomla_md5" | "django_sha1" | "django_pbkdf2_sha256" | "django_pbkdf2_sha1"
         | "pbkdf2_sha1" | "pbkdf2_sha256" | "pbkdf2_sha512"
@@ -220,6 +222,7 @@ pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Ve
         } else if is_adaptive {
             match algorithm {
                 "bcrypt" => { validate_bcrypt_target(target)?; }
+                "md5crypt" => { validate_md5crypt_target(target)?; }
                 "sha256crypt" => { validate_sha256crypt_target(target)?; }
                 "sha512crypt" => { validate_sha512crypt_target(target)?; }
                 "phpass" => { validate_phpass_target(target)?; }
@@ -619,6 +622,159 @@ pub fn search_phpass_wordlist(target: &str, words: &[String]) -> Result<SearchRe
 }
 
 
+
+const MD5CRYPT_ALPHABET: &[u8; 64] =
+    b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+/// Validate a Unix MD5-crypt ($1$) Modular Crypt Format target.
+pub fn validate_md5crypt_target(target: &str) -> Result<()> {
+    if !target.is_ascii() || target.len() > 34 {
+        return Err(anyhow!("md5crypt target must be an ASCII MCF string no longer than 34 bytes"));
+    }
+    let fields: Vec<&str> = target.split('$').collect();
+    if fields.len() != 4 || fields[0] != "" || fields[1] != "1" {
+        return Err(anyhow!("md5crypt target must use the $1$salt$checksum format"));
+    }
+    let salt = fields[2];
+    let checksum = fields[3];
+    let valid_crypt64 = |value: &str| value.bytes().all(|byte| {
+        MD5CRYPT_ALPHABET.contains(&byte)
+    });
+    if salt.len() > 8 || !valid_crypt64(salt) {
+        return Err(anyhow!("md5crypt salt must contain at most 8 crypt-base64 characters"));
+    }
+    if checksum.len() != 22 || !valid_crypt64(checksum) {
+        return Err(anyhow!("md5crypt checksum must contain 22 crypt-base64 characters"));
+    }
+    Ok(())
+}
+
+fn md5crypt_encode_24bit(first: u8, second: u8, third: u8, count: usize, output: &mut String) {
+    let mut value = ((first as u32) << 16) | ((second as u32) << 8) | third as u32;
+    for _ in 0..count {
+        output.push(MD5CRYPT_ALPHABET[(value & 0x3f) as usize] as char);
+        value >>= 6;
+    }
+}
+
+fn md5crypt_checksum(password: &[u8], salt: &[u8]) -> String {
+    let mut initial = Md5::new();
+    initial.update(password);
+    initial.update(b"$1$");
+    initial.update(salt);
+
+    let mut alternate = Md5::new();
+    alternate.update(password);
+    alternate.update(salt);
+    alternate.update(password);
+    let alternate_digest = alternate.finalize();
+
+    let mut remaining = password.len();
+    while remaining > 16 {
+        initial.update(alternate_digest.as_slice());
+        remaining -= 16;
+    }
+    initial.update(&alternate_digest[..remaining]);
+
+    let mut length = password.len();
+    while length > 0 {
+        if length & 1 == 1 {
+            initial.update([0]);
+        } else if let Some(first) = password.first() {
+            initial.update([*first]);
+        }
+        length >>= 1;
+    }
+    let mut digest = initial.finalize().to_vec();
+
+    for round in 0..1_000 {
+        let mut context = Md5::new();
+        if round & 1 == 1 {
+            context.update(password);
+        } else {
+            context.update(&digest);
+        }
+        if round % 3 != 0 {
+            context.update(salt);
+        }
+        if round % 7 != 0 {
+            context.update(password);
+        }
+        if round & 1 == 1 {
+            context.update(&digest);
+        } else {
+            context.update(password);
+        }
+        digest = context.finalize().to_vec();
+    }
+
+    let mut checksum = String::with_capacity(22);
+    md5crypt_encode_24bit(digest[0], digest[6], digest[12], 4, &mut checksum);
+    md5crypt_encode_24bit(digest[1], digest[7], digest[13], 4, &mut checksum);
+    md5crypt_encode_24bit(digest[2], digest[8], digest[14], 4, &mut checksum);
+    md5crypt_encode_24bit(digest[3], digest[9], digest[15], 4, &mut checksum);
+    md5crypt_encode_24bit(digest[4], digest[10], digest[5], 4, &mut checksum);
+    md5crypt_encode_24bit(0, 0, digest[11], 2, &mut checksum);
+    checksum
+}
+
+/// Verify one candidate against a validated Unix MD5-crypt target.
+pub fn verify_md5crypt_candidate(candidate: &str, target: &str) -> Result<bool> {
+    validate_md5crypt_target(target)?;
+    if candidate.len() > 512 {
+        return Ok(false);
+    }
+    let fields: Vec<&str> = target.split('$').collect();
+    let actual = md5crypt_checksum(candidate.as_bytes(), fields[2].as_bytes());
+    let expected = fields[3].as_bytes();
+    Ok(actual.len() == expected.len()
+        && actual.as_bytes().iter().zip(expected).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0)
+}
+
+/// Search one MD5-crypt target using the bounded adaptive candidate budget.
+pub fn search_md5crypt_wordlist(target: &str, words: &[String]) -> Result<SearchResult> {
+    validate_md5crypt_target(target)?;
+    if words.len() > MAX_ADAPTIVE_CANDIDATES {
+        return Err(anyhow!("md5crypt search is limited to 128 candidates per run"));
+    }
+    let started = Instant::now();
+    let mut matched = None;
+    let mut attempts = 0usize;
+    for (index, candidate) in words.iter().enumerate() {
+        attempts += 1;
+        if verify_md5crypt_candidate(candidate, target)? {
+            matched = Some(HashMatch {
+                algorithm: "md5crypt".to_string(),
+                target: target.to_string(),
+                candidate: candidate.clone(),
+                candidate_index: index,
+            });
+            break;
+        }
+    }
+    let elapsed = started.elapsed();
+    let rate_hps = if elapsed.as_secs_f64() > 0.0 {
+        attempts as f64 / elapsed.as_secs_f64()
+    } else {
+        0.0
+    };
+    let unmatched = if matched.is_some() {
+        Vec::new()
+    } else {
+        vec![HashTarget {
+            algorithm: "md5crypt".to_string(),
+            target: target.to_string(),
+        }]
+    };
+    Ok(SearchResult {
+        matches: matched.into_iter().collect(),
+        unmatched,
+        attempts,
+        total_candidates: words.len(),
+        elapsed_ms: elapsed.as_millis(),
+        rate_hps,
+    })
+}
 
 /// Validate a SHA-256crypt Modular Crypt Format target and return its rounds.
 pub fn validate_sha256crypt_target(target: &str) -> Result<u32> {
@@ -1499,6 +1655,39 @@ mod tests {
         assert!(result.unmatched.is_empty());
     }
     #[test]
+    fn md5crypt_known_answer_validation_and_bounded_search_work() {
+        let target = "$1$salt$qJH7.N4xYta3aEG/dfqo/0";
+        assert_eq!(normalize_algorithm("MD5-crypt").unwrap(), "md5crypt");
+        validate_md5crypt_target(target).unwrap();
+        assert!(verify_md5crypt_candidate("password", target).unwrap());
+        assert!(!verify_md5crypt_candidate("wrong", target).unwrap());
+        assert!(!verify_md5crypt_candidate(&"x".repeat(513), target).unwrap());
+
+        let words = vec!["wrong".to_string(), "password".to_string(), "later".to_string()];
+        let result = search_md5crypt_wordlist(target, &words).unwrap();
+        assert_eq!(result.attempts, 2);
+        assert_eq!(result.matches[0].candidate, "password");
+        assert_eq!(result.matches[0].candidate_index, 1);
+
+        let parsed = parse_hashlist(&format!("md5crypt:{target}"), None).unwrap();
+        let mixed = search_hashlist(&parsed, &words).unwrap();
+        assert_eq!(mixed.matches[0].candidate, "password");
+
+        for malformed in [
+            "$6$salt$qJH7.N4xYta3aEG/dfqo/0",
+            "$1$toolongsalt$qJH7.N4xYta3aEG/dfqo/0",
+            "$1$salt$short",
+            "$1$bad*salt$qJH7.N4xYta3aEG/dfqo/0",
+            "$1$salt$qJH7.N4xYta3aEG/dfqo/00",
+        ] {
+            assert!(validate_md5crypt_target(malformed).is_err(),
+                "malformed MD5-crypt target unexpectedly validated: {malformed}");
+        }
+        let oversized = vec!["password".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
+        assert!(search_md5crypt_wordlist(target, &oversized).is_err());
+    }
+
+    #[test]
     fn sha256crypt_validates_bounds_and_supports_mixed_hashlist() {
         let target = "$5$saltstring$5B8vYYiY.CVt1RlTTf8KbXBH3hsxY/GNooZaBBGWEc5";
         assert_eq!(normalize_algorithm("SHA-256-crypt").unwrap(), "sha256crypt");
@@ -1561,7 +1750,7 @@ mod tests {
         }
 
         let adaptive = fixture["adaptive"].as_array().expect("adaptive vectors array");
-        assert_eq!(adaptive.len(), 5, "LM, PHPass, bcrypt, SHA-256crypt, and SHA-512crypt vectors must be covered");
+        assert_eq!(adaptive.len(), 6, "LM, PHPass, bcrypt, MD5-crypt, SHA-256crypt, and SHA-512crypt vectors must be covered");
         for vector in adaptive {
             let algorithm = vector["algorithm"].as_str().expect("algorithm");
             let password = vector["password"].as_str().expect("password");
@@ -1570,6 +1759,7 @@ mod tests {
                 "lm" => verify_lm_candidate(password, target).unwrap(),
                 "phpass" => verify_phpass_candidate(password, target).unwrap(),
                 "bcrypt" => verify_bcrypt_candidate(password, target).unwrap(),
+                "md5crypt" => verify_md5crypt_candidate(password, target).unwrap(),
                 "sha256crypt" => verify_sha256crypt_candidate(password, target).unwrap(),
                 "sha512crypt" => verify_sha512crypt_candidate(password, target).unwrap(),
                 other => panic!("unexpected shared adaptive vector: {other}"),
