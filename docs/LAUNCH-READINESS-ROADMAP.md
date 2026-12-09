@@ -1,6 +1,6 @@
 # HashCrypt launch readiness roadmap
 
-Last reviewed: 2026-12-08
+Last reviewed: 2026-12-09
 Release: [HashCrypt v2.4.0](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.4.0) — published 2026-12-08
 Release commit: `2f05d7be73ccd977d26035394d0d8ead54013966`
 Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275863 (11/11 jobs successful)
@@ -41,8 +41,8 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ### P1 — feature parity (not required for a clearly scoped Python-led release)
 
-- Current inventory against the reference README's 43-format table: the baseline had 29 candidate-search formats in Python and Rust; 25 overlap the reference table, while SHA3-224, SHA3-384, BLAKE2b, and BLAKE2s are additional HashCrypt formats. The 2026-12-08 Python tranche now adds bounded single-target candidate verification for 14 of the 18 reference formats: md5crypt, sha256crypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA256, Django SHA-1, Drupal 7, Joomla salted MD5, ASP.NET Identity V3, scrypt, Argon2id (also Argon2i/Argon2d), and NetNTLMv1/NetNTLMv2 challenge-response captures. WPA PMKID (22000) candidate verification is also implemented, while WPA EAPOL remains identify-only. Django PBKDF2-SHA1 was added as an extra non-blocker format. Rust already has bounded candidate search for Joomla salted MD5, Django SHA-1 and PBKDF2-SHA1/SHA256, PBKDF2 MCF SHA-1/SHA-256/SHA-512, Drupal 7, ASP.NET Identity V3, NetNTLMv2, and WPA PMKID. Remaining Python-supported formats not yet ported to Rust include MD5-crypt, SHA-256-crypt, scrypt, Argon2 variants, and NetNTLMv1; yescrypt, Kerberos 5 TGS-REP, Kerberos 5 AS-REP, and WPA EAPOL remain identify-only.
-- [ ] Add and validate candidate-search implementations for the remaining 4 reference-format cases in Python and Rust where appropriate, then port and parity-test the 14 fully implemented Python formats plus WPA PMKID to Rust. Separately evaluate formats outside the reference's 43-format table (for example BSDi, SQLite3, Cisco type 7/8/9, and DCC2) as future scope rather than counting them as current reference-parity blockers.
+- Current inventory against the reference README's 43-format table: the baseline had 29 candidate-search formats in Python and Rust; 25 overlap the reference table, while SHA3-224, SHA3-384, BLAKE2b, and BLAKE2s are additional HashCrypt formats. The 2026-12-08 Python tranche now adds bounded single-target candidate verification for 14 of the 18 reference formats: md5crypt, sha256crypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA256, Django SHA-1, Drupal 7, Joomla salted MD5, ASP.NET Identity V3, scrypt, Argon2id (also Argon2i/Argon2d), and NetNTLMv1/NetNTLMv2 challenge-response captures. WPA PMKID (22000) candidate verification is also implemented, while WPA EAPOL remains identify-only. Django PBKDF2-SHA1 was added as an extra non-blocker format. Rust already has bounded candidate search for Joomla salted MD5, Django SHA-1 and PBKDF2-SHA1/SHA256, PBKDF2 MCF SHA-1/SHA-256/SHA-512, Drupal 7, ASP.NET Identity V3, NetNTLMv2, and WPA PMKID. Remaining Python-supported formats not yet ported to Rust include MD5-crypt, SHA-256-crypt, scrypt, and Argon2 variants; yescrypt, Kerberos 5 TGS-REP, Kerberos 5 AS-REP, and WPA EAPOL remain identify-only. Rust NetNTLMv1 standard and Extended Session Security (ESS) support is implemented and covered by shared known-answer vectors.
+- [ ] Port and parity-test the remaining 4 Python-supported encoded formats in Rust: MD5-crypt, SHA-256-crypt, scrypt, and Argon2 variants. NetNTLMv1 and the other currently implemented encoded formats have shared known-answer coverage; keep Python as the feature-complete backend. Separately evaluate formats outside the reference's 43-format table (for example BSDi, SQLite3, Cisco type 7/8/9, and DCC2) as future scope rather than counting them as current reference-parity blockers.
 - [ ] Complete identify-only, verify-capable, and candidate-search classification across Python, Rust, and the frontend. Both backend catalogs expose `supports_hashing`, `candidate_search`, `supports_hashlist`, and per-format `candidate_limit`; the shared frontend adapter now normalizes those fields explicitly. Remaining work is to classify the remaining identify-only signatures and keep backend-specific support differences explicit without advertising unsupported operations.
 - [x] Rust supports the eight fast salted formats and four adaptive formats in mixed hashlist and bounded brute-force search, with explicit target/candidate ceilings and matching API capability metadata. The implementation is on `main`; Python 3.9–3.13, Rust Ubuntu/Windows, Astro frontend, and release-distribution CI passed on 2026-12-08.
 - [x] Add bounded mutation expansion to Rust async job creation before worker execution and checkpoint fingerprinting; checkpoint resume binds the expanded ordered candidate list.
@@ -70,6 +70,11 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - Python-led Beta portable release v2.4.0 was published on 2026-12-08; portable build verification, checksum validation, provenance generation, and publication completed successfully.
 - Full 43-format Python/Rust parity and comprehensive UI/API parity: a multi-week effort, depending on format compatibility findings and coverage depth.
 
+
+## Integration continuation — 2026-12-09
+
+- NetNTLMv1 standard and Extended Session Security (ESS) candidate verification is implemented in Rust, including malformed-input handling, negative verification, and bounded brute-force coverage. Shared Python/Rust encoded known-answer vectors now cover 13 formats. CI run `48196445847` passed all 11/11 jobs, including Rust tests on Windows and Ubuntu, Python 3.9–3.13, Windows compatibility, Astro browser tests, and release distribution builds.
+- Remaining Rust encoded-format ports are MD5-crypt, SHA-256-crypt, scrypt, and Argon2 variants. NetNTLMv1 is no longer a pending Rust format.
 
 ## Integration continuation — 2026-12-08
 
