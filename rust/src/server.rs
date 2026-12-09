@@ -695,6 +695,19 @@ fn job_match_count(job: &JobRecord) -> usize {
     }
 }
 
+fn persisted_job_target_counts(algorithm: &str, checkpoint_json: &str, matched: bool) -> (usize, usize) {
+    if algorithm == "hashlist" {
+        if let Ok(checkpoint) = serde_json::from_str::<JobCheckpoint>(checkpoint_json) {
+            if let Ok(data) = serde_json::from_str::<HashlistCheckpointData>(&checkpoint.target) {
+                return (data.targets.len(), data.matches.len());
+            }
+        }
+        (0, 0)
+    } else {
+        (1, usize::from(matched))
+    }
+}
+
 fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
     let (target, found, matched) = if job.targets.is_empty() {
         (job.target.clone(), job.matched.is_some(), job.matched.clone())
@@ -773,7 +786,9 @@ async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, S
                 algorithm: job.algorithm.clone(),
                 progress: V1JobProgress { completed, total, percent },
                 attempts: job.attempts.min(i64::MAX as usize) as i64,
-                matched: job.matched.is_some(),
+                matched: job.matched.is_some() || !job.matches.is_empty(),
+                target_count: job_target_count(job).min(i64::MAX as usize) as i64,
+                matched_count: job_match_count(job).min(i64::MAX as usize) as i64,
                 elapsed_seconds: Some(elapsed_seconds),
                 rate_per_second,
                 eta_seconds,
@@ -792,6 +807,8 @@ async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, S
             } else {
                 0.0
             };
+            let (target_count, matched_count) =
+                persisted_job_target_counts(&row.algorithm, &row.checkpoint_json, row.matched);
             V1Job {
                 id: row.id,
                 status: row.status,
@@ -799,6 +816,8 @@ async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, S
                 progress: V1JobProgress { completed, total, percent },
                 attempts: row.attempts.max(0),
                 matched: row.matched,
+                target_count: target_count.min(i64::MAX as usize) as i64,
+                matched_count: matched_count.min(i64::MAX as usize) as i64,
                 elapsed_seconds: None,
                 rate_per_second: None,
                 eta_seconds: None,
@@ -1337,8 +1356,12 @@ async fn job_status(
             return Ok(Json(JobStatusResponse {
                 id, status: job.status.clone(), algorithm: job.algorithm.clone(),
                 next_index: job.next_index, total_candidates: job.candidates.len(),
-                attempts: job.attempts, matched: job.matched.is_some(),
-                matched_candidate: job.matched.as_ref().map(|item| item.candidate.clone()),
+                attempts: job.attempts,
+                matched: job.matched.is_some() || !job.matches.is_empty(),
+                matched_candidate: job.matched.as_ref().map(|item| item.candidate.clone())
+                    .or_else(|| job.matches.first().map(|item| item.candidate.clone())),
+                target_count: job_target_count(job),
+                matched_count: job_match_count(job),
                 elapsed_seconds: Some(elapsed_seconds), rate_per_second, eta_seconds,
                 error: job.error.clone(),
             }));
@@ -1359,6 +1382,8 @@ async fn job_status(
         "failed" => JobStatus::Failed,
         _ => return Err((StatusCode::INTERNAL_SERVER_ERROR, "stored job has an unknown status".to_string())),
     };
+    let (target_count, matched_count) =
+        persisted_job_target_counts(&row.algorithm, &row.checkpoint_json, row.matched);
     Ok(Json(JobStatusResponse {
         id: row.id,
         status,
@@ -1368,6 +1393,8 @@ async fn job_status(
         attempts: row.attempts.max(0) as usize,
         matched: row.matched,
         matched_candidate: None,
+        target_count,
+        matched_count,
         elapsed_seconds: None,
         rate_per_second: None,
         eta_seconds: None,
@@ -1405,8 +1432,12 @@ async fn control_job(
     let response = JobStatusResponse {
         id: id.clone(), status: job.status.clone(), algorithm: job.algorithm.clone(),
         next_index: job.next_index, total_candidates: job.candidates.len(),
-        attempts: job.attempts, matched: job.matched.is_some(),
-        matched_candidate: job.matched.as_ref().map(|item| item.candidate.clone()),
+        attempts: job.attempts,
+        matched: job.matched.is_some() || !job.matches.is_empty(),
+        matched_candidate: job.matched.as_ref().map(|item| item.candidate.clone())
+            .or_else(|| job.matches.first().map(|item| item.candidate.clone())),
+        target_count: job_target_count(job),
+        matched_count: job_match_count(job),
         elapsed_seconds: Some(elapsed_seconds), rate_per_second, eta_seconds,
         error: job.error.clone(),
     };
