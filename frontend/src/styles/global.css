@@ -290,3 +290,18 @@ a { color: inherit; text-decoration: none; }
   .analytics-controls { width: 100%; }
   .analytics-chart { grid-auto-columns: minmax(26px, 1fr); gap: 4px; }
 }
+
+
+/* Python legacy live-session bridge. */
+.python-session-panel { margin-top: 24px; }
+.python-session-panel .panel-head { align-items: flex-start; }
+.python-session-panel .panel-subtitle { margin: 6px 0 0; color: var(--muted); font-size: 11px; }
+.python-session-progress { display: grid; gap: 10px; margin-bottom: 18px; }
+.python-session-progress progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.python-session-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 18px; margin-bottom: 18px; }
+.python-session-panel .checkpoint-card { display: grid; gap: 10px; margin-top: 16px; }
+.python-session-panel .checkpoint-card p { margin: 0; color: var(--muted); font-size: 11px; }
+@media (max-width: 640px) {
+  .python-session-metrics { grid-template-columns: 1fr 1fr; }
+  .python-session-panel .panel-head { gap: 10px; }
+}
