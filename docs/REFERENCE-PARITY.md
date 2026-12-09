@@ -90,3 +90,9 @@ The latest GitHub Actions CI run [47984275863](https://github.com/abdelrhman-elm
 - Both implementations delete audit rows and cached wordlist statistics transactionally; saved wordlist library files are not deleted.
 - Astro now exposes an explicit confirmation action, disables clearing while active jobs are present or history is unlocked, and reports the deletion counts. The Python Flask route remains available for legacy clients.
 - Python API tests cover the versioned success and active-job rejection paths; Rust tests cover the active-state guard; Playwright covers confirmation, cancellation, and successful UI feedback. CI run [48233779440](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48233779440) passed all 11/11 jobs, including Rust on Windows and Ubuntu, Python 3.9–3.13, Windows compatibility, Astro desktop/mobile browser tests, and source/wheel distribution builds.
+
+## Astro appearance parity — 2026-12-09
+
+- Astro now provides the Flask dashboard's dark/light theme choice, using the same `hashcrypt-theme` local-storage key and dark as the default. A small head script restores the saved selection before React hydration; storage access failures are safely ignored.
+- The dashboard color palette is tokenized for both themes. The accessible toggle updates its label and pressed state, and the compact mobile toolbar hides the redundant breadcrumb to preserve narrow-screen layout.
+- Playwright verifies theme selection persists across reloads. CI run [48235013927](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48235013927) passed all 11/11 jobs, including Astro desktop/mobile browser tests, Rust on Windows and Ubuntu, Python 3.9–3.13, Windows compatibility, and source/wheel builds.
