@@ -260,6 +260,57 @@ test("job lists normalize Python single-job and Rust persisted-job snapshots", a
 });
 
 
+test("Python live session adapter validates metrics, checkpoints and lifecycle controls", async () => {
+  const calls = [];
+  let status = "running";
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url, method: init.method || "GET" });
+    if (url === "/api/v1/session") return {
+      ok: true, status: 200, json: async () => ({
+        api_version: 1, backend: "python",
+        session: {
+          status, algorithm: "sha256", mode: "dictionary",
+          progress: { completed: 5, total: 20, percent: 25 },
+          attempts: 5, elapsed_seconds: 2.5, rate_per_second: 2,
+          eta_seconds: 7, workers: 1, found: false, error: null
+        }
+      })
+    };
+    if (url === "/api/v1/session/checkpoint") return {
+      ok: true, status: 200, json: async () => ({
+        api_version: 1, backend: "python",
+        checkpoint: { available: true, phase: "dictionary", next_index: 5, algorithm: "sha256" }
+      })
+    };
+    if (url === "/pause" && init.method === "POST") {
+      status = "paused";
+      return { ok: true, status: 200, json: async () => ({ ok: true, state: "paused" }) };
+    }
+    return { ok: false, status: 404, json: async () => ({ error: "not found" }) };
+  };
+  const adapter = createBackendAdapter({ fetchImpl });
+  const session = await adapter.getPythonSession();
+  assert.equal(session.status, "running");
+  assert.deepEqual(session.progress, { completed: 5, total: 20, percent: 25 });
+  assert.equal(session.eta_seconds, 7);
+  const checkpoint = await adapter.getPythonSessionCheckpoint();
+  assert.equal(checkpoint.available, true);
+  assert.equal(checkpoint.next_index, 5);
+  const paused = await adapter.controlPythonSession("pause");
+  assert.equal(paused.status, "paused");
+  assert.ok(calls.some((call) => call.url === "/pause" && call.method === "POST"));
+  await assert.rejects(adapter.controlPythonSession("delete"), /unsupported Python session action/);
+
+  const malformed = createBackendAdapter({
+    fetchImpl: fakeFetch({
+      api_version: 1, backend: "python",
+      session: { status: "running", progress: {}, attempts: 0,
+        elapsed_seconds: 0, rate_per_second: 0, eta_seconds: null }
+    })
+  });
+  await assert.rejects(malformed.getPythonSession(), /invalid shape/);
+});
+
 test("Astro frontend ships the exact shared backend adapter source", () => {
   const sharedPath = path.join(__dirname, "..", "hashcrypt", "static", "backend-adapter.js");
   const frontendPath = path.join(__dirname, "..", "frontend", "public", "backend-adapter.js");
