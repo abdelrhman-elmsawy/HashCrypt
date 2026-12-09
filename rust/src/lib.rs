@@ -1687,7 +1687,7 @@ mod tests {
             include_str!("../../test-vectors/hash-digests.json")
         ).expect("shared encoded vectors must be valid JSON");
         let vectors = fixture["encoded"].as_array().expect("encoded vectors array");
-        assert_eq!(vectors.len(), 18);
+        assert_eq!(vectors.len(), 20);
 
         let mut lines = Vec::new();
         let mut candidates = vec!["definitely-wrong".to_string()];
@@ -1884,7 +1884,7 @@ mod tests {
         }
 
         let encoded = fixture["encoded"].as_array().expect("encoded MCF vectors array");
-        assert_eq!(encoded.len(), 18, "all shared Rust encoded candidate-search vectors must be covered");
+        assert_eq!(encoded.len(), 20, "all shared Rust encoded candidate-search vectors must be covered");
         for vector in encoded {
             let algorithm = vector["algorithm"].as_str().expect("algorithm");
             let password = vector["password"].as_str().expect("password");
