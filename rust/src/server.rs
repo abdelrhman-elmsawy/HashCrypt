@@ -2234,18 +2234,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v1_reports_rejects_unsupported_periods_with_versioned_errors() {
-        let response = router().oneshot(
-            Request::builder()
-                .uri("/api/v1/reports?days=14")
-                .body(Body::empty())
-                .unwrap()
+    async fn v1_reports_rejects_unsupported_periods_and_returns_shared_envelope() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let invalid = router().oneshot(
+            Request::builder().uri("/api/v1/reports?days=14")
+                .body(Body::empty()).unwrap()
         ).await.unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(invalid.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["api_version"], 1);
         assert!(value["error"].as_str().unwrap_or_default().contains("7, 30, or 90"));
+
+        let valid = router().oneshot(
+            Request::builder().uri("/api/v1/reports?days=7")
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(valid.status(), StatusCode::OK);
+        assert_eq!(valid.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        let body = to_bytes(valid.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["api_version"], 1);
+        assert_eq!(value["backend"], "rust");
+        assert_eq!(value["report"]["days"], 7);
+        assert_eq!(value["report"]["daily"].as_array().unwrap().len(), 7);
+
+        if let Some(value) = previous {
+            std::env::set_var("HASHCRYPT_DATA_DIR", value);
+        } else {
+            std::env::remove_var("HASHCRYPT_DATA_DIR");
+        }
     }
 
     #[tokio::test]
