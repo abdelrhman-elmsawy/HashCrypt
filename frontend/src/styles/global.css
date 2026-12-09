@@ -247,6 +247,7 @@ a { color: inherit; text-decoration: none; }
   .mobile-brand { gap: 6px; }
   .mobile-brand-title { font-size: 12px; }
   .mobile-nav-toggle { padding: 7px 8px; font-size: 10px; }
+  .topbar > .eyebrow { display: none; }
   .mobile-brand { display: flex; align-items: center; gap: 9px; font-weight: 750; }
   .content { padding: 25px 16px; }
   .page-heading { align-items: flex-start; flex-direction: column; }
