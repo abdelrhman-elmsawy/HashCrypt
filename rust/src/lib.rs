@@ -30,7 +30,7 @@ pub const ADAPTIVE_FORMATS: &[&str] = &["bcrypt", "md5crypt", "sha256crypt", "sh
 pub const ENCODED_FORMATS: &[&str] = &[
     "joomla_md5", "django_sha1", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
     "pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512",
-    "drupal7", "aspnet_identity_v3", "netntlmv1", "netntlmv2", "wpa_pmkid", "scrypt", "argon2",
+    "drupal7", "aspnet_identity_v3", "netntlmv1", "netntlmv2", "wpa_pmkid", "wpa_eapol", "scrypt", "argon2",
 ];
 
 
@@ -83,6 +83,7 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         "netntlmv1" => "netntlmv1",
         "netntlmv2" => "netntlmv2",
         "wpapmkid" => "wpa_pmkid",
+        "wpaeapol" | "wpaeapol22000" => "wpa_eapol",
         _ => return Err(anyhow!("unsupported Rust hash format: {input}")),
     };
     FORMATS.iter().chain(ADAPTIVE_FORMATS.iter()).chain(ENCODED_FORMATS.iter()).copied()
@@ -186,7 +187,7 @@ pub fn expected_hex_len(algorithm: &str) -> Result<usize> {
             return Err(anyhow!("{canonical} uses an encoded target, not a fixed-length digest")),
         "joomla_md5" | "django_sha1" | "django_pbkdf2_sha256" | "django_pbkdf2_sha1"
         | "pbkdf2_sha1" | "pbkdf2_sha256" | "pbkdf2_sha512"
-        | "drupal7" | "aspnet_identity_v3" | "netntlmv1" | "netntlmv2" | "wpa_pmkid" | "scrypt" | "argon2" =>
+        | "drupal7" | "aspnet_identity_v3" | "netntlmv1" | "netntlmv2" | "wpa_pmkid" | "wpa_eapol" | "scrypt" | "argon2" =>
             return Err(anyhow!("{canonical} uses a structured target, not a fixed-length digest")),
         _ => unreachable!(),
     })
