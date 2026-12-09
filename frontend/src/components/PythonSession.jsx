@@ -10,6 +10,33 @@ function formatDuration(seconds) {
   return Math.floor(value / 3600) + "h " + Math.floor((value % 3600) / 60) + "m";
 }
 
+function estimateBruteForce(charset, minLength, maxLength, budget) {
+  const characters = Array.from(charset);
+  if (!characters.length) return { state: "NO CHARSET", total: 0, withinBudget: true, note: "No brute-force fallback configured. A saved dictionary can still run." };
+  if (characters.length > 32 || new Set(characters).size !== characters.length) {
+    return { state: "CHECK CHARSET", total: null, withinBudget: false, note: "Use 1–32 unique characters." };
+  }
+  if (!Number.isInteger(minLength) || !Number.isInteger(maxLength) ||
+      minLength < 1 || maxLength > 8 || minLength > maxLength) {
+    return { state: "CHECK LENGTHS", total: null, withinBudget: false, note: "Lengths must satisfy 1 ≤ minimum ≤ maximum ≤ 8." };
+  }
+  if (!Number.isInteger(budget) || budget < 1 || budget > 10000000) {
+    return { state: "CHECK BUDGET", total: null, withinBudget: false, note: "Candidate budget must be between 1 and 10,000,000." };
+  }
+  let total = 0;
+  for (let length = minLength; length <= maxLength; length++) total += Math.pow(characters.length, length);
+  return {
+    state: total > budget ? "OVER BUDGET" : total > 1000000 ? "LARGE SPACE" : "ESTIMATE READY",
+    total,
+    withinBudget: total <= budget,
+    note: total > budget
+      ? "The planned keyspace exceeds this session's candidate budget; execution remains capped by the configured budget."
+      : total > 1000000
+        ? "Large keyspace. Consider narrowing the character set or length range."
+        : "Estimate covers the brute-force phase only; the dictionary phase is not included."
+  };
+}
+
 export default function PythonSession({ adapter, backend }) {
   const [session, setSession] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
@@ -25,6 +52,9 @@ export default function PythonSession({ adapter, backend }) {
   const [selectedHashlistId, setSelectedHashlistId] = useState("");
   const [selectedHashlistWordlistId, setSelectedHashlistWordlistId] = useState("");
   const [startCharset, setStartCharset] = useState("");
+  const [startMinLength, setStartMinLength] = useState(1);
+  const [startMaxLength, setStartMaxLength] = useState(6);
+  const [startCandidateBudget, setStartCandidateBudget] = useState(1000000);
   const [startSalt, setStartSalt] = useState("");
   const [startSaltPosition, setStartSaltPosition] = useState("append");
   const lastCheckpointRead = useRef(0);
@@ -128,6 +158,9 @@ export default function PythonSession({ adapter, backend }) {
           algorithm: startAlgorithm,
           wordlist_id: selectedWordlistId || undefined,
           charset: startCharset,
+          min_length: startMinLength,
+          max_length: startMaxLength,
+          max_candidates: startCandidateBudget,
           salt: startSalt || undefined
         });
         setNotice("Python audit session started.");
@@ -144,6 +177,39 @@ export default function PythonSession({ adapter, backend }) {
   const status = session?.status || "idle";
   const active = ACTIVE.includes(status);
   const progress = session?.progress || { completed: 0, total: 0, percent: 0 };
+  const bruteForceEstimate = estimateBruteForce(
+    startCharset, startMinLength, startMaxLength, startCandidateBudget
+  );
+  const autoFit = () => {
+    const normalizedAlgorithm = startAlgorithm.toLowerCase().replaceAll("-", "").replaceAll("_", "");
+    if (["bcrypt", "md5crypt", "sha256crypt", "sha512crypt", "phpass", "lm"].includes(normalizedAlgorithm)) {
+      setError("Auto-fit is not offered for adaptive or LM formats; choose a small, deliberate candidate range.");
+      return;
+    }
+    const charset = startCharset || "abcdefghijklmnopqrstuvwxyz0123456789";
+    const chars = Array.from(charset);
+    if (!chars.length || chars.length > 32 || new Set(chars).size !== chars.length) {
+      setError("Auto-fit requires 1–32 unique characters.");
+      return;
+    }
+    let total = 0;
+    let maxLength = 0;
+    for (let length = 1; length <= 8; length++) {
+      const next = total + Math.pow(chars.length, length);
+      if (next > startCandidateBudget) break;
+      total = next;
+      maxLength = length;
+    }
+    if (!maxLength) {
+      setError("The selected charset is too large for the configured candidate budget.");
+      return;
+    }
+    setStartCharset(charset);
+    setStartMinLength(1);
+    setStartMaxLength(maxLength);
+    setError("");
+    setNotice("Auto-fit set lengths 1–" + maxLength + " within " + total.toLocaleString() + " candidates.");
+  };
 
   return <section className="panel python-session-panel" aria-labelledby="python-session-heading">
     <div className="panel-head">
@@ -169,8 +235,18 @@ export default function PythonSession({ adapter, backend }) {
               <option value="">No saved wordlist</option>
               {wordlists.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.entries.toLocaleString()} entries</option>)}
             </select>
-            <label htmlFor="python-session-charset">Brute-force character set <span className="optional-label">Optional; uses the default length range</span></label>
+            <label htmlFor="python-session-charset">Brute-force character set <span className="optional-label">Optional fallback after the dictionary phase</span></label>
             <input id="python-session-charset" value={startCharset} onChange={(event) => setStartCharset(event.target.value)} maxLength={32} placeholder="abc123" />
+            <div className="python-keyspace-fields">
+              <div><label htmlFor="python-session-min-length">Minimum length</label><input id="python-session-min-length" type="number" min="1" max="8" value={startMinLength} onChange={(event) => setStartMinLength(Number(event.target.value))} /></div>
+              <div><label htmlFor="python-session-max-length">Maximum length</label><input id="python-session-max-length" type="number" min="1" max="8" value={startMaxLength} onChange={(event) => setStartMaxLength(Number(event.target.value))} /></div>
+              <div><label htmlFor="python-session-candidate-budget">Candidate budget</label><input id="python-session-candidate-budget" type="number" min="1" max="10000000" step="100000" value={startCandidateBudget} onChange={(event) => setStartCandidateBudget(Number(event.target.value))} /></div>
+            </div>
+            <div className="python-keyspace-preview" role="status" aria-live="polite" aria-atomic="true">
+              <div><strong>{bruteForceEstimate.state}</strong><span>{bruteForceEstimate.total === null ? "—" : bruteForceEstimate.total.toLocaleString() + " candidates"}</span></div>
+              <p>{bruteForceEstimate.note}</p>
+              <button className="secondary-button" type="button" onClick={autoFit}>Auto-fit lengths</button>
+            </div>
           </> : <>
             <label htmlFor="python-session-hashlist">Saved hashlist file</label>
             <select id="python-session-hashlist" value={selectedHashlistId} onChange={(event) => setSelectedHashlistId(event.target.value)}>
@@ -189,7 +265,11 @@ export default function PythonSession({ adapter, backend }) {
           <input id="python-session-salt" value={startSalt} onChange={(event) => setStartSalt(event.target.value)} maxLength={256} placeholder="Optional salt" />
           {startMode === "hashlist" && <><label htmlFor="python-session-salt-position">Salt position</label><select id="python-session-salt-position" value={startSaltPosition} onChange={(event) => setStartSaltPosition(event.target.value)}><option value="append">Append to candidate</option><option value="prepend">Prepend to candidate</option></select></>}
           <p className="tool-disclaimer">Only start audits for hashes and candidate lists you own or are explicitly authorized to test. Inputs must be saved in the backend library. Hashlist mode supports mixed formats; salted hashlist mode requires one selected compatible format.</p>
-          <button className="refresh-button" type="submit" disabled={!!busy || (startMode === "single" ? (!startHash.trim() || (!selectedWordlistId && !startCharset)) : (!selectedHashlistId || !selectedHashlistWordlistId || selectedHashlistId === selectedHashlistWordlistId))}>{busy === "start" ? "Starting…" : startMode === "hashlist" ? "Start Python hashlist audit" : "Start Python audit"}</button>
+          <button className="refresh-button" type="submit" disabled={!!busy || (startMode === "single" ? (!startHash.trim() || (!selectedWordlistId && !startCharset) ||
+            !Number.isInteger(startMinLength) || !Number.isInteger(startMaxLength) ||
+            startMinLength < 1 || startMaxLength > 8 || startMinLength > startMaxLength ||
+            !Number.isInteger(startCandidateBudget) || startCandidateBudget < 1 || startCandidateBudget > 10000000 ||
+            (startCharset && (Array.from(startCharset).length > 32 || new Set(Array.from(startCharset)).size !== Array.from(startCharset).length))) : (!selectedHashlistId || !selectedHashlistWordlistId || selectedHashlistId === selectedHashlistWordlistId))}>{busy === "start" ? "Starting…" : startMode === "hashlist" ? "Start Python hashlist audit" : "Start Python audit"}</button>
         </form>}
         <div className="python-session-progress">
           <div className="detail-pair"><span>Progress</span><strong>{progress.completed.toLocaleString()} / {progress.total.toLocaleString()} ({progress.percent.toFixed(1)}%)</strong></div>

@@ -482,3 +482,11 @@ a { color: inherit; text-decoration: none; }
   .benchmark-controls { align-items: stretch; flex-direction: column; }
   .benchmark-controls select, .benchmark-controls button { width: 100%; }
 }
+
+.python-keyspace-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.python-keyspace-preview { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--hc-304252); border-radius: 10px; background: var(--hc-0b141d); }
+.python-keyspace-preview > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.python-keyspace-preview strong { color: var(--accent); font-size: 10px; letter-spacing: .06em; }
+.python-keyspace-preview span, .python-keyspace-preview p { color: var(--muted); font-size: 11px; }
+.python-keyspace-preview p { margin: 0; }
+@media (max-width: 640px) { .python-keyspace-fields { grid-template-columns: 1fr; } }

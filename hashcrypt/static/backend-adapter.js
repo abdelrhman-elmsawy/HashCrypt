@@ -372,14 +372,30 @@
         if (!options.wordlist_id && !options.charset) {
           throw new TypeError("select a saved wordlist or provide a brute-force character set");
         }
+        const integerOptions = {
+          threads: [options.threads ?? 4, 1, 16],
+          min_length: [options.min_length ?? 1, 1, 8],
+          max_length: [options.max_length ?? 6, 1, 8],
+          max_candidates: [options.max_candidates ?? 1000000, 1, 10000000]
+        };
+        for (const [name, [value, minimum, maximum]] of Object.entries(integerOptions)) {
+          if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
+            throw new RangeError(name + " must be an integer between " + minimum + " and " + maximum);
+          }
+        }
+        const minLength = integerOptions.min_length[0];
+        const maxLength = integerOptions.max_length[0];
+        if (minLength > maxLength) {
+          throw new RangeError("min_length must not exceed max_length");
+        }
         const body = {
           hash: options.hash.trim(),
           algorithm: options.algorithm || "",
           charset: options.charset || "",
-          threads: options.threads ?? 4,
-          min_length: options.min_length ?? 1,
-          max_length: options.max_length ?? 6,
-          max_candidates: options.max_candidates ?? 1000000,
+          threads: integerOptions.threads[0],
+          min_length: minLength,
+          max_length: maxLength,
+          max_candidates: integerOptions.max_candidates[0],
           rules: options.rules ?? []
         };
         if (options.wordlist_id) body.wordlist_id = options.wordlist_id;

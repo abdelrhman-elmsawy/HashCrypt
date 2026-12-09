@@ -321,6 +321,15 @@ test("Python session start uses the versioned route and validates its response",
   }), /saved wordlist identifier/);
   await assert.rejects(adapter.startPythonSession({ hash: "abc" }),
     /saved wordlist or provide/);
+  await assert.rejects(adapter.startPythonSession({
+    hash: "abc", charset: "ab", min_length: 0
+  }), /min_length must be an integer between 1 and 8/);
+  await assert.rejects(adapter.startPythonSession({
+    hash: "abc", charset: "ab", min_length: 4, max_length: 2
+  }), /min_length must not exceed max_length/);
+  await assert.rejects(adapter.startPythonSession({
+    hash: "abc", charset: "ab", max_candidates: 10000001
+  }), /max_candidates must be an integer between 1 and 10000000/);
 
   const malformed = createBackendAdapter({
     fetchImpl: fakeFetch({ api_version: 1, backend: "python", started: false, state: "idle" }, 202)
