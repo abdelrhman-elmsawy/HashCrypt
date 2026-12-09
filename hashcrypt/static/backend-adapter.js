@@ -412,6 +412,24 @@
         return Object.freeze({ backend: selectedBackend, locked: true });
       },
 
+      async clearHistory(backend) {
+        const selectedBackend = backend || (await readCapabilities()).backend;
+        if (selectedBackend !== "rust" && selectedBackend !== "python") {
+          throw new Error("Unsupported HashCrypt history backend");
+        }
+        const payload = await request("/api/v1/history/clear", "POST");
+        if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
+            !Number.isInteger(payload.sessions_deleted) || payload.sessions_deleted < 0 ||
+            !Number.isInteger(payload.wordlists_deleted) || payload.wordlists_deleted < 0) {
+          throw new Error("HashCrypt history clear response has an invalid shape");
+        }
+        return Object.freeze({
+          backend: selectedBackend,
+          sessions_deleted: payload.sessions_deleted,
+          wordlists_deleted: payload.wordlists_deleted
+        });
+      },
+
       isHistoryUnlocked(backend) {
         return historyUnlockTokens.has(backend);
       },
