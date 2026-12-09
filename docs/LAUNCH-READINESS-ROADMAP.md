@@ -54,7 +54,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
 - [x] Complete remaining progress/ETA parity and audit stats/CSV/JSON schema edge-case coverage. The shared adapter rejects impossible progress and inconsistent counters, validates nonnegative safe statistics, and checks report totals, success-rate arithmetic, ISO date ranges, contiguous daily rows, and export envelope/row schemas. Regression tests cover malformed payloads; CSV browser coverage verifies formula-injection protection.
 - [x] Port the Flask dashboard's persisted dark/light theme into Astro, retaining the `hashcrypt-theme` storage key, dark default, accessible toggle state, and pre-hydration restoration. CI run [48235013927](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48235013927) passed all 11/11 jobs.
 - [x] Complete Flask-to-Astro job-creation parity for supported Python/Rust workflows: Astro starts Python single-target sessions through `POST /api/v1/session/start` and Python multi-target hashlist sessions through `POST /api/v1/session/hashlist/start`; Rust creates async hashlist jobs through `POST /api/v1/jobs/hashlist`. Both backends accept opaque saved-library IDs instead of filesystem paths. Rust hashlist jobs expose target/match counts, pause/resume/cancel controls, and resumable checkpoints that store target identities and candidate indexes without candidate plaintext. Mixed-format search is covered on both backends; Rust enforces 100,000 ordinary targets, 128 salted targets, and 128 targets/candidates for adaptive or encoded formats. Python retains its existing single-format salted hashlist support and does not advertise adaptive hashlist support. CI run [48241565285](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48241565285) passed all 11/11 jobs, including Rust on Windows/Ubuntu, Python 3.9–3.13, Windows compatibility, Astro desktop/mobile Playwright tests, and source/wheel builds.
-- [ ] Expand frontend end-to-end coverage for major dashboard flows, accessibility, responsive behavior, validation/error paths, upload constraints, and backend adapter fallbacks.
+- [x] Expand frontend end-to-end coverage for major dashboard flows, accessibility, responsive behavior, validation/error paths, upload constraints, and backend adapter fallbacks. The Astro suite covers hash analysis, mutation, Python/Rust jobs, checkpoints, wordlists, audit history/unlock/export/clear, analytics, benchmarks, theme, navigation, and changelog; it also checks accessible names/landmarks, mobile keyboard behavior, 320–640px overflow, malformed API responses, and upload limits. CI run [48402014029](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48402014029) passed 11/11 jobs with 90/90 desktop/mobile Playwright cases.
 
 ### P2 — release quality
 
@@ -179,3 +179,22 @@ All P0 engineering gates are verified for the published Python-led portable rele
 
 - Added a desktop/mobile Playwright regression case proving that an invalid analytics report date range is rejected by the shared adapter, announced as an accessible alert, and never rendered as a valid chart.
 - The broader frontend end-to-end, accessibility, responsive, validation, upload, and adapter-fallback inventory remains open; this targeted case is one increment, not completion of the entire coverage item.
+
+
+## Remote Rust hosting security decision — 2026-12-09
+
+**Decision: NOT READY. Keep the Rust API loopback-only. Do not expose it through a public interface or reverse proxy.**
+
+Verified current safeguards:
+- The Rust CLI rejects non-loopback `--bind` addresses; unit tests cover IPv4/IPv6 loopback acceptance and wildcard/LAN rejection.
+- When configured, `HASHCRYPT_API_TOKEN` must contain at least 32 bytes and bearer-token comparison is constant-time.
+- The request middleware rejects non-local Host values and cross-origin mutation requests.
+- The API has no remote deployment mode or in-process TLS listener.
+
+Remote deployment blockers:
+- Bearer authentication is optional in local mode and there is no mandatory remote-auth mode.
+- There is no reviewed trusted-proxy boundary or strict forwarded-header policy; current Host/Origin checks intentionally assume direct local access.
+- There is no token rotation/revocation lifecycle, overlap window, or operational secret-management design.
+- TLS termination, certificate renewal, external rate limiting, proxy request-size/time limits, and remote abuse monitoring are not implemented as a supported deployment profile.
+
+Before reconsidering remote hosting, produce and independently review a deployment threat model and implement a fail-closed profile requiring TLS at a trusted proxy, loopback-only upstream connectivity, strict proxy/header allowlists, mandatory rotatable credentials, CSRF/CORS policy, rate/concurrency/resource quotas, secret-safe logs, and adversarial integration tests. No remote bind or proxy support is authorized by this review.
