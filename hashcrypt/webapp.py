@@ -53,7 +53,7 @@ else:
     # ---- in-memory job state (single job at a time keeps the demo simple) ----
     _job_lock = threading.Lock()
     # Serialize resume with both legacy and versioned checkpoint discard routes.
-    _checkpoint_lifecycle_lock = threading.RLock()
+    _checkpoint_lifecycle_lock = threading.Lock()
     _job: dict[str, Any] = {"state": "idle"}
 
     _HISTORY_UNLOCK_TTL_SECONDS = 15 * 60
