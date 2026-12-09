@@ -1140,7 +1140,7 @@ fn verify_hashlist_targets(
 }
 
 fn parse_candidate_wordlist(content: &str) -> Result<Vec<String>, (StatusCode, String)> {
-    if content.as_bytes().len() > WORDLIST_MAX_BYTES || content.contains('\\0') {
+    if content.as_bytes().len() > WORDLIST_MAX_BYTES || content.contains('\0') {
         return Err((StatusCode::PAYLOAD_TOO_LARGE,
             "candidate wordlist exceeds its size limit or contains binary data".to_string()));
     }
