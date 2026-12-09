@@ -1229,7 +1229,8 @@ async fn insert_job(
         elapsed_sec: 0.0,
         started_at: Instant::now(),
         attempts_at_start: attempts,
-        matched, status: status.clone(), error: None,
+        matched, targets: Vec::new(), matches: Vec::new(),
+        status: status.clone(), error: None,
     };
     store.insert(id.clone(), record.clone());
     drop(store);
@@ -4240,6 +4241,8 @@ mod tests {
             started_at: Instant::now() - Duration::from_secs(2),
             attempts_at_start: 0,
             matched: None,
+            targets: Vec::new(),
+            matches: Vec::new(),
             status: JobStatus::Running,
             error: None,
         };
