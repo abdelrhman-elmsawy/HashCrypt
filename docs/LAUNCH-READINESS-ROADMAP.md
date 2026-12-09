@@ -52,7 +52,8 @@ Reference: https://github.com/xismail606/Hash-Cracker
 - [x] Add bounded Rust candidate search for MD5-crypt, SHA-256crypt, scrypt PHC, Argon2id/Argon2i/Argon2d, Joomla salted MD5, Django SHA-1/PBKDF2-SHA1/PBKDF2-SHA256, PBKDF2 MCF SHA-1/SHA-256/SHA-512, Drupal 7, ASP.NET Identity V3, NetNTLMv1 standard/ESS, NetNTLMv2, WPA PMKID, WPA EAPOL, Kerberos 5 TGS-REP, and Kerberos 5 AS-REP (etype 23). Encoded targets are search-only and capped at 128 targets/candidates; hash generation remains disabled. Unit tests cover known-answer vectors, hashlist use, malformed encodings, and excessive work factors.
 - [x] Add bounded Rust synthetic benchmark API and Astro adapter/UI parity for raw digest formats; benchmark work runs outside the async runtime and never writes audit history.
 - [ ] Complete remaining progress/ETA parity and audit stats/CSV/JSON schema edge-case coverage; algorithm/status/date/query filter normalization is now aligned and tested.
-- [ ] Expand frontend end-to-end coverage for major dashboard flows, accessibility, responsive behavior, theme persistence, validation/error paths, upload constraints, and backend adapter fallbacks.
+- [x] Port the Flask dashboard's persisted dark/light theme into Astro, retaining the `hashcrypt-theme` storage key, dark default, accessible toggle state, and pre-hydration restoration. CI run [48235013927](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48235013927) passed all 11/11 jobs.
+- [ ] Expand frontend end-to-end coverage for major dashboard flows, accessibility, responsive behavior, validation/error paths, upload constraints, and backend adapter fallbacks.
 
 ### P2 — release quality
 
@@ -131,3 +132,5 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - Rust remote hosting remains **NOT READY**. Keep the API loopback-only until the separately documented TLS/reverse-proxy trust, identity/authorization, rate-limit, and operational gates are reviewed and tested.
 
 - Audit-history clearing is now available through the shared versioned API and Astro confirmation flow. CI run [48233779440](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48233779440) passed all 11/11 jobs, including Python API tests, Rust active-state guard tests, and desktop/mobile Playwright confirmation/cancellation coverage.
+
+- Astro theme parity is now implemented and verified: dark/light token palettes, persisted preference restoration before hydration, accessible toggle, and mobile toolbar layout. CI run [48235013927](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48235013927) passed all 11/11 jobs.
