@@ -191,6 +191,7 @@ fn format_label(name: &str) -> &'static str {
         "netntlmv2" => "NetNTLMv2",
         "wpa_pmkid" => "WPA/WPA2 PMKID (22000)",
         "scrypt" => "scrypt (PHC)",
+        "argon2" => "Argon2 (id/i/d)",
         "md5_pass_salt" => "MD5(pass + salt)",
         "md5_salt_pass" => "MD5(salt + pass)",
         "sha1_pass_salt" => "SHA-1(pass + salt)",
@@ -224,6 +225,7 @@ fn format_family(name: &str) -> &'static str {
         "aspnet_identity_v3" => "aspnet",
         "wpa_pmkid" => "wpa",
         "scrypt" => "scrypt",
+        "argon2" => "argon2",
         "md5_pass_salt" | "md5_salt_pass" => "md",
         "sha1_pass_salt" | "sha1_salt_pass" => "sha1",
         "sha256_pass_salt" | "sha512_pass_salt" | "sha256_salt_pass" | "sha512_salt_pass" => "sha2",
@@ -2599,6 +2601,14 @@ mod tests {
         assert_eq!(scrypt["supports_hashlist"], true);
         assert_eq!(scrypt["hashlist_target_limit"], 128);
         assert_eq!(scrypt["candidate_limit"], 128);
+        let argon2 = formats.iter().find(|item| item["name"] == "argon2").unwrap();
+        assert_eq!(argon2["label"], "Argon2 (id/i/d)");
+        assert_eq!(argon2["mode"], "encoded");
+        assert_eq!(argon2["supports_hashing"], false);
+        assert_eq!(argon2["candidate_search"], true);
+        assert_eq!(argon2["supports_hashlist"], true);
+        assert_eq!(argon2["hashlist_target_limit"], 128);
+        assert_eq!(argon2["candidate_limit"], 128);
     }
 
     #[tokio::test]
