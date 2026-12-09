@@ -193,10 +193,13 @@ def main() -> int:
                     fail("packaged Astro changelog is unavailable", process)
 
             css_paths = re.findall(rb'''href=["']([^"']+/_assets/[^"']+[.]css)["']''', page)
-            script_paths = re.findall(rb'''src=["']([^"']+/_assets/[^"']+[.]js)["']''', page)
-            if not css_paths or not script_paths:
-                fail("packaged Astro page did not reference built CSS and JavaScript assets", process)
-            for asset_path in css_paths + script_paths:
+            module_paths = re.findall(
+                rb'''(?:component-url|renderer-url)=["']([^"']+/_assets/[^"']+[.]js)["']''',
+                page,
+            )
+            if not css_paths or not module_paths:
+                fail("packaged Astro page did not reference built CSS and hydrated component modules", process)
+            for asset_path in css_paths + module_paths:
                 asset_url = urllib.parse.urljoin(url, asset_path.decode("utf-8"))
                 with urllib.request.urlopen(asset_url, timeout=5) as response:
                     if response.status != 200 or not response.read():

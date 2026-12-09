@@ -81,7 +81,7 @@ class InstalledAstroBundleTests(unittest.TestCase):
         self.assertIn(b"createBackendAdapter", adapter.data)
 
         html = response.get_data(as_text=True)
-        asset_urls = re.findall(r'''(?:src|href)=["']([^"']*/_assets/[^"']+)["']''', html)
+        asset_urls = re.findall(r'''(?:src|href|component-url|renderer-url)=["']([^"']*/_assets/[^"']+)["']''', html)
         self.assertTrue(asset_urls, "Astro HTML does not reference emitted assets")
         for asset_url in asset_urls:
             asset_response = client.get(asset_url)
