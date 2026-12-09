@@ -461,7 +461,7 @@
         const params = new URLSearchParams();
         const fields = {
           algorithm: "algo", status: "status", query: "q",
-          dateFrom: "from", dateTo: "to", limit: "limit"
+          dateFrom: "from", dateTo: "to"
         };
         Object.entries(fields).forEach(([key, parameter]) => {
           const value = values[key];
@@ -533,7 +533,9 @@
             params.set(parameter, String(value));
           }
         });
-        if (!params.has("limit")) params.set("limit", "1000");
+        // Export the full filtered result set up to the API's 1,000-row cap.
+        // The table's page-size control must not silently truncate downloads.
+        params.set("limit", "1000");
         if (includePlaintext === true) params.set("include_plaintext", "true");
         const unlockToken = includePlaintext === true
           ? historyUnlockTokens.get(selectedBackend) : null;
