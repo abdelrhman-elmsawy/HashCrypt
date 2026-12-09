@@ -253,7 +253,7 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
   await page.route("**/api/v1/session/start", async (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toEqual({
-      hash: "a".repeat(32), algorithm: "sha256", charset: "",
+      hash: "a".repeat(32), algorithm: "sha256", charset: "ab",
       threads: 4, min_length: 1, max_length: 2,
       max_candidates: 6, rules: [],
       wordlist_id: "0123456789abcdef0123456789abcdef"
