@@ -177,7 +177,7 @@ fn scrypt_parameters(target: &str) -> Result<(PasswordHash, ScryptParams)> {
     }
     let salt_len = parsed.salt.as_ref().map(|salt| salt.len()).unwrap_or(0);
     let output_len = parsed.hash.as_ref().map(|hash| hash.as_bytes().len()).unwrap_or(0);
-    if !(8..=128).contains(&salt_len) || !(16..=64).contains(&output_len) {
+    if !(11..=64).contains(&salt_len) || !(16..=64).contains(&output_len) {
         return Err(anyhow!("scrypt salt or derived-key length is outside supported bounds"));
     }
     Ok((parsed, params))
