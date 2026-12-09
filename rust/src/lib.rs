@@ -1320,14 +1320,15 @@ mod tests {
 
 
     #[test]
-    fn pbkdf2_mcf_vectors_verify_in_hashlist_and_bruteforce_search() {
+    fn shared_encoded_vectors_verify_in_hashlist_and_bruteforce_search() {
         let fixture: serde_json::Value = serde_json::from_str(
             include_str!("../../test-vectors/hash-digests.json")
-        ).expect("shared PBKDF2 MCF vectors must be valid JSON");
+        ).expect("shared encoded vectors must be valid JSON");
         let vectors = fixture["encoded"].as_array().expect("encoded vectors array");
-        assert_eq!(vectors.len(), 3);
+        assert_eq!(vectors.len(), 11);
 
         let mut lines = Vec::new();
+        let mut candidates = vec!["definitely-wrong".to_string()];
         for vector in vectors {
             let algorithm = vector["algorithm"].as_str().unwrap();
             let candidate = vector["password"].as_str().unwrap();
@@ -1338,16 +1339,15 @@ mod tests {
             assert!(!verify_candidate(algorithm, "definitely-wrong", target).unwrap(),
                 "negative candidate unexpectedly matched for {algorithm}");
             lines.push(format!("{algorithm}:{target}"));
+            if !candidates.iter().any(|existing| existing == candidate) {
+                candidates.push(candidate.to_string());
+            }
         }
 
         let parsed = parse_hashlist(&lines.join("\n"), None).unwrap();
-        assert_eq!(parsed.len(), 3);
-        let candidates = vec![
-            "definitely-wrong".to_string(),
-            "hashcrypt-format-test".to_string(),
-        ];
+        assert_eq!(parsed.len(), vectors.len());
         let result = search_hashlist(&parsed, &candidates).unwrap();
-        assert_eq!(result.matches.len(), 3);
+        assert_eq!(result.matches.len(), vectors.len());
         assert!(result.unmatched.is_empty());
 
         let brute_target =
