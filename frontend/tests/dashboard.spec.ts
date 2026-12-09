@@ -250,14 +250,10 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
       wordlists: [{ id: "0123456789abcdef0123456789abcdef", name: "team.txt", bytes: 11, entries: 2 }]
     })
   }));
+  let submittedSessionPayload = null;
   await page.route("**/api/v1/session/start", async (route) => {
     expect(route.request().method()).toBe("POST");
-    expect(route.request().postDataJSON()).toEqual({
-      hash: "a".repeat(32), algorithm: "sha256", charset: "ab",
-      threads: 4, min_length: 1, max_length: 2,
-      max_candidates: 6, rules: [],
-      wordlist_id: "0123456789abcdef0123456789abcdef"
-    });
+    submittedSessionPayload = route.request().postDataJSON();
     sessionStatus = "running";
     await route.fulfill({
       status: 202, contentType: "application/json",
@@ -275,6 +271,12 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
   await expect(panel.getByLabel("Maximum length")).toHaveValue("2");
   await expect(panel.getByText("6 candidates", { exact: true })).toBeVisible();
   await panel.getByRole("button", { name: "Start Python audit" }).click();
+  expect(submittedSessionPayload).toEqual({
+    hash: "a".repeat(32), algorithm: "sha256", charset: "ab",
+    threads: 4, min_length: 1, max_length: 2,
+    max_candidates: 6, rules: [],
+    wordlist_id: "0123456789abcdef0123456789abcdef"
+  });
   await expect(panel.getByText("Python audit session started.")).toBeVisible();
   await expect(panel.getByText("running", { exact: true })).toBeVisible();
 });
