@@ -95,10 +95,18 @@ fn lm_des_key(key: &[u8; 7]) -> [u8; 8] {
 
 /// Compute a NetNTLMv1 24-byte challenge response from a 16-byte NT hash.
 /// This compatibility-only DES operation is for authorized offline verification.
-pub(crate) fn netntlmv1_response(nt_hash: &[u8], challenge: &[u8]) -> Result<Vec<u8>> {
-    if nt_hash.len() != 16 || challenge.len() != 8 {
-        return Err(anyhow!("NetNTLMv1 requires a 16-byte NT hash and 8-byte challenge"));
+pub(crate) fn netntlmv1_response(nt_hash: &[u8], challenge_data: &[u8]) -> Result<Vec<u8>> {
+    if nt_hash.len() != 16 || !matches!(challenge_data.len(), 8 | 16) {
+        return Err(anyhow!("NetNTLMv1 requires a 16-byte NT hash and an 8- or 16-byte challenge"));
     }
+    let mut challenge = [0u8; 8];
+    if challenge_data.len() == 8 {
+        challenge.copy_from_slice(challenge_data);
+    } else {
+        let digest = Md5::digest(challenge_data);
+        challenge.copy_from_slice(&digest[..8]);
+    }
+
     let mut padded = [0u8; 21];
     padded[..16].copy_from_slice(nt_hash);
     let mut response = Vec::with_capacity(24);
@@ -107,7 +115,7 @@ pub(crate) fn netntlmv1_response(nt_hash: &[u8], challenge: &[u8]) -> Result<Vec
         let key = lm_des_key(&key_bytes);
         let cipher = Des::new_from_slice(&key)
             .map_err(|error| anyhow!("invalid NetNTLMv1 DES key: {error}"))?;
-        let mut block = GenericArray::clone_from_slice(challenge);
+        let mut block = GenericArray::clone_from_slice(&challenge);
         cipher.encrypt_block(&mut block);
         response.extend_from_slice(&block);
     }
