@@ -313,6 +313,50 @@
         return Object.freeze({ ...payload });
       },
 
+      async startPythonHashlistSession(options) {
+        if (!options || typeof options !== "object" || Array.isArray(options)) {
+          throw new TypeError("Python hashlist start requires an options object");
+        }
+        const validId = (value) => typeof value === "string" && /^[a-f0-9]{32}$/i.test(value);
+        if (!validId(options.hashlist_wordlist_id) || !validId(options.wordlist_id)) {
+          throw new TypeError("hashlist and candidate inputs must be saved wordlist identifiers");
+        }
+        if (options.hashlist_wordlist_id.toLowerCase() === options.wordlist_id.toLowerCase()) {
+          throw new TypeError("hashlist and candidate wordlist must be different saved files");
+        }
+        if (options.algorithm !== undefined &&
+            (typeof options.algorithm !== "string" || options.algorithm.length > 64)) {
+          throw new TypeError("algorithm must be a string of at most 64 characters");
+        }
+        if (options.salt !== undefined &&
+            (typeof options.salt !== "string" || options.salt.length > 256)) {
+          throw new TypeError("salt must be a string of at most 256 characters");
+        }
+        if (options.salt_pos !== undefined && !["append", "prepend"].includes(options.salt_pos)) {
+          throw new TypeError("salt position must be append or prepend");
+        }
+        if (options.rules !== undefined &&
+            (!Array.isArray(options.rules) || !options.rules.every((rule) => typeof rule === "string"))) {
+          throw new TypeError("rules must be an array of strings");
+        }
+        const payload = await request("/api/v1/session/hashlist/start", "POST", {
+          hashlist_wordlist_id: options.hashlist_wordlist_id,
+          wordlist_id: options.wordlist_id,
+          algorithm: options.algorithm || "",
+          salt: options.salt || "",
+          salt_pos: options.salt_pos || "append",
+          rules: options.rules || []
+        });
+        if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
+            payload.started !== true || !["queued", "running"].includes(payload.state) ||
+            !Number.isInteger(payload.target_count) || payload.target_count < 1 ||
+            !Array.isArray(payload.algorithms) ||
+            !payload.algorithms.every((algorithm) => typeof algorithm === "string")) {
+          throw new Error("HashCrypt Python hashlist start response has an invalid shape");
+        }
+        return Object.freeze({ ...payload, algorithms: Object.freeze([...payload.algorithms]) });
+      },
+
       async getPythonSession() {
         const payload = await request("/api/v1/session");
         const session = payload && payload.session;
