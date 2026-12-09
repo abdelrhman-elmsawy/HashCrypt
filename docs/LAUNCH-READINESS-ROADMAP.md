@@ -136,3 +136,11 @@ All P0 engineering gates are verified for the published Python-led portable rele
 
 - Astro theme parity is now implemented and verified: dark/light token palettes, persisted preference restoration before hydration, accessible toggle, and mobile toolbar layout. CI run [48235013927](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48235013927) passed all 11/11 jobs.
 - Shared audit-history clear adapter contract tests now verify Python/Rust success envelopes and reject backend mismatches, negative counts, and non-integer counts. CI run [48235554390](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48235554390) passed all 11/11 jobs.
+
+
+## Integration continuation — 2026-12-09 (Astro Python session controls)
+
+- Astro Python live-session controls now include bounded brute-force character set and length configuration, candidate-budget estimate and auto-fit, worker limit, and optional dictionary mutation rules.
+- Adapter and Playwright coverage verifies request bounds, auto-fit calculations, worker configuration, mutation rules, and the actual versioned Python session start payload on desktop and mobile.
+- CI run [48306847550](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48306847550) passed all 11/11 jobs, including Astro desktop/mobile browser tests, Rust Windows/Ubuntu tests, Python 3.9–3.13, Windows compatibility, and distribution builds.
+- This is a verified increment to the Flask-to-Astro migration, not completion of the migration. Keep Flask as the default full-featured dashboard until remaining operational views, backend-selection/storage parity, and end-to-end release gates are complete. Remote Rust hosting remains **NOT READY** and loopback-only.

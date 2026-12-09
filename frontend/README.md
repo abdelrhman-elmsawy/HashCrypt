@@ -38,11 +38,11 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The browser suite covers desktop/mobile navigation, overview rendering, Python live-session progress and controls, the shared Python/Rust benchmark workspace, capability-driven Audit History algorithm filters, the in-app changelog route, and spreadsheet-safe CSV audit export. CI installs Chromium with its system dependencies.
+The browser suite covers desktop/mobile navigation, overview rendering, Python live-session progress and controls (including brute-force estimates, auto-fit, worker limits, and mutation-rule submission), the shared Python/Rust benchmark workspace, capability-driven Audit History algorithm filters, the in-app changelog route, and spreadsheet-safe CSV audit export. CI installs Chromium with its system dependencies.
 
 ## Integration boundary
 
-- The overview, hash-analysis, audit analytics, Audit Jobs, Python live-session bridge, Python benchmark workspace, Audit History, Mutation, and Wordlist workspaces use the shared backend adapter. Remaining operational views are still being migrated.
+- The overview, hash-analysis, audit analytics, Audit Jobs, Python live-session bridge, Python benchmark workspace, Audit History, Mutation, and Wordlist workspaces use the shared backend adapter. The Python single-target session now exposes bounded brute-force charset/length controls, candidate-budget estimates and auto-fit, worker limits, and optional mutation rules; the remaining Flask workflows and full backend-selection parity are still being migrated.
 - No live job counts or audit records are fabricated; the page clearly indicates that a backend is not configured.
 - The shared backend adapter remains the contract boundary for Python and Rust APIs.
 - Hash identification, digest calculation, bounded Mutation expansion, capability-gated Audit Jobs, filtered Audit History whose algorithm options come from the backend capability catalog, clearly labeled all-time summary totals, safe CSV/JSON export, 7/30/90-day audit analytics, an Astro changelog page backed by the canonical repository CHANGELOG.md, and persistent server-side Wordlist management are integrated.
@@ -66,7 +66,7 @@ The Astro dashboard exposes bounded synthetic benchmarks through Python's same-o
 
 ## Audit Jobs workflow
 
-The new Audit Jobs workspace can create a job, inspect its live detail, and pause, resume, or cancel it when the selected backend advertises those capabilities. It can also retrieve a versioned checkpoint. Resuming a checkpoint requires the user to provide the exact original candidate list in the same order; the backend verifies its fingerprint before accepting the resumed job. Candidate lists are submitted to the configured backend and are not persisted in the browser by this UI. The Python backend remains list-only in the generic Audit Jobs API. A separate Python live-session panel reads safe progress/speed/ETA metrics and validated checkpoint metadata, and bridges pause, resume, stop, and checkpoint-resume to the existing same-origin Flask routes.
+The new Audit Jobs workspace can create a job, inspect its live detail, and pause, resume, or cancel it when the selected backend advertises those capabilities. It can also retrieve a versioned checkpoint. Resuming a checkpoint requires the user to provide the exact original candidate list in the same order; the backend verifies its fingerprint before accepting the resumed job. Candidate lists are submitted to the configured backend and are not persisted in the browser by this UI. The Python backend remains list-only in the generic Audit Jobs API. A separate Python live-session panel reads safe progress/speed/ETA metrics and validated checkpoint metadata, and bridges pause, resume, stop, and checkpoint-resume to the existing same-origin Flask routes. Its single-target start form supports an optional brute-force character set, minimum/maximum lengths, a 1–10,000,000 candidate budget with a live keyspace estimate and auto-fit, a 1–16 worker limit, and optional dictionary mutation rules; the shared adapter validates numeric bounds before sending the versioned request.
 
 
 ## Audit History
