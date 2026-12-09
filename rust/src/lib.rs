@@ -1459,13 +1459,13 @@ mod tests {
         }
 
         let encoded = fixture["encoded"].as_array().expect("encoded MCF vectors array");
-        assert_eq!(encoded.len(), 3, "all Passlib PBKDF2 MCF variants must be covered");
+        assert_eq!(encoded.len(), 11, "all shared Rust encoded candidate-search formats must be covered");
         for vector in encoded {
             let algorithm = vector["algorithm"].as_str().expect("algorithm");
             let password = vector["password"].as_str().expect("password");
             let target = vector["target"].as_str().expect("target");
             assert!(verify_candidate(algorithm, password, target).unwrap(),
-                "PBKDF2 MCF parity vector failed for {algorithm}");
+                "encoded candidate-search parity vector failed for {algorithm}");
         }
     }
 
