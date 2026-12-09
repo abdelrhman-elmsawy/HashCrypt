@@ -305,3 +305,28 @@ a { color: inherit; text-decoration: none; }
   .python-session-metrics { grid-template-columns: 1fr 1fr; }
   .python-session-panel .panel-head { gap: 10px; }
 }
+
+
+/* Astro benchmark workspace. */
+.benchmark-workspace { margin-top: 32px; scroll-margin-top: 24px; }
+.benchmark-panel, .benchmark-unavailable { margin-top: 16px; }
+.benchmark-panel .panel-head h3, .benchmark-results .panel-head h3,
+.benchmark-unavailable .panel-head h3 { margin: 0; font-size: 13px; }
+.benchmark-form { display: grid; gap: 18px; }
+.benchmark-algorithms { min-width: 0; margin: 0; padding: 0; border: 0; }
+.benchmark-algorithms legend { margin-bottom: 10px; color: #c1cfda; font-size: 11px; font-weight: 650; }
+.benchmark-algorithm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.benchmark-algorithm { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 8px 10px; border: 1px solid #304252; border-radius: 9px; background: #0e1922; color: #c7d4df; font-size: 11px; cursor: pointer; }
+.benchmark-algorithm input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.benchmark-algorithm:has(input:checked) { border-color: #39765c; background: #11251f; }
+.benchmark-algorithm:has(input:disabled) { cursor: not-allowed; opacity: .65; }
+.benchmark-controls { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.benchmark-controls label { display: grid; gap: 7px; color: #c1cfda; font-size: 11px; font-weight: 650; }
+.benchmark-controls select { min-width: 170px; border: 1px solid #304252; border-radius: 9px; background: #0b141d; color: #e8eef5; padding: 10px 11px; font: inherit; font-size: 11px; }
+.benchmark-results { display: grid; gap: 12px; margin-top: 22px; }
+.benchmark-unavailable .panel-body p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+@media (max-width: 640px) {
+  .benchmark-algorithm-grid { grid-template-columns: 1fr 1fr; }
+  .benchmark-controls { align-items: stretch; flex-direction: column; }
+  .benchmark-controls select, .benchmark-controls button { width: 100%; }
+}
