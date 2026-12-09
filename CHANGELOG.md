@@ -26,6 +26,8 @@ All notable HashCrypt changes are documented here.
 - Synchronized the launch roadmap, security support policy, and Python/Rust parity documentation with the published v2.4.0 release and verified CI evidence.
 
 ### Added
+- Added shared versioned audit reports for Python and Rust, including all-time algorithm comparisons and gap-filled 7/30/90-day UTC activity trends.
+- Added an Astro Audit Analytics workspace with selectable reporting periods, summary metrics, daily activity visualization, and accessible data tables.
 - Added an Astro changelog route backed by the canonical repository `CHANGELOG.md` and linked it from the new dashboard navigation.
 - Added filtered CSV export to the Astro Audit History view with spreadsheet-formula injection mitigation; recovered plaintext is included only when explicitly revealed in an unlocked session.
 - Rust asynchronous job creation now supports bounded mutation expansion before worker execution and checkpoint fingerprinting.
