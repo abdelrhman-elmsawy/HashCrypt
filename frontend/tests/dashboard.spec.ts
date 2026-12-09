@@ -833,6 +833,34 @@ test("re-locks the history UI when the backend expires an unlock session", async
   await expect(reveal).toHaveCount(0);
 });
 
+test("clears audit history only after explicit confirmation", async ({ page }) => {
+  await mockApi(page);
+  let clearCalls = 0;
+  await page.route("**/api/v1/history/clear", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    clearCalls += 1;
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, backend: "rust", sessions_deleted: 2, wordlists_deleted: 1
+    }) });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  const clearButton = page.getByRole("button", { name: "Clear history" });
+  await expect(clearButton).toBeEnabled();
+
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("cannot be undone");
+    await dialog.dismiss();
+  });
+  await clearButton.click();
+  expect(clearCalls).toBe(0);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await clearButton.click();
+  await expect(page.getByRole("status").filter({ hasText: "Cleared 2 audit records and 1 cached wordlist entries." })).toBeVisible();
+  expect(clearCalls).toBe(1);
+});
+
 test("exports the currently filtered audit history as safe JSON", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/history/export**", async (route) => {
