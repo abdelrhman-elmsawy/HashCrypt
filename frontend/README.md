@@ -62,7 +62,7 @@ The dashboard uses the same adapter source as the existing Flask dashboard. The 
 
 ## Benchmark workspace
 
-The Astro dashboard exposes the existing bounded synthetic benchmark through the Python backend's same-origin `POST /benchmark` route. Select 1–8 digest algorithms and a duration of 0.05–2 seconds per algorithm. Results show candidate count, elapsed time, and measured throughput; they are never written to audit history. The UI explicitly reports that Rust benchmark parity is not implemented and does not fabricate Rust results.
+The Astro dashboard exposes bounded synthetic benchmarks through Python's same-origin `POST /benchmark` route and Rust's versioned `POST /api/v1/benchmark` route. Select 1–8 raw digest algorithms and a duration of 0.05–2 seconds per algorithm. Results show candidate count, elapsed time, and measured throughput; they are never written to audit history. Rust benchmarks run in a blocking worker outside the async runtime and reject salted, adaptive, and encoded formats.
 
 ## Audit Jobs workflow
 
