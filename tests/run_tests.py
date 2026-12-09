@@ -3953,6 +3953,28 @@ def t_checkpoint_storage():
         check("checkpoint clear removes persisted state",
               clear_checkpoint(path) and load_checkpoint(path) is None
               and not clear_checkpoint(path))
+        try:
+            save_checkpoint(path, {"oversized": "x" * (1024 * 1024)})
+            oversized_save_rejected = False
+        except CheckpointError:
+            oversized_save_rejected = True
+        check("checkpoint refuses oversized payloads before replacing saved state",
+              oversized_save_rejected and load_checkpoint(path) is None)
+        try:
+            save_checkpoint(path, {"non_finite": float("nan")})
+            non_finite_rejected = False
+        except CheckpointError:
+            non_finite_rejected = True
+        check("checkpoint rejects non-finite JSON numbers", non_finite_rejected)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write('{"schema_version":true,"payload":{}}')
+        try:
+            load_checkpoint(path)
+            rejected_boolean_version = False
+        except CheckpointError:
+            rejected_boolean_version = True
+        check("checkpoint rejects boolean values masquerading as schema versions",
+              rejected_boolean_version)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write('{"schema_version":999,"payload":{}}')
         try:

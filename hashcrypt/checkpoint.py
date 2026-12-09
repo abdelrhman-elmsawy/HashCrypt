@@ -19,11 +19,24 @@ class CheckpointError(ValueError):
     """Raised when a checkpoint is malformed or incompatible."""
 
 
+def _reject_non_finite_constant(value: str) -> None:
+    raise ValueError(f"non-finite JSON number is not allowed: {value}")
+
+
 def save_checkpoint(path: str, payload: dict[str, Any]) -> None:
-    """Atomically persist a JSON-safe checkpoint payload."""
+    """Atomically persist a bounded, JSON-safe checkpoint payload."""
     if not isinstance(payload, dict):
         raise CheckpointError("checkpoint payload must be an object")
     document = {"schema_version": SCHEMA_VERSION, "payload": payload}
+    try:
+        encoded = json.dumps(
+            document, ensure_ascii=False, sort_keys=True, allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise CheckpointError("checkpoint payload is not valid JSON data") from exc
+    if len(encoded) > MAX_CHECKPOINT_BYTES:
+        raise CheckpointError("checkpoint exceeds the maximum supported size")
+
     directory = os.path.dirname(os.path.abspath(path))
     os.makedirs(directory, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".hashcrypt-checkpoint-",
@@ -31,11 +44,19 @@ def save_checkpoint(path: str, payload: dict[str, Any]) -> None:
     try:
         if os.name == "posix":
             os.chmod(temporary, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
-            json.dump(document, stream, ensure_ascii=False, sort_keys=True)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(encoded)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
+        if os.name == "posix":
+            directory_fd = os.open(
+                directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0),
+            )
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
     except Exception:
         try:
             os.unlink(temporary)
@@ -51,14 +72,18 @@ def load_checkpoint(path: str) -> dict[str, Any] | None:
             raw = stream.read(MAX_CHECKPOINT_BYTES + 1)
         if len(raw) > MAX_CHECKPOINT_BYTES:
             raise CheckpointError("checkpoint exceeds the maximum supported size")
-        document = json.loads(raw.decode("utf-8"))
+        document = json.loads(
+            raw.decode("utf-8"), parse_constant=_reject_non_finite_constant,
+        )
     except FileNotFoundError:
         return None
     except CheckpointError:
         raise
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeError, ValueError) as exc:
         raise CheckpointError(f"could not read checkpoint: {exc}") from exc
-    if not isinstance(document, dict) or document.get("schema_version") != SCHEMA_VERSION:
+    if (not isinstance(document, dict)
+            or type(document.get("schema_version")) is not int
+            or document.get("schema_version") != SCHEMA_VERSION):
         raise CheckpointError("unsupported or invalid checkpoint schema")
     payload = document.get("payload")
     if not isinstance(payload, dict):
