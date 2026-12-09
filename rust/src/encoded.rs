@@ -1,5 +1,9 @@
+use aes::Aes128;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use cmac::Cmac;
 use digest::Digest;
+use hmac::{Hmac, Mac};
+use md5::Md5;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
 use argon2::{
@@ -224,6 +228,134 @@ fn argon2_parameters(
     Ok((parsed, algorithm, version, params))
 }
 
+fn wpa_eapol_parameters(
+    target: &str,
+) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, u8)> {
+    if !target.is_ascii() || target.len() > 16_384 {
+        return Err(anyhow!("WPA EAPOL target exceeds the 16 KiB input limit"));
+    }
+    let parts: Vec<&str> = target.split('*').collect();
+    if parts.len() != 9 || parts[0] != "WPA" || parts[1] != "02" {
+        return Err(anyhow!("invalid WPA EAPOL 22000 record structure"));
+    }
+    let mic = decode_hex(parts[2])?;
+    let ap_mac = decode_hex(parts[3])?;
+    let client_mac = decode_hex(parts[4])?;
+    let ssid = decode_hex(parts[5])?;
+    let anonce = decode_hex(parts[6])?;
+    let eapol = decode_hex(parts[7])?;
+    let message_pair = u8::from_str_radix(parts[8], 16)
+        .map_err(|_| anyhow!("invalid WPA EAPOL message-pair byte"))?;
+    if mic.len() != 16 || ap_mac.len() != 6 || client_mac.len() != 6
+        || !(1..=32).contains(&ssid.len()) || anonce.len() != 32
+        || !(99..=4_096).contains(&eapol.len())
+    {
+        return Err(anyhow!("WPA EAPOL field length is outside supported bounds"));
+    }
+    let pair_type = message_pair & 0x07;
+    if pair_type != 0 && pair_type != 2 {
+        return Err(anyhow!("WPA EAPOL message-pair variant is not supported"));
+    }
+    if eapol[0] == 0 || eapol[0] > 3 || eapol[1] != 3
+        || u16::from_be_bytes([eapol[2], eapol[3]]) as usize != eapol.len() - 4
+        || !matches!(eapol[4], 1 | 2 | 254)
+        || u16::from_be_bytes([eapol[97], eapol[98]]) as usize != eapol.len() - 99
+    {
+        return Err(anyhow!("invalid WPA EAPOL-Key frame structure"));
+    }
+    let key_info = u16::from_be_bytes([eapol[5], eapol[6]]);
+    let key_version = (key_info & 0x0007) as u8;
+    if !(1..=3).contains(&key_version) || key_info & 0x0008 == 0
+        || key_info & 0x0100 == 0
+    {
+        return Err(anyhow!("unsupported WPA EAPOL key descriptor flags"));
+    }
+    let snonce = &eapol[17..49];
+    if anonce.iter().all(|byte| *byte == 0)
+        || snonce.iter().all(|byte| *byte == 0)
+    {
+        return Err(anyhow!("WPA EAPOL nonce fields must be nonzero"));
+    }
+    Ok((mic, ap_mac, client_mac, ssid, anonce, eapol, key_version))
+}
+
+fn verify_wpa_eapol_candidate(candidate: &str, target: &str) -> Result<bool> {
+    let (expected_mic, ap_mac, client_mac, ssid, anonce, eapol, key_version) =
+        wpa_eapol_parameters(target)?;
+    if candidate.len() > 512 {
+        return Ok(false);
+    }
+    let password = candidate.as_bytes();
+    let mut pmk = [0u8; 32];
+    if candidate.len() == 64 && all_hex(candidate) {
+        pmk.copy_from_slice(&decode_hex(candidate)?);
+    } else if (8..=63).contains(&password.len()) {
+        pbkdf2::pbkdf2_hmac::<Sha1>(password, &ssid, 4_096, &mut pmk);
+    } else {
+        return Ok(false);
+    }
+
+    let snonce = &eapol[17..49];
+    let mut context = b"Pairwise key expansion\0".to_vec();
+    if ap_mac <= client_mac {
+        context.extend_from_slice(&ap_mac);
+        context.extend_from_slice(&client_mac);
+    } else {
+        context.extend_from_slice(&client_mac);
+        context.extend_from_slice(&ap_mac);
+    }
+    if anonce.as_slice() <= snonce {
+        context.extend_from_slice(&anonce);
+        context.extend_from_slice(snonce);
+    } else {
+        context.extend_from_slice(snonce);
+        context.extend_from_slice(&anonce);
+    }
+
+    let mut ptk = Vec::with_capacity(128);
+    for counter in 0u8..4 {
+        let mut input = context.clone();
+        input.push(counter);
+        if key_version == 3 {
+            let mut mac = Hmac::<Sha256>::new_from_slice(&pmk)
+                .map_err(|_| anyhow!("invalid WPA PMK"))?;
+            mac.update(&input);
+            ptk.extend_from_slice(&mac.finalize().into_bytes());
+        } else {
+            let mut mac = Hmac::<Sha1>::new_from_slice(&pmk)
+                .map_err(|_| anyhow!("invalid WPA PMK"))?;
+            mac.update(&input);
+            ptk.extend_from_slice(&mac.finalize().into_bytes());
+        }
+    }
+    ptk.truncate(64);
+    let mut mic_input = eapol.clone();
+    mic_input[81..97].fill(0);
+    let kck = &ptk[..16];
+    let actual_mic = match key_version {
+        1 => {
+            let mut mac = Hmac::<Md5>::new_from_slice(kck)
+                .map_err(|_| anyhow!("invalid WPA KCK"))?;
+            mac.update(&mic_input);
+            mac.finalize().into_bytes().to_vec()
+        }
+        2 => {
+            let mut mac = Hmac::<Sha1>::new_from_slice(kck)
+                .map_err(|_| anyhow!("invalid WPA KCK"))?;
+            mac.update(&mic_input);
+            mac.finalize().into_bytes()[..16].to_vec()
+        }
+        3 => {
+            let mut mac = Cmac::<Aes128>::new_from_slice(kck)
+                .map_err(|_| anyhow!("invalid WPA KCK"))?;
+            mac.update(&mic_input);
+            mac.finalize().into_bytes().to_vec()
+        }
+        _ => return Ok(false),
+    };
+    Ok(constant_time_eq(&actual_mic[..16], &expected_mic))
+}
+
 pub(crate) fn validate_target(algorithm: &str, target: &str) -> Result<()> {
     match algorithm {
         "joomla_md5" => {
@@ -297,6 +429,8 @@ pub(crate) fn validate_target(algorithm: &str, target: &str) -> Result<()> {
                 }
             }
         }
+        "wpa_eapol" => { wpa_eapol_parameters(target)?; }
+        "wpa_eapol" => verify_wpa_eapol_candidate(candidate, target),
         "wpa_pmkid" => {
             let parts: Vec<&str> = target.split('*').collect();
             if parts.len() != 9 || parts[0] != "WPA" || parts[1] != "01"
