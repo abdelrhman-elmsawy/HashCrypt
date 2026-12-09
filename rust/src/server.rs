@@ -1323,7 +1323,7 @@ async fn run_job(id: String) {
                 verify_job_candidate(&algorithm, &target, salt.as_deref(), &candidate)
                     .map(|found| found.into_iter().collect::<Vec<_>>())
             } else {
-                hashcrypt_rs::search_hashlist(&pending_targets, &[candidate])
+                hashcrypt_rs::search_hashlist(pending_targets.as_slice(), &[candidate])
                     .map(|result| result.matches)
                     .map_err(|error| error.to_string())
             }
