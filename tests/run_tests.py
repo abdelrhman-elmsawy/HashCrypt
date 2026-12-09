@@ -3962,6 +3962,32 @@ def t_webapp_checkpoint_api():
               and available.get_json().get("available") is True
               and available.get_json().get("candidate_index") == 1)
 
+        v1_empty_checkpoint = client.get("/api/v1/session/checkpoint")
+        v1_empty_payload = v1_empty_checkpoint.get_json(silent=True) or {}
+        check("v1 session checkpoint reports an absent checkpoint safely",
+              v1_empty_checkpoint.status_code == 200
+              and v1_empty_payload.get("api_version") == 1
+              and v1_empty_payload.get("backend") == "python"
+              and v1_empty_payload.get("checkpoint") == {"available": False}
+              and v1_empty_checkpoint.headers.get("Cache-Control") == "no-store"
+              and v1_empty_checkpoint.headers.get("X-Content-Type-Options") == "nosniff")
+
+        v1_checkpoint = client.get("/api/v1/session/checkpoint")
+        v1_checkpoint_payload = v1_checkpoint.get_json(silent=True) or {}
+        v1_checkpoint_meta = v1_checkpoint_payload.get("checkpoint") or {}
+        check("v1 session checkpoint exposes validated metadata without stored secrets",
+              v1_checkpoint.status_code == 200
+              and v1_checkpoint_payload.get("api_version") == 1
+              and v1_checkpoint_payload.get("backend") == "python"
+              and v1_checkpoint_meta == {
+                  "available": True, "phase": "dictionary",
+                  "next_index": 1, "algorithm_index": 0, "algorithm": "sha256",
+              }
+              and payload["config"]["hash"] not in v1_checkpoint.get_data(as_text=True)
+              and wordlist not in v1_checkpoint.get_data(as_text=True)
+              and v1_checkpoint.headers.get("Cache-Control") == "no-store"
+              and v1_checkpoint.headers.get("X-Content-Type-Options") == "nosniff")
+
         tampered_cases = [
             ("boolean candidate offset", {"candidate_index": True}),
             ("negative candidate offset", {"candidate_index": -1}),
