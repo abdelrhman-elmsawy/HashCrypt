@@ -608,3 +608,36 @@ test("opens the canonical project changelog from the Astro dashboard", async ({ 
   await expect(page.locator(".changelog-content")).toContainText("2.4.0");
   await expect(page.getByRole("link", { name: "Back to dashboard" })).toHaveAttribute("href", "/");
 });
+
+test("exports filtered audit history as spreadsheet-safe CSV", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/history/export**", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    expect(route.request().url()).toContain("limit=1000");
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        api_version: 1, backend: "rust", exported_at: "2026-12-09T00:00:00Z",
+        count: 1, filters: {},
+        history: [{
+          id: 7, ts_utc: "2026-12-09T00:00:00Z", hash_algo: "sha256",
+          target_hash: "=1+1", method: "dictionary", found: false,
+          attempts: 2, total_candidates: 2, elapsed_sec: 0.1,
+          rate_hps: 20, workers: 1, engine: "sequential"
+        }]
+      })
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^hashcrypt-audit-.*\\.csv$/);
+  const stream = await download.createReadStream();
+  let csv = "";
+  for await (const chunk of stream) csv += chunk.toString("utf8");
+  expect(csv).toContain('"id","ts_utc","hash_algo","target_hash"');
+  expect(csv).toContain('"\'=1+1"');
+  expect(csv).not.toContain('"=1+1"');
+});
