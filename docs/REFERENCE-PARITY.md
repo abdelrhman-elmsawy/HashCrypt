@@ -99,6 +99,8 @@ The latest GitHub Actions CI run [47984275863](https://github.com/abdelrhman-elm
 
 ## Remaining dashboard migration gap — Hashlist and Python job creation
 
+- Python single-target session creation is now available in Astro through `POST /api/v1/session/start`. The request accepts a target hash, optional algorithm/salt and bounded search options, plus either an opaque saved-wordlist ID or a brute-force charset. The server resolves IDs only inside its private dashboard upload directory; browser clients never submit filesystem paths. The Astro Python session panel now exposes this form and continues to use the existing pause/resume/stop/checkpoint controls. API, adapter, and desktop/mobile browser tests cover the start flow. CI run [48237816256](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48237816256) passed all 10/10 jobs.
+
 - The Flask dashboard exposes an audit-mode switch for single-target and hashlist workflows, accepts mixed-format hashlist input, and starts the Python worker through `/hashlist` or `/crack`.
 - Astro `AuditJobs` currently creates only single-target Rust `/api/v1/jobs` jobs. Its `PythonSession` component observes and controls an already-running legacy Python session but does not expose a start form.
 - The Rust CLI/library already parses and searches mixed-format hashlists, including salted and bounded adaptive/encoded targets. The current Axum async job API and checkpoint model are single-target, so this CLI capability is not yet available through Astro's job lifecycle.
