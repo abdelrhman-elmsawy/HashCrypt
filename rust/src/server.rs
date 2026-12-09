@@ -2331,6 +2331,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v1_benchmark_runs_only_bounded_raw_digests_without_audit_writes() {
+        let response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/benchmark")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "algorithms": ["sha256", "md5"],
+                    "seconds": 0.05
+                }).to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["api_version"], 1);
+        assert_eq!(value["backend"], "rust");
+        assert_eq!(value["count"], 2);
+        assert_eq!(value["seconds"], 0.05);
+        assert_eq!(value["audit_saved"], false);
+        assert_eq!(value["results"][0]["algorithm"], "sha256");
+        assert_eq!(value["results"][1]["algorithm"], "md5");
+        for result in value["results"].as_array().unwrap() {
+            assert!(result["candidates"].as_u64().unwrap() > 0);
+            assert!(result["elapsed"].as_f64().unwrap() >= 0.05);
+            assert!(result["rate"].as_f64().unwrap() > 0.0);
+        }
+
+        let unsupported = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/benchmark")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "algorithms": ["bcrypt"], "seconds": 0.05
+                }).to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(unsupported.status(), StatusCode::BAD_REQUEST);
+
+        let unbounded = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/benchmark")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "algorithms": ["sha256"], "seconds": 2.01
+                }).to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(unbounded.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
     async fn v1_reports_rejects_unsupported_periods_and_returns_shared_envelope() {
         let _guard = ENV_LOCK.lock().unwrap();
         let directory = tempfile::tempdir().unwrap();
