@@ -68,6 +68,23 @@ async function mockApi(page) {
   }));
 }
 
+test("persists the selected theme across reloads with an accessible toggle", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  const lightToggle = page.getByRole("button", { name: "Switch to light theme" });
+  await expect(lightToggle).toBeVisible();
+  await expect(lightToggle).toHaveAttribute("aria-pressed", "false");
+  await lightToggle.click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  const darkToggle = page.getByRole("button", { name: "Switch to dark theme" });
+  await expect(darkToggle).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await expect(page.getByRole("button", { name: "Switch to dark theme" })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("expands mutation candidates through the shared API and loads them into an audit job", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/mutate", async (route) => {
