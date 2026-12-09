@@ -1,7 +1,15 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 function statusLabel(status) {
   return String(status || "unknown").replaceAll("_", " ");
+}
+
+function formatEta(seconds) {
+  if (!Number.isFinite(seconds)) return "—";
+  const value = Math.max(0, Math.ceil(seconds));
+  if (value < 60) return value + "s";
+  if (value < 3600) return Math.floor(value / 60) + "m " + (value % 60) + "s";
+  return Math.floor(value / 3600) + "h " + Math.floor((value % 3600) / 60) + "m";
 }
 
 export default function AuditJobs({ adapter, jobs, capabilities, loading, error, onRefresh, wordlist, candidateTransfer }) {
@@ -16,6 +24,8 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [formError, setFormError] = useState("");
+  const [liveMetrics, setLiveMetrics] = useState({ rate: null, eta: null });
+  const lastProgressRef = useRef(null);
 
   useEffect(() => {
     if (wordlist && Array.isArray(wordlist.entries)) {
@@ -32,6 +42,49 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
       setFormError("");
     }
   }, [candidateTransfer]);
+
+  useEffect(() => {
+    lastProgressRef.current = null;
+    setLiveMetrics({ rate: null, eta: null });
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!adapter || !selectedId || !capabilities?.read_detail ||
+        !["queued", "running"].includes(detail?.status)) return;
+    let active = true;
+    let inFlight = false;
+    const poll = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const result = await adapter.getJob(selectedId);
+        if (!active) return;
+        const completed = result.progress.completed;
+        const total = result.progress.total;
+        const now = Date.now();
+        const previous = lastProgressRef.current;
+        if (Number.isFinite(completed) && Number.isFinite(total)) {
+          if (previous && completed >= previous.completed && now > previous.at) {
+            const rate = (completed - previous.completed) / ((now - previous.at) / 1000);
+            const remaining = Math.max(0, total - completed);
+            setLiveMetrics({ rate, eta: rate > 0 ? remaining / rate : null });
+          }
+          lastProgressRef.current = { completed, at: now };
+        }
+        setDetail(result);
+      } catch (_) {
+        // Keep the last server-confirmed snapshot visible during transient polling failures.
+      } finally {
+        inFlight = false;
+      }
+    };
+    poll();
+    const interval = window.setInterval(poll, 1000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [adapter, selectedId, capabilities?.read_detail, detail?.status]);
 
   const candidatesFrom = (value) => { const normalized = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n$/, ""); return normalized.length ? normalized.split("\n") : []; };
   const run = async (label, action) => {
@@ -115,6 +168,8 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
             <div className="detail-pair"><span>Algorithm</span><strong>{detail.algorithm}</strong></div>
             <div className="detail-pair"><span>Status</span><span className="tag">{statusLabel(detail.status)}</span></div>
             <div className="detail-pair"><span>Progress</span><strong>{detail.progress.completed ?? "—"} / {detail.progress.total ?? "—"}</strong></div>
+            <div className="detail-pair"><span>Speed</span><strong>{liveMetrics.rate === null ? "Estimating…" : Math.round(liveMetrics.rate).toLocaleString() + " candidates/s"}</strong></div>
+            <div className="detail-pair"><span>ETA</span><strong>{formatEta(liveMetrics.eta)}</strong></div>
             <div className="detail-pair"><span>Attempts</span><strong>{detail.attempts ?? "—"}</strong></div>
             <div className="detail-pair"><span>Match found</span><strong>{detail.matched ? "Yes" : "No"}</strong></div>
             {detail.error && <p className="form-error">{detail.error}</p>}
