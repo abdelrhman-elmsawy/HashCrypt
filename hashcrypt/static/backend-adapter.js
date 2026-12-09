@@ -295,8 +295,8 @@
       },
 
       async runBenchmark(algorithms, seconds, backend) {
-        if (backend !== "python") {
-          throw new Error("The browser benchmark is currently available only with the Python backend");
+        if (backend !== "python" && backend !== "rust") {
+          throw new Error("Connect a supported Python or Rust backend before benchmarking");
         }
         if (!Array.isArray(algorithms) || algorithms.length < 1 || algorithms.length > 8 ||
             !algorithms.every((algorithm) => typeof algorithm === "string" && algorithm.trim())) {
@@ -306,13 +306,17 @@
             seconds < 0.05 || seconds > 2) {
           throw new RangeError("benchmark duration must be between 0.05 and 2 seconds");
         }
-        const payload = await request("/benchmark", "POST", { algorithms, seconds });
+        const rust = backend === "rust";
+        const payload = await request(rust ? "/api/v1/benchmark" : "/benchmark",
+          "POST", { algorithms, seconds });
         if (!payload || !Array.isArray(payload.results) ||
             payload.count !== payload.results.length || payload.seconds !== seconds ||
             payload.audit_saved !== false ||
+            (rust && (payload.api_version !== 1 || payload.backend !== "rust")) ||
             !payload.results.every((item) => item && typeof item.algorithm === "string" &&
               typeof item.name === "string" &&
-              ["candidates", "elapsed", "rate"].every((key) =>
+              Number.isSafeInteger(item.candidates) && item.candidates >= 0 &&
+              ["elapsed", "rate"].every((key) =>
                 typeof item[key] === "number" && Number.isFinite(item[key]) && item[key] >= 0))) {
           throw new Error("HashCrypt benchmark response has an invalid shape");
         }
