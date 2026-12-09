@@ -133,6 +133,67 @@ test("renders live backend metrics and recent jobs", async ({ page }) => {
   await expect(page.getByText("2", { exact: true }).first()).toBeVisible();
 });
 
+test("renders and controls the Python legacy live session in Astro", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      jobs: []
+    })
+  }));
+  let sessionStatus = "running";
+  await page.route("**/api/v1/session", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      session: {
+        status: sessionStatus, algorithm: "sha256", mode: "dictionary",
+        progress: { completed: 5, total: 20, percent: 25 },
+        attempts: 5, elapsed_seconds: 2.5, rate_per_second: 2,
+        eta_seconds: 7, workers: 1, found: false, error: null
+      }
+    })
+  }));
+  await page.route("**/api/v1/session/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      checkpoint: { available: true, phase: "dictionary", next_index: 5, algorithm: "sha256" }
+    })
+  }));
+  await page.route("**/pause", async (route) => {
+    sessionStatus = "paused";
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ ok: true, state: "paused" })
+    });
+  });
+  await page.route("**/resume", async (route) => {
+    sessionStatus = "running";
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ ok: true, state: "running" })
+    });
+  });
+  await page.goto("/");
+  const panel = page.locator(".python-session-panel");
+  await expect(panel.getByRole("heading", { name: "Python live session" })).toBeVisible();
+  await expect(panel.getByText("5 / 20 (25.0%)", { exact: true })).toBeVisible();
+  await expect(panel.getByText("2 candidates/s", { exact: true })).toBeVisible();
+  await expect(panel.getByText("7s", { exact: true })).toBeVisible();
+  await expect(panel.getByText(/5 candidates completed/)).toBeVisible();
+  await panel.getByRole("button", { name: "Pause" }).click();
+  await expect(panel.getByText("paused", { exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Resume" }).click();
+  await expect(panel.getByText("running", { exact: true })).toBeVisible();
+});
+
 test("shows backend capabilities without enabling job actions", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
