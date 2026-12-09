@@ -2773,6 +2773,170 @@ mod tests {
         assert!(list_wordlists(directory.path()).unwrap().is_empty());
     }
 
+    #[tokio::test]
+    async fn api_v1_hashlist_job_searches_mixed_targets_and_persists_safe_checkpoint() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let candidates = "wrong\nalpha\nbeta\n";
+        let hashlist = format!(
+            "md5:{}\nsha256:{}\n",
+            hashcrypt_rs::digest_hex("md5", b"alpha").unwrap(),
+            hashcrypt_rs::digest_hex("sha256", b"beta").unwrap(),
+        );
+        let upload = |name: &str, content: &str| {
+            serde_json::json!({"name": name, "content": content}).to_string()
+        };
+        let candidate_response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/wordlists")
+                .header("content-type", "application/json")
+                .body(Body::from(upload("candidates.txt", candidates))).unwrap()
+        ).await.unwrap();
+        assert_eq!(candidate_response.status(), StatusCode::CREATED);
+        let candidate_body = to_bytes(candidate_response.into_body(), usize::MAX).await.unwrap();
+        let candidate_id = serde_json::from_slice::<serde_json::Value>(&candidate_body).unwrap()["id"]
+            .as_str().unwrap().to_string();
+
+        let hashlist_response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/wordlists")
+                .header("content-type", "application/json")
+                .body(Body::from(upload("targets.txt", &hashlist))).unwrap()
+        ).await.unwrap();
+        assert_eq!(hashlist_response.status(), StatusCode::CREATED);
+        let hashlist_body = to_bytes(hashlist_response.into_body(), usize::MAX).await.unwrap();
+        let hashlist_id = serde_json::from_slice::<serde_json::Value>(&hashlist_body).unwrap()["id"]
+            .as_str().unwrap().to_string();
+
+        let create_response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/jobs/hashlist")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "hashlist_wordlist_id": hashlist_id,
+                    "wordlist_id": candidate_id,
+                }).to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(create_response.status(), StatusCode::OK);
+        let create_body = to_bytes(create_response.into_body(), usize::MAX).await.unwrap();
+        let created: serde_json::Value = serde_json::from_slice(&create_body).unwrap();
+        assert_eq!(created["target_count"], 2);
+        let id = created["id"].as_str().unwrap().to_string();
+
+        let mut final_state = serde_json::Value::Null;
+        for _ in 0..100 {
+            let response = router().oneshot(
+                Request::builder().uri(format!("/api/v1/jobs/{id}")).body(Body::empty()).unwrap()
+            ).await.unwrap();
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            final_state = serde_json::from_slice(&body).unwrap();
+            if final_state["status"] == "completed" || final_state["status"] == "failed" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(final_state["status"], "completed");
+        assert_eq!(final_state["algorithm"], "hashlist");
+        assert_eq!(final_state["target_count"], 2);
+        assert_eq!(final_state["matched_count"], 2);
+        assert_eq!(final_state["matched"], true);
+        assert_eq!(final_state["attempts"], 3);
+
+        let checkpoint_response = router().oneshot(
+            Request::builder().uri(format!("/api/v1/jobs/{id}/checkpoint"))
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(checkpoint_response.status(), StatusCode::OK);
+        let checkpoint_body = to_bytes(checkpoint_response.into_body(), usize::MAX).await.unwrap();
+        let checkpoint: serde_json::Value = serde_json::from_slice(&checkpoint_body).unwrap();
+        assert_eq!(checkpoint["algorithm"], "hashlist");
+        assert_eq!(checkpoint["found"], true);
+        assert!(checkpoint["matched"].is_null());
+        let target_data: serde_json::Value =
+            serde_json::from_str(checkpoint["target"].as_str().unwrap()).unwrap();
+        assert_eq!(target_data["targets"].as_array().unwrap().len(), 2);
+        assert_eq!(target_data["matches"].as_array().unwrap().len(), 2);
+        assert!(!checkpoint["target"].as_str().unwrap().contains("alpha"));
+        assert!(!checkpoint["target"].as_str().unwrap().contains("beta"));
+
+        job_store().lock().await.remove(&id);
+        match previous {
+            Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
+            None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
+        }
+    }
+
+    #[tokio::test]
+    async fn api_v1_hashlist_checkpoint_resumes_with_verified_partial_matches() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let candidates = vec!["alpha".to_string(), "beta".to_string(), "wrong".to_string()];
+        let md5_target = hashcrypt_rs::digest_hex("md5", b"alpha").unwrap();
+        let sha_target = hashcrypt_rs::digest_hex("sha256", b"beta").unwrap();
+        let targets = vec![
+            hashcrypt_rs::HashTarget { algorithm: "md5".to_string(), target: md5_target.clone() },
+            hashcrypt_rs::HashTarget { algorithm: "sha256".to_string(), target: sha_target },
+        ];
+        let checkpoint_data = HashlistCheckpointData {
+            targets: targets.clone(),
+            matches: vec![HashlistCheckpointMatch {
+                algorithm: "md5".to_string(), target: md5_target, candidate_index: 0,
+            }],
+        };
+        let checkpoint = JobCheckpoint {
+            version: JOB_CHECKPOINT_VERSION,
+            algorithm: "hashlist".to_string(),
+            target: serde_json::to_string(&checkpoint_data).unwrap(),
+            salt: None,
+            next_index: 1,
+            total_candidates: candidates.len(),
+            attempts: 1,
+            candidate_fingerprint: candidate_fingerprint(&candidates).unwrap(),
+            found: false,
+            matched: None,
+        };
+        assert!(validate_checkpoint(&checkpoint, &candidates).is_ok());
+
+        let response = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/jobs/resume")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "checkpoint": checkpoint,
+                    "candidates": candidates,
+                }).to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+
+        let mut final_state = serde_json::Value::Null;
+        for _ in 0..100 {
+            let response = router().oneshot(
+                Request::builder().uri(format!("/api/v1/jobs/{id}")).body(Body::empty()).unwrap()
+            ).await.unwrap();
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            final_state = serde_json::from_slice(&body).unwrap();
+            if final_state["status"] == "completed" || final_state["status"] == "failed" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(final_state["status"], "completed");
+        assert_eq!(final_state["target_count"], 2);
+        assert_eq!(final_state["matched_count"], 2);
+        assert_eq!(final_state["attempts"], 3);
+
+        job_store().lock().await.remove(&id);
+        match previous {
+            Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
+            None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
+        }
+    }
+
     #[test]
     fn concurrent_wordlist_uploads_cannot_exceed_file_quota() {
         use std::sync::{Arc, Barrier};
