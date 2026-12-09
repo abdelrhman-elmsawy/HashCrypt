@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 
 const emptyFilters = { algorithm: "all", status: "all", query: "", dateFrom: "", dateTo: "", limit: "25" };
 
-export default function AuditHistory({ adapter, backend, formats = [], connectionLoading }) {
+export default function AuditHistory({ adapter, backend, formats = [], connectionLoading, activeJobs = 0 }) {
   const availableAlgorithms = formats
     .filter((item) => item && item.candidate_search === true && typeof item.name === "string")
     .slice()
@@ -14,6 +14,8 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [notice, setNotice] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [unlocking, setUnlocking] = useState(false);
   const [unlocked, setUnlocked] = useState(
@@ -76,6 +78,22 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
         setShowPlaintext(false);
       }
     }
+  };
+
+  const clearHistory = async () => {
+    if (!adapter || !backend || unlocked) return;
+    if (!window.confirm("Clear all saved audit records and cached wordlist statistics? This cannot be undone.")) return;
+    setClearing(true); setError(""); setNotice("");
+    try {
+      const result = await adapter.clearHistory(backend);
+      setHistory([]);
+      setStats(null);
+      setLoaded(true);
+      setShowPlaintext(false);
+      setNotice(`Cleared ${result.sessions_deleted} audit records and ${result.wordlists_deleted} cached wordlist entries.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Audit history could not be cleared.");
+    } finally { setClearing(false); }
   };
 
   const exportHistory = async () => {
@@ -143,7 +161,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
   const update = (key, value) => setFilters((old) => ({ ...old, [key]: value }));
 
   return <section className="history-workspace" id="audit-history" aria-labelledby="history-heading">
-    <div className="section-heading"><div><div className="eyebrow">RECORDS</div><h2 id="history-heading">Audit History</h2><p>Search saved audit sessions. Recovered values stay hidden until you unlock and explicitly reveal them.</p></div><div className="wordlist-actions"><button className="secondary-button" type="button" onClick={exportHistoryCsv} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export CSV"}</button><button className="secondary-button" type="button" onClick={exportHistory} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export JSON"}</button><button className="refresh-button" type="button" onClick={() => loadHistory()} disabled={loading || connectionLoading}>{loading ? "Loading…" : "Refresh history"}</button></div></div>
+    <div className="section-heading"><div><div className="eyebrow">RECORDS</div><h2 id="history-heading">Audit History</h2><p>Search saved audit sessions. Recovered values stay hidden until you unlock and explicitly reveal them.</p></div><div className="wordlist-actions"><button className="secondary-button" type="button" onClick={clearHistory} disabled={clearing || exporting || loading || connectionLoading || unlocked || activeJobs > 0} title={unlocked ? "Lock history before clearing" : activeJobs > 0 ? "Stop active audit jobs before clearing" : undefined}>{clearing ? "Clearing…" : "Clear history"}</button><button className="secondary-button" type="button" onClick={exportHistoryCsv} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export CSV"}</button><button className="secondary-button" type="button" onClick={exportHistory} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export JSON"}</button><button className="refresh-button" type="button" onClick={() => loadHistory()} disabled={loading || connectionLoading}>{loading ? "Loading…" : "Refresh history"}</button></div></div>
     <section className="panel">
       <div className="panel-head"><h2>Recovered value access</h2><span className="tag">{unlocked ? "Unlocked" : "Locked"}</span></div>
       <div className="panel-body">
@@ -177,6 +195,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
           <button className="secondary-button" type="button" onClick={() => { setFilters(emptyFilters); }} disabled={loading}>Reset filters</button>
         </form>
         {error && <p className="form-error" role="alert">{error}</p>}
+        {notice && <p className="history-summary-note" role="status">{notice}</p>}
         {connectionLoading ? <p className="empty-state">Connecting to the backend…</p> : loading && !loaded ? <p className="empty-state">Loading audit history…</p> : history.length === 0 ? <p className="empty-state">{loaded && !error ? "No audit records match these filters." : "Audit history is not available."}</p> :
           <div className="history-table-wrap"><table className="history-table">
             <thead><tr><th>Date (UTC)</th><th>Algorithm</th><th>Target hash</th><th>Result</th>{showPlaintext && <th>Recovered value</th>}<th>Attempts</th><th>Duration</th><th>Engine</th></tr></thead>
