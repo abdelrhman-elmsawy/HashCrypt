@@ -27,6 +27,7 @@ All notable HashCrypt changes are documented here.
 
 ### Added
 - Added capability-driven Audit History algorithm filters in Astro and aligned Rust history/export filter normalization with Python for algorithm aliases, status casing, whitespace, and date handling.
+- Clarified that Audit History summary cards show all-time totals independent of table/export filters, and made mobile navigation tests wait for explicit React hydration readiness to eliminate a click-before-hydration race.
 - Added bounded Python and Rust candidate verification for Kerberos 5 TGS-REP and AS-REP etype-23 captures, including strict input bounds, RC4-HMAC checks, and 128-candidate search ceilings.
 - Added bounded Rust `/api/v1/benchmark` support and enabled the Astro benchmark workspace for raw digest algorithms on both Python and Rust without audit-history persistence.
 - Added shared versioned audit reports for Python and Rust, including all-time algorithm comparisons and gap-filled 7/30/90-day UTC activity trends.
