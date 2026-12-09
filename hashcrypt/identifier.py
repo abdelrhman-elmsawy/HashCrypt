@@ -104,7 +104,7 @@ STRUCTURAL_MARKERS: list[tuple[str, str, float]] = [
                                         "Kerberos 5 AS-REP",                       0.95),
     (r"^WPA\*01\*[A-Fa-f0-9]{32}\*[A-Fa-f0-9]{12}\*[A-Fa-f0-9]{12}\*[A-Fa-f0-9]{2,64}\*\*\*$",
                                         "WPA PMKID (22000)",                       0.99),
-    (r"^WPA\*02\*",
+    (r"^WPA\*02\*[A-Fa-f0-9]{32}\*[A-Fa-f0-9]{12}\*[A-Fa-f0-9]{12}\*(?:[A-Fa-f0-9]{2}){1,32}\*[A-Fa-f0-9]{64}\*(?:[A-Fa-f0-9]{2}){99,4096}\*[A-Fa-f0-9]{2}$",
                                         "WPA EAPOL (22000)",                       0.95),
     (r"^\$argon2(id|i|d)\$(?:v=\d+\$)?m=\d+,t=\d+,p=\d+\$[^$]+\$[^$]+$",
                                         "Argon2 (id|i|d)",                         0.99),
@@ -211,6 +211,7 @@ def analyze_hash(value: str) -> HashAnalysis:
                 "NetNTLMv1": "netntlmv1",
                 "NetNTLMv2": "netntlmv2",
                 "WPA PMKID (22000)": "wpa_pmkid",
+                "WPA EAPOL (22000)": "wpa_eapol",
             }
             analysis.crackable = structural_engines.get(best[0])
             return analysis
