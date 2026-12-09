@@ -190,7 +190,7 @@ python -m hashcrypt --help
 
 ## Experimental Rust backend
 
-A separate native Rust crate now provides digest generation, hash identification, bounded dictionary and brute-force searches for supported digest formats, mixed-format hashlists, shared SQLite audit writes, filtered CSV/JSON history export, Python-compatible encrypted audit storage, and a loopback-only Axum API. It does not replace the default Python application.
+A separate native Rust crate provides digest generation, hash identification, bounded dictionary and brute-force searches for supported raw digests, eight explicit salted formats, six adaptive formats, and 15 encoded-format handlers. It also provides mixed-format hashlists, shared SQLite audit writes, filtered CSV/JSON history export, Python-compatible encrypted audit storage, mutation-aware asynchronous jobs, and a loopback-only Axum API. Adaptive and encoded searches are capped at 128 candidates; salted hashlist searches are capped at 128 targets. It does not replace the default Python application.
 
 Install the stable Rust toolchain, then build it from the repository root:
 
@@ -202,7 +202,7 @@ cargo build --release
 
 The executable is `rust/target/release/hashcrypt-rs` (`.exe` on Windows). Run `hashcrypt-rs --help` for the command list or see [the Rust backend guide](rust/README.md).
 
-The Rust CLI uses the same SQLite table layout as Python and honors `HASHCRYPT_DATA_DIR`. The two engines can read and write the same audit rows. Rust also uses the Python-compatible `HCPT v1` AES-256-GCM envelope (PBKDF2-HMAC-SHA256, 600,000 iterations) for explicitly encrypted recovered values; the cross-language encryption/decryption path is covered by CI. Cleartext retention remains opt-in. Use the Python application for adaptive formats, LM, external-salt formats, its full dashboard, and automatic dashboard checkpoint restoration. The Rust API exposes persisted, versioned job checkpoints and explicit resume endpoints, but live jobs are not automatically restarted after a server restart: the client must retrieve the checkpoint and re-submit the exact original candidate list in order. Rust brute-force currently supports bounded digest searches only.
+The Rust CLI uses the same SQLite table layout as Python and honors `HASHCRYPT_DATA_DIR`. The two engines can read and write the same audit rows. Rust also uses the Python-compatible `HCPT v1` AES-256-GCM envelope (PBKDF2-HMAC-SHA256, 600,000 iterations) for explicitly encrypted recovered values; the cross-language encryption/decryption path is covered by CI. Cleartext retention remains opt-in. The Rust API exposes persisted, versioned job checkpoints and explicit resume endpoints, but live jobs are not automatically restarted after a server restart: the client must retrieve the checkpoint and re-submit the exact original ordered candidate list. Mutation rules are expanded before asynchronous execution, and the checkpoint fingerprint binds the expanded ordered list. Rust supports bounded brute-force for raw digests, eight explicit salted formats, six adaptive formats, and the encoded handlers listed above; adaptive and encoded brute-force runs are capped at 128 candidates. Use the Python application for its full-featured dashboard and automatic dashboard checkpoint restoration.
 
 ## Backend setup scripts
 
