@@ -211,6 +211,69 @@ test("renders and controls the Python legacy live session in Astro", async ({ pa
   await expect(panel.getByText("running", { exact: true })).toBeVisible();
 });
 
+test("starts a Python audit from a saved wordlist in the Astro workspace", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      jobs: []
+    })
+  }));
+  let sessionStatus = "idle";
+  const sessionPayload = () => ({
+    api_version: 1, backend: "python",
+    session: {
+      status: sessionStatus, algorithm: sessionStatus === "idle" ? null : "sha256",
+      mode: sessionStatus === "idle" ? null : "dictionary",
+      progress: { completed: 0, total: 2, percent: 0 }, attempts: 0,
+      elapsed_seconds: 0, rate_per_second: 0, eta_seconds: null,
+      workers: 1, found: false, error: null
+    }
+  });
+  await page.route("**/api/v1/session", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(sessionPayload())
+  }));
+  await page.route("**/api/v1/session/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", checkpoint: { available: false } })
+  }));
+  await page.route("**/api/v1/wordlists", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      wordlists: [{ id: "0123456789abcdef0123456789abcdef", name: "team.txt", bytes: 11, entries: 2 }]
+    })
+  }));
+  await page.route("**/api/v1/session/start", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({
+      hash: "a".repeat(32), algorithm: "sha256", charset: "",
+      threads: 4, min_length: 1, max_length: 6,
+      max_candidates: 1000000, rules: [],
+      wordlist_id: "0123456789abcdef0123456789abcdef"
+    });
+    sessionStatus = "running";
+    await route.fulfill({
+      status: 202, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, backend: "python", started: true, state: "queued" })
+    });
+  });
+  await page.goto("/");
+  const panel = page.locator(".python-session-panel");
+  await panel.getByLabel("Target hash").fill("a".repeat(32));
+  await panel.getByLabel("Saved wordlist").selectOption("0123456789abcdef0123456789abcdef");
+  await panel.getByRole("button", { name: "Start Python audit" }).click();
+  await expect(panel.getByText("Python audit session started.")).toBeVisible();
+  await expect(panel.getByText("running", { exact: true })).toBeVisible();
+});
+
+
 test("runs a synthetic benchmark in the Astro workspace with the Python backend", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/formats", (route) => route.fulfill({
