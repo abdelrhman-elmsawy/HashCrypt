@@ -42,6 +42,7 @@ struct FormatEntry {
     mode: &'static str,
     digest_length: usize,
     supports_hashing: bool,
+    identifiable: bool,
     candidate_search: bool,
     supports_hashlist: bool,
     hashlist_target_limit: Option<usize>,
@@ -1502,6 +1503,7 @@ async fn formats() -> Json<FormatResponse> {
             mode: if salted { "salted" } else { "digest" },
             digest_length: expected_hex_len(name).expect("registered formats have known lengths"),
             supports_hashing: true,
+            identifiable: !salted,
             candidate_search: true,
             supports_hashlist: true,
             hashlist_target_limit: Some(if salted { 128 } else { 100_000 }),
@@ -1515,6 +1517,8 @@ async fn formats() -> Json<FormatResponse> {
         mode: "adaptive",
         digest_length: 60,
         supports_hashing: false,
+
+        identifiable: false,
         candidate_search: true,
         supports_hashlist: true,
         hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
@@ -1527,6 +1531,8 @@ async fn formats() -> Json<FormatResponse> {
         mode: "adaptive",
         digest_length: 22,
         supports_hashing: false,
+
+        identifiable: false,
         candidate_search: true,
         supports_hashlist: true,
         hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
@@ -1539,6 +1545,8 @@ async fn formats() -> Json<FormatResponse> {
         mode: "adaptive",
         digest_length: 43,
         supports_hashing: false,
+
+        identifiable: false,
         candidate_search: true,
         supports_hashlist: true,
         hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
@@ -1551,6 +1559,8 @@ async fn formats() -> Json<FormatResponse> {
         mode: "adaptive",
         digest_length: 86,
         supports_hashing: false,
+
+        identifiable: false,
         candidate_search: true,
         supports_hashlist: true,
         hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
@@ -1563,6 +1573,8 @@ async fn formats() -> Json<FormatResponse> {
         mode: "adaptive",
         digest_length: 22,
         supports_hashing: false,
+
+        identifiable: false,
         candidate_search: true,
         supports_hashlist: true,
         hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
@@ -1575,6 +1587,8 @@ async fn formats() -> Json<FormatResponse> {
         mode: "adaptive",
         digest_length: 32,
         supports_hashing: false,
+
+        identifiable: false,
         candidate_search: true,
         supports_hashlist: true,
         hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
@@ -1588,6 +1602,8 @@ async fn formats() -> Json<FormatResponse> {
             mode: "encoded",
             digest_length: 0,
             supports_hashing: false,
+
+            identifiable: false,
             candidate_search: true,
             supports_hashlist: true,
             hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
