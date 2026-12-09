@@ -80,7 +80,7 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - All 18 reference-table candidate-search formats are now implemented in both Python and Rust, including bounded Kerberos 5 TGS-REP/AS-REP etype-23 verification. CI run [48220764471](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48220764471) passed all 11/11 jobs on commit `caf4f963b6d5a6611687ce6f653a88b948362b2e`, including Rust tests on Windows and Ubuntu, Python 3.9–3.13, Windows compatibility, Astro browser tests, and release distribution builds.
 - Astro Audit History now derives its algorithm options from the backend capability catalog. Rust history and export filters now normalize algorithm aliases, case-insensitive statuses, trimmed search/date values, and reject unknown algorithms consistently with Python. CI run [48221979907](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48221979907) passed all 11/11 jobs on commit `37f542beca71375c0ff40e5a2f05169ceeaaa1ac`, including 64 desktop/mobile browser tests and Rust history-filter tests on Windows and Ubuntu.
 - Audit History now explicitly labels summary cards as all-time totals, independent of filters. The mobile Changelog navigation test now waits for a React hydration-ready marker before interacting; CI run [48223222056](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48223222056) passed all 11/11 jobs on commit `253fd168fff639ad306f54d4bde1cc80e794944d`, including 64 desktop/mobile browser tests with no flaky retry.
-- Remaining work is deeper audit schema/export edge-case parity, full progress/ETA parity, broader frontend accessibility/error coverage, packaging validation, and review of formats outside the reference table.
+- Remaining work is deeper audit schema/export edge-case parity, full progress/ETA parity, broader frontend accessibility/error coverage, extended packaging validation beyond the portable checks recorded below, and review of formats outside the reference table.
 
 ## Integration continuation — 2026-12-08
 
@@ -89,6 +89,16 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - Repository review found no open pull requests or issues. Several long-lived branches have diverged substantially from `main`; they are not safe to merge wholesale. Future work should be applied as small, reviewed commits directly to `main`, with CI required after each coherent change.
 - Current integration priorities: (1) make format capability metadata consistent across Python, Rust, and the frontend adapter; (2) define and test shared mutation/job capability contracts; (3) close the documented Python/Rust hashlist, adaptive/salted, history, and checkpoint differences; (4) add end-to-end frontend coverage for those flows; (5) evaluate additional candidate-search formats outside the current 43-format reference table only with vetted encodings, resource limits, known-answer vectors, and negative tests.
 - The v2.4.0 release is already published and immutable. No duplicate release is needed; the next release must follow a new scope and a fresh release-gate review.
+
+
+## Integration continuation — 2026-12-09 (audit export page-size parity)
+
+- Fixed an Astro/legacy adapter defect where the table's selected 25/50/100-row page size was reused for CSV/JSON downloads, silently truncating exports.
+- Both shipped adapter copies now preserve table pagination for history reads while requesting the API's bounded 1,000-row maximum for exports; the two adapter files are byte-identical.
+- Added a regression assertion that supplies a 25-row table limit and verifies the export request still asks for 1,000 rows. The Playwright CSV export test checks the same contract.
+- CI run [48224768816](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48224768816) passed all 11/11 jobs on commit `2ef9a3e4951fa894aa28fa8a61db684ef2599a79`, including Python 3.9–3.13, Windows compatibility, Rust tests on Ubuntu and Windows, and Astro desktop/mobile browser tests.
+- Portable build run [48224768830](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48224768830) passed Windows and Linux builds plus clean-runner verification for both platforms. The optional publish step was skipped; no new release was created.
+- Rust remote hosting remains **NOT READY**. Keep the loopback-only bind restriction; the security review and threat model document the missing remote TLS/proxy trust, identity/authorization, rate-limit, and operational gates.
 
 
 ## Integration continuation — 2026-12-09 (format capability classification)
