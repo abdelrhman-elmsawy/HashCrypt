@@ -211,6 +211,55 @@ test("renders and controls the Python legacy live session in Astro", async ({ pa
   await expect(panel.getByText("running", { exact: true })).toBeVisible();
 });
 
+test("keeps Python session controls unavailable during queued and cancelling transitions", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      jobs: []
+    })
+  }));
+  let sessionStatus = "queued";
+  await page.route("**/api/v1/session", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      session: {
+        status: sessionStatus, algorithm: "sha256", mode: "dictionary",
+        progress: { completed: 0, total: 20, percent: 0 },
+        attempts: 0, elapsed_seconds: 0, rate_per_second: 0,
+        eta_seconds: null, workers: 1, found: false, error: null
+      }
+    })
+  }));
+  await page.route("**/api/v1/session/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      checkpoint: { available: true, phase: "dictionary", next_index: 5, algorithm: "sha256" }
+    })
+  }));
+  await page.goto("/");
+  const panel = page.locator(".python-session-panel");
+  await expect(panel.getByText("queued", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Start Python audit" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Discard checkpoint" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Resume from checkpoint" })).toHaveCount(0);
+
+  sessionStatus = "cancelling";
+  await page.reload();
+  await expect(panel.getByText("cancelling", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Start Python audit" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Discard checkpoint" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Resume from checkpoint" })).toHaveCount(0);
+});
+
 test("discards a saved Python checkpoint only after confirmation in Astro", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/formats", (route) => route.fulfill({
@@ -271,6 +320,61 @@ test("discards a saved Python checkpoint only after confirmation in Astro", asyn
   await discardButton.click();
   await expect(panel.getByText("Saved checkpoint discarded.")).toBeVisible();
   await expect(panel.getByText("No validated checkpoint is currently available.")).toBeVisible();
+  expect(discardCalls).toBe(1);
+});
+
+test("reports a checkpoint discard conflict without claiming the checkpoint was removed", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      jobs: []
+    })
+  }));
+  await page.route("**/api/v1/session", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      session: {
+        status: "idle", algorithm: null, mode: null,
+        progress: { completed: 0, total: 0, percent: 0 },
+        attempts: 0, elapsed_seconds: 0, rate_per_second: 0,
+        eta_seconds: null, workers: 1, found: false, error: null
+      }
+    })
+  }));
+  await page.route("**/api/v1/session/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      checkpoint: { available: true, phase: "dictionary", next_index: 5, algorithm: "sha256" }
+    })
+  }));
+  let discardCalls = 0;
+  await page.route("**/api/v1/session/checkpoint/discard", async (route) => {
+    discardCalls += 1;
+    await route.fulfill({
+      status: 409, contentType: "application/json",
+      body: JSON.stringify({
+        api_version: 1, error: "cannot discard a checkpoint while an audit is active"
+      })
+    });
+  });
+  await page.goto("/");
+  const panel = page.locator(".python-session-panel");
+  const discardButton = panel.getByRole("button", { name: "Discard checkpoint" });
+  await expect(discardButton).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await discardButton.click();
+  await expect(panel.getByRole("alert")).toContainText("cannot discard a checkpoint while an audit is active");
+  await expect(discardButton).toBeVisible();
+  await expect(panel.getByText("Saved checkpoint discarded.")).toHaveCount(0);
   expect(discardCalls).toBe(1);
 });
 

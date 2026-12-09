@@ -144,3 +144,11 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - Adapter and Playwright coverage verifies request bounds, auto-fit calculations, worker configuration, mutation rules, and the actual versioned Python session start payload on desktop and mobile.
 - CI run [48306847550](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48306847550) passed all 11/11 jobs, including Astro desktop/mobile browser tests, Rust Windows/Ubuntu tests, Python 3.9–3.13, Windows compatibility, and distribution builds.
 - This is a verified increment to the Flask-to-Astro migration, not completion of the migration. Keep Flask as the default full-featured dashboard until remaining operational views, backend-selection/storage parity, and end-to-end release gates are complete. Remote Rust hosting remains **NOT READY** and loopback-only.
+
+
+## Integration continuation — 2026-12-09 (Python checkpoint discard safety)
+
+- Astro now exposes an explicit discard action for a validated saved Python-session checkpoint. The versioned endpoint is `POST /api/v1/session/checkpoint/discard`; it rejects starting, running, stopping, and paused sessions with HTTP 409, returns an idempotent boolean result, and sends no-store/nosniff headers.
+- Added API-adapter regression cases for wrong API versions, backend mismatches, and non-boolean discard results.
+- Added desktop/mobile Playwright coverage for queued/cancelling transition states (no start/resume/discard controls), confirmation cancellation, successful discard, and a race where the backend rejects a discard because an audit became active after the UI read.
+- This closes a narrow checkpoint-control parity gap in Astro; it does not complete the Flask-to-Astro migration. Flask remains the default full-featured dashboard, and Rust remote hosting remains **NOT READY** and loopback-only.

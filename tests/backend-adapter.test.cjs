@@ -436,6 +436,17 @@ test("Python live session adapter validates metrics, checkpoints and lifecycle c
   const discarded = await adapter.discardPythonSessionCheckpoint();
   assert.equal(discarded.discarded, true);
   assert.ok(calls.some((call) => call.url === "/api/v1/session/checkpoint/discard" && call.method === "POST"));
+  for (const payload of [
+    { api_version: 2, backend: "python", discarded: true },
+    { api_version: 1, backend: "rust", discarded: true },
+    { api_version: 1, backend: "python", discarded: "true" }
+  ]) {
+    const malformedDiscard = createBackendAdapter({ fetchImpl: fakeFetch(payload) });
+    await assert.rejects(
+      malformedDiscard.discardPythonSessionCheckpoint(),
+      /Python checkpoint discard response has an invalid shape/
+    );
+  }
   const paused = await adapter.controlPythonSession("pause");
   assert.equal(paused.status, "paused");
   assert.ok(calls.some((call) => call.url === "/pause" && call.method === "POST"));
