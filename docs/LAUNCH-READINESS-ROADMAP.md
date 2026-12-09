@@ -80,7 +80,7 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - All 18 reference-table candidate-search formats are now implemented in both Python and Rust, including bounded Kerberos 5 TGS-REP/AS-REP etype-23 verification. CI run [48220764471](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48220764471) passed all 11/11 jobs on commit `caf4f963b6d5a6611687ce6f653a88b948362b2e`, including Rust tests on Windows and Ubuntu, Python 3.9–3.13, Windows compatibility, Astro browser tests, and release distribution builds.
 - Astro Audit History now derives its algorithm options from the backend capability catalog. Rust history and export filters now normalize algorithm aliases, case-insensitive statuses, trimmed search/date values, and reject unknown algorithms consistently with Python. CI run [48221979907](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48221979907) passed all 11/11 jobs on commit `37f542beca71375c0ff40e5a2f05169ceeaaa1ac`, including 64 desktop/mobile browser tests and Rust history-filter tests on Windows and Ubuntu.
 - Audit History now explicitly labels summary cards as all-time totals, independent of filters. The mobile Changelog navigation test now waits for a React hydration-ready marker before interacting; CI run [48223222056](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48223222056) passed all 11/11 jobs on commit `253fd168fff639ad306f54d4bde1cc80e794944d`, including 64 desktop/mobile browser tests with no flaky retry.
-- Remaining work is deeper audit schema/export edge-case parity, full progress/ETA parity, broader frontend accessibility/error coverage, extended packaging validation beyond the portable checks recorded below, and review of formats outside the reference table.
+- Remaining work is broader frontend accessibility/error/responsive coverage, final documentation and contract parity checks, extended packaging validation beyond the portable checks recorded below, and review of formats outside the reference table. Rust remote hosting remains blocked and loopback-only.
 
 ## Integration continuation — 2026-12-08
 
@@ -107,3 +107,13 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - Python now explicitly lists six recognition-only signatures (yescrypt, Apache APR1, SCRAM-SHA-256, MS Cache 2, MySQL 4.1+, and NTLM hash-pair captures) with candidate search, digest generation, and hashlist support disabled.
 - Rust catalog identifies only raw digest formats; salted/adaptive/encoded entries do not claim identifier support. Python, Rust, and frontend regression tests cover these distinctions.
 - Changes were committed directly to `main`; the newest CI run must pass before this roadmap item is treated as fully verified.
+
+
+## Integration continuation — 2026-12-09 (live job metrics and audit export integrity)
+
+- Rust live job status now reports `elapsed_seconds`, `rate_per_second`, and `eta_seconds`; the jobs collection merges process-local live records with persisted snapshots so active jobs are not mislabeled `interrupted`. Persisted-only jobs remain interrupted and do not claim live metrics.
+- Astro Audit Jobs prefers server-authoritative live metrics and retains a client-side rate/ETA fallback only when the server does not provide a usable rate.
+- Fixed CSV export encoding to emit a real UTF-8 BOM and CRLF line endings; regression coverage verifies both byte-level properties and retains the spreadsheet formula-injection guard.
+- Added Rust audit-history assertions for aggregate stats, safe default JSON export fields, redaction of private metadata, and plaintext inclusion only after a valid unlock.
+- CI run [48227509174](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48227509174) passed all 11/11 jobs, including Rust tests on Ubuntu and Windows, Python 3.9–3.13, Windows compatibility, Astro desktop/mobile browser tests, and source/wheel distribution builds.
+- The API contract now documents live job metrics and the distinction between current-process jobs and persisted interrupted snapshots. Remote Rust hosting remains **NOT READY**; preserve loopback-only binding until the documented TLS/proxy trust, identity/authorization, rate-limit, and operational gates are implemented and tested.
