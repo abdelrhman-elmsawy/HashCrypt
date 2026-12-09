@@ -155,6 +155,11 @@
       "target": "$2a$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW"
     },
     {
+      "algorithm": "md5crypt",
+      "password": "password",
+      "target": "$1$salt$qJH7.N4xYta3aEG/dfqo/0"
+    },
+    {
       "algorithm": "sha256crypt",
       "password": "Hello world!",
       "target": "$5$saltstring$5B8vYYiY.CVt1RlTTf8KbXBH3hsxY/GNooZaBBGWEc5"
