@@ -249,7 +249,8 @@ test("job lists normalize Python single-job and Rust persisted-job snapshots", a
       jobs: [{
         id: "job-rust", status: "completed", algorithm: "sha256",
         progress: { completed: 4, total: 4, percent: 100 },
-        attempts: 4, matched: true, error: null
+        attempts: 4, matched: true, elapsed_seconds: 1.25,
+        rate_per_second: 3.2, eta_seconds: 4, error: null
       }]
     })
   });
@@ -257,6 +258,9 @@ test("job lists normalize Python single-job and Rust persisted-job snapshots", a
   assert.equal(rustJobs.jobs[0].id, "job-rust");
   assert.equal(rustJobs.jobs[0].matched, true);
   assert.equal(rustJobs.jobs[0].progress.percent, 100);
+  assert.equal(rustJobs.jobs[0].elapsed_seconds, 1.25);
+  assert.equal(rustJobs.jobs[0].rate_per_second, 3.2);
+  assert.equal(rustJobs.jobs[0].eta_seconds, 4);
 });
 
 
