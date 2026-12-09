@@ -137,6 +137,8 @@ def t_identifier():
         "NetNTLMv2": "netntlmv2",
         "WPA PMKID (22000)": "wpa_pmkid",
         "WPA EAPOL (22000)": "wpa_eapol",
+        "Kerberos 5 TGS-REP": "krb5tgs",
+        "Kerberos 5 AS-REP": "krb5asrep",
     }
     for sample, expected in recognition_only_cases:
         result = identifier.analyze_hash(sample)
@@ -290,6 +292,8 @@ def t_engines():
         ("netntlmv1", "netntlmv1"),
         ("wpa_pmkid", "wpa_pmkid"), ("wpa", "wpa_pmkid"),
         ("WPA PMKID (22000)", "wpa_pmkid"),
+        ("krb5tgs", "krb5tgs"), ("Kerberos 5 TGS-REP", "krb5tgs"),
+        ("krb5asrep", "krb5asrep"), ("Kerberos 5 AS-REP", "krb5asrep"),
     ):
         try:
             resolved = cracker.resolve_algorithm(supplied)
@@ -1214,6 +1218,27 @@ def t_salted_and_adaptive_formats():
         adaptive_budget_rejected = True
     check("adaptive dictionary search enforces the candidate budget",
           adaptive_budget_rejected)
+
+
+def t_kerberos_etype23_formats():
+    print("- Phase 2c: Kerberos etype-23 candidate verification")
+    tgs = "$krb5tgs$23$*user$realm$test/spn*$b548e10f5694ae018d7ad63c257af7dc$35e8e45658860bc31a859b41a08989265f4ef8afd75652ab4d7a30ef151bf6350d879ae189a8cb769e01fa573c6315232b37e4bcad9105520640a781e5fd85c09615e78267e494f433f067cc6958200a82f70627ce0eebc2ac445729c2a8a0255dc3ede2c4973d2d93ac8c1a56b26444df300cb93045d05ff2326affaa3ae97f5cd866c14b78a459f0933a550e0b6507bf8af27c2391ef69fbdd649dd059a4b9ae2440edd96c82479645ccdb06bae0eead3b7f639178a90cf24d9a"
+    asrep = "$krb5asrep$23$user@domain.com:3e156ada591263b8aab0965f5aebd837$007497cb51b6c8116d6407a782ea0e1c5402b17db7afa6b05a6d30ed164a9933c754d720e279c6c573679bd27128fe77e5fea1f72334c1193c8ff0b370fadc6368bf2d49bbfdba4c5dccab95e8c8ebfdc75f438a0797dbfb2f8a1a5f4c423f9bfc1fea483342a11bd56a216f4d5158ccc4b224b52894fadfba3957dfe4b6b8f5f9f9fe422811a314768673e0c924340b8ccb84775ce9defaa3baa0910b676ad0036d13032b0dd94e3b13903cc738a7b6d00b0b3c210d1f972a6c7cae9bd3c959acf7565be528fc179118f28c679f6deeee1456f0781eb8154e18e49cb27b64bf74cd7112a0ebae2102ac"
+    for algorithm, target in (("krb5tgs", tgs), ("krb5asrep", asrep)):
+        check(f"{algorithm} validates a bounded etype-23 target",
+              cracker.validate_hash_target(target, algorithm))
+        check(f"{algorithm} verifies the known candidate",
+              cracker.verify_candidate("hashcat", target, algorithm))
+        check(f"{algorithm} rejects an incorrect candidate",
+              not cracker.verify_candidate("wrong-candidate", target, algorithm))
+        result = cracker.crack_dictionary(
+            target, algorithm, ["wrong-candidate", "hashcat"], workers=1)
+        check(f"{algorithm} works in bounded dictionary search",
+              result.get("found") and result.get("plaintext") == "hashcat")
+    check("Kerberos rejects unsupported etypes",
+          not cracker.validate_hash_target(tgs.replace("$23$", "$18$", 1), "krb5tgs"))
+    check("Kerberos rejects malformed encrypted data",
+          not cracker.validate_hash_target(tgs[:-2] + "zz", "krb5tgs"))
 
 
 def t_md4_fallback():
@@ -4350,8 +4375,7 @@ def t_dashboard_formats_and_clear_history():
             recognition_only = {
                 name: v1_formats.get(name, {})
                 for name in (
-                    "yescrypt", "kerberos5_tgs_rep", "kerberos5_as_rep",
-                    "apr1", "scram_sha256", "ms_cache2", "mysql41",
+                    "yescrypt", "apr1", "scram_sha256", "ms_cache2", "mysql41",
                     "ntlm_hash_pair",
                 )
             }
@@ -4364,8 +4388,20 @@ def t_dashboard_formats_and_clear_history():
                       and item.get("hashlist_target_limit") is None
                       and item.get("candidate_limit") is None
                       for item in recognition_only.values())
-                  and len(recognition_only) == 8
+                  and len(recognition_only) == 6
                   and all(item for item in recognition_only.values()))
+            kerberos_formats = {
+                name: v1_formats.get(name, {})
+                for name in ("krb5tgs", "krb5asrep")
+            }
+            check("Python catalog advertises bounded Kerberos candidate search without digest generation",
+                  all(item.get("mode") == "adaptive"
+                      and item.get("candidate_search") is True
+                      and item.get("supports_hashing") is False
+                      and item.get("supports_hashlist") is False
+                      and item.get("candidate_limit") == cracker.MAX_ADAPTIVE_CANDIDATES
+                      for item in kerberos_formats.values())
+                  and len(kerberos_formats) == 2 and all(kerberos_formats.values()))
             salted_format = v1_formats.get("sha256_pass_salt", {})
             check("Python catalog advertises supported single-format salted hashlists",
                   salted_format.get("identifiable") is False
@@ -4963,6 +4999,7 @@ if __name__ == "__main__":
     t_engines()
     t_shared_digest_parity_vectors()
     t_salted_and_adaptive_formats()
+    t_kerberos_etype23_formats()
     t_md4_fallback()
     t_storage()
     t_cli_database_errors()
