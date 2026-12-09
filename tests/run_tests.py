@@ -1111,6 +1111,7 @@ def t_salted_and_adaptive_formats():
 
     try:
         from passlib.hash import bcrypt as bcrypt_handler
+        from passlib.hash import md5_crypt as md5crypt_handler
         from passlib.hash import phpass as phpass_handler
         from passlib.hash import sha512_crypt as sha512crypt_handler
     except ImportError as exc:
@@ -1120,6 +1121,7 @@ def t_salted_and_adaptive_formats():
     adaptive_word = "adaptive-check-2026"
     adaptive_vectors = (
         ("bcrypt", bcrypt_handler.using(rounds=4).hash(adaptive_word)),
+        ("md5crypt", md5crypt_handler.using(salt="salt").hash("password")),
         ("sha512crypt", sha512crypt_handler.using(rounds=5000).hash(adaptive_word)),
         ("phpass", phpass_handler.using(rounds=12).hash(adaptive_word)),
     )
@@ -4806,7 +4808,7 @@ def t_shared_digest_parity_vectors():
                   actual, f"target={vector['target']}")
         check("shared digest fixture schema and vector coverage",
               valid and len(raw_vectors) >= 16 and len(salted_vectors) == 8
-              and len(adaptive_vectors) == 5 and len(encoded_vectors) == 13)
+              and len(adaptive_vectors) == 6 and len(encoded_vectors) == 13)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         check("shared digest fixture loads and validates", False, repr(exc))
 
