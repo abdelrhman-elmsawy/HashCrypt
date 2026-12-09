@@ -2216,7 +2216,12 @@ else:
             "max_candidates": options["max_candidates"], "salt": salt,
             "salt_pos": "append", "rules": rules,
         }
-        legacy_response, status_code = _start_crack(form)
+        start_result = _start_crack(form)
+        if isinstance(start_result, tuple):
+            legacy_response, status_code = start_result
+        else:
+            legacy_response = start_result
+            status_code = legacy_response.status_code
         if status_code != 200:
             details = legacy_response.get_json(silent=True) or {}
             return jsonify(api_version=1, backend="python",
