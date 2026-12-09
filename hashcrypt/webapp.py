@@ -2236,8 +2236,6 @@ else:
         # distinguish identification from candidate verification or hashing.
         identification_only = (
             ("yescrypt", "yescrypt", "encoded"),
-            ("kerberos5_tgs_rep", "Kerberos 5 TGS-REP", "kerberos"),
-            ("kerberos5_as_rep", "Kerberos 5 AS-REP", "kerberos"),
             ("apr1", "Apache APR1", "encoded"),
             ("scram_sha256", "SCRAM-SHA-256", "encoded"),
             ("ms_cache2", "MS Cache 2 (DCC2)", "windows"),
