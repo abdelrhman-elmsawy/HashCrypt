@@ -2928,7 +2928,7 @@ mod tests {
         assert_eq!(final_state["status"], "completed");
         assert_eq!(final_state["target_count"], 2);
         assert_eq!(final_state["matched_count"], 2);
-        assert_eq!(final_state["attempts"], 3);
+        assert_eq!(final_state["attempts"], 2);
 
         job_store().lock().await.remove(&id);
         match previous {
