@@ -18,12 +18,18 @@ import sys
 import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 import time
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from hashcrypt import cracker, identifier, storage, hashlist
+from hashcrypt import cracker, identifier, storage, hashlist, webapp
+
+# This suite exercises the retained legacy Flask template and API behavior.
+# The Astro delivery path has separate integration tests in test_web_frontend.py.
+if webapp.Flask is not None:
+    webapp._ASTRO_DIST_DIR = Path(__file__).resolve().parent / "__missing_astro_bundle_fixture__"
 
 PASS, FAIL = 0, 0
 
