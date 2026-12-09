@@ -4066,4 +4066,66 @@ mod tests {
             None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
         }
     }
+    #[tokio::test]
+    async fn v1_job_list_reports_live_progress_and_marks_only_stale_snapshots_interrupted() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let live_id = format!("live-progress-{nonce}");
+        let stale_id = format!("stale-progress-{nonce}");
+        {
+            let connection = crate::db::open(None).unwrap();
+            crate::db::save_job_snapshot(
+                &connection, &live_id, "running", "sha256", "target-live",
+                2, 1, 1, false, "{}", None,
+            ).unwrap();
+            crate::db::save_job_snapshot(
+                &connection, &stale_id, "running", "sha256", "target-stale",
+                2, 1, 1, false, "{}", None,
+            ).unwrap();
+        }
+
+        let live_job = JobRecord {
+            algorithm: "sha256".to_string(),
+            target: "target-live".to_string(),
+            salt: None,
+            candidates: vec!["first".to_string(), "second".to_string()],
+            next_index: 1,
+            attempts: 1,
+            elapsed_sec: 0.01,
+            started_at: Instant::now() - Duration::from_secs(2),
+            attempts_at_start: 0,
+            matched: None,
+            status: JobStatus::Running,
+            error: None,
+        };
+        job_store().lock().await.insert(live_id.clone(), live_job);
+
+        let response = list_persisted_jobs_v1().await.unwrap().0;
+        let live = response.jobs.iter().find(|job| job.id == live_id)
+            .expect("live job remains in the active state");
+        assert_eq!(live.status, "running");
+        assert_eq!(live.progress.completed, 1);
+        assert_eq!(live.progress.total, 2);
+        assert!(live.elapsed_seconds.is_some_and(|value| value >= 2.0));
+        assert!(live.rate_per_second.is_some_and(|value| (value - 0.5).abs() < 0.05));
+        assert_eq!(live.eta_seconds, Some(2));
+
+        let stale = response.jobs.iter().find(|job| job.id == stale_id)
+            .expect("stale job remains visible for checkpoint recovery");
+        assert_eq!(stale.status, "interrupted");
+        assert_eq!(stale.elapsed_seconds, None);
+        assert_eq!(stale.rate_per_second, None);
+        assert_eq!(stale.eta_seconds, None);
+
+        job_store().lock().await.remove(&live_id);
+        match previous {
+            Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
+            None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
+        }
+    }
+
 }
