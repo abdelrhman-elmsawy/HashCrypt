@@ -2,6 +2,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use digest::Digest;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
+use scrypt::{password_hash::{PasswordHash, PasswordVerifier}, Params as ScryptParams, Scrypt};
 
 use anyhow::{anyhow, Result};
 
@@ -157,6 +158,31 @@ fn pbkdf2_mcf_parameters(
     Ok((rounds, salt, checksum))
 }
 
+fn scrypt_parameters(target: &str) -> Result<(PasswordHash<'_>, ScryptParams)> {
+    if !target.is_ascii() || target.len() > 512 {
+        return Err(anyhow!("scrypt target must be an ASCII PHC string no longer than 512 bytes"));
+    }
+    let parsed = PasswordHash::new(target)
+        .map_err(|_| anyhow!("invalid scrypt PHC target"))?;
+    if parsed.algorithm.as_str() != "scrypt" || parsed.version.is_some() {
+        return Err(anyhow!("scrypt target must use the scrypt PHC identifier without a version"));
+    }
+    let params = ScryptParams::try_from(&parsed)
+        .map_err(|_| anyhow!("invalid scrypt PHC parameters"))?;
+    if !(1..=16).contains(&params.log_n())
+        || !(1..=8).contains(&params.r())
+        || !(1..=2).contains(&params.p())
+    {
+        return Err(anyhow!("scrypt work factors exceed supported bounds (ln 1-16, r 1-8, p 1-2)"));
+    }
+    let salt_len = parsed.salt.as_ref().map(|salt| salt.as_str().len()).unwrap_or(0);
+    let output_len = parsed.hash.as_ref().map(|hash| hash.as_bytes().len()).unwrap_or(0);
+    if !(8..=128).contains(&salt_len) || !(16..=64).contains(&output_len) {
+        return Err(anyhow!("scrypt salt or derived-key length is outside supported bounds"));
+    }
+    Ok((parsed, params))
+}
+
 pub(crate) fn validate_target(algorithm: &str, target: &str) -> Result<()> {
     match algorithm {
         "joomla_md5" => {
@@ -247,6 +273,7 @@ pub(crate) fn validate_target(algorithm: &str, target: &str) -> Result<()> {
         "pbkdf2_sha1" | "pbkdf2_sha256" | "pbkdf2_sha512" => {
             pbkdf2_mcf_parameters(algorithm, target)?;
         }
+        "scrypt" => { scrypt_parameters(target)?; }
         _ => return Err(anyhow!("unsupported encoded Rust format: {algorithm}")),
     }
     Ok(())
@@ -374,6 +401,13 @@ pub(crate) fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -
             pmkid_input.extend_from_slice(&client_mac);
             let actual = crate::legacy_hash_compat::hmac_sha1(&pmk, &pmkid_input)?;
             Ok(constant_time_eq(&actual[..16], &expected))
+        }
+        "scrypt" => {
+            let (parsed, _) = scrypt_parameters(target)?;
+            if candidate.len() > 512 {
+                return Ok(false);
+            }
+            Ok(Scrypt::default().verify_password(candidate.as_bytes(), &parsed).is_ok())
         }
         "pbkdf2_sha1" | "pbkdf2_sha256" | "pbkdf2_sha512" => {
             let (rounds, salt, expected) = pbkdf2_mcf_parameters(algorithm, target)?;
