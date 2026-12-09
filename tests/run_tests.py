@@ -301,7 +301,7 @@ def t_engines():
             resolved = None
         check(f"algorithm alias {supplied} resolves",
               resolved == expected, f"got {resolved}")
-    # Encoded password formats are search-only and use vetted Passlib handlers.
+    # Passlib-backed formats and built-in structured verifiers are search-only.
     from passlib import hash as passlib_hash
     encoded_cases = (
         ("md5crypt", "md5_crypt", {"salt": "salt1234"}),
