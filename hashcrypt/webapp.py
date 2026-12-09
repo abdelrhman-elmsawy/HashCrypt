@@ -789,7 +789,7 @@ else:
             canonical_root = root.resolve(strict=True)
             with os.scandir(canonical_root) as entries:
                 for entry in entries:
-                    current = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.txt", entry.name)
+                    current = re.fullmatch(r"wordlist-([0-9a-f]{32})\.txt", entry.name)
                     legacy = re.fullmatch(
                         r"wordlist-([0-9a-f]{32})-[A-Za-z0-9._-]{1,100}", entry.name)
                     match = current or legacy
