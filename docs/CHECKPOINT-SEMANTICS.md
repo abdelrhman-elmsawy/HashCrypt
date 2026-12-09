@@ -49,3 +49,10 @@ Do not reinterpret one backend's checkpoint as the other's. Do not delete, rewri
 6. Keep backend selection hidden until these gates and the remaining operational-workflow parity tests pass.
 
 **Security constraint:** neither backend may persist recovered plaintext in a checkpoint. Rust remote hosting remains NOT READY and loopback-only; this document does not authorize remote exposure.
+
+
+## Restart lifecycle consistency increment
+
+The versioned and legacy Rust job-list APIs now apply the same persisted-state normalization: a stored `queued`, `running`, or `paused` job without a live in-process worker is reported as `interrupted`. This avoids presenting a job paused before a server restart as if it were still controllable by the new process. The saved checkpoint remains available for explicit same-backend resume with the exact original ordered candidate list. Terminal states remain unchanged. A focused Rust unit test covers all process-local and terminal states.
+
+This is a lifecycle consistency fix, not a cross-backend checkpoint migration. Python and Rust checkpoint payloads remain backend-specific, and backend selection stays disabled until the remaining parity gates are implemented and tested.

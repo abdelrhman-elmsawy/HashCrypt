@@ -398,6 +398,15 @@ fn job_status_name(status: JobStatus) -> &'static str {
     }
 }
 
+fn persisted_job_status(status: &str) -> &str {
+    match status {
+        // These states belong to the previous server process. A restart loses
+        // the in-memory worker, so the durable snapshot is resumable, not live.
+        "queued" | "running" | "paused" => "interrupted",
+        other => other,
+    }
+}
+
 fn live_job_metrics(job: &JobRecord) -> (f64, Option<f64>, Option<u64>) {
     let elapsed = job.started_at.elapsed().as_secs_f64();
     let attempts_since_start = job.attempts.saturating_sub(job.attempts_at_start);
@@ -800,9 +809,7 @@ async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, S
         } else {
             // A persisted queued/running/paused job without a live in-memory
             // record belongs to a previous process and is resumable, not active.
-            if row.status == "queued" || row.status == "running" || row.status == "paused" {
-                row.status = "interrupted".to_string();
-            }
+            row.status = persisted_job_status(&row.status).to_string();
             let total = row.total_candidates.max(0);
             let completed = row.next_index.clamp(0, total);
             let percent = if total > 0 {
@@ -845,13 +852,11 @@ async fn list_persisted_jobs() -> Result<Json<JobHistoryResponse>, (StatusCode, 
         crate::db::list_job_history(&connection, 100).map_err(|error| error.to_string())
     }).await.map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
       .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
-    // A queued/running process-local job cannot survive a server restart. Its
-    // last durable checkpoint remains resumable when the caller re-supplies
-    // the exact candidate list.
+    // A process-local queued/running/paused worker cannot survive a server
+    // restart. Its durable checkpoint remains resumable with the exact
+    // original ordered candidate list, but must never be shown as live.
     for row in &mut rows {
-        if row.status == "queued" || row.status == "running" {
-            row.status = "interrupted".to_string();
-        }
+        row.status = persisted_job_status(&row.status).to_string();
     }
     Ok(Json(JobHistoryResponse { jobs: rows }))
 }
@@ -2745,6 +2750,16 @@ mod tests {
     use tower::ServiceExt;
 
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn persisted_job_status_marks_every_process_local_state_interrupted() {
+        for status in ["queued", "running", "paused"] {
+            assert_eq!(persisted_job_status(status), "interrupted");
+        }
+        for status in ["interrupted", "completed", "cancelled", "failed"] {
+            assert_eq!(persisted_job_status(status), status);
+        }
+    }
 
     #[test]
     fn history_clear_guard_blocks_only_active_job_states() {
