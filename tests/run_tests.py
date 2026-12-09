@@ -1924,6 +1924,32 @@ def t_webapp():
               "completed": 3, "total": 10, "percent": 30.0,
           })
     webapp._job.clear()
+    webapp._job.update({
+        "state": "running", "algo": "sha256", "total": 10,
+        "progress": 3, "percent": 30.0, "attempts": 3,
+        "started_at": time.time() - 2, "rate": 4.0,
+        "target": "private-target", "plaintext": "private-value",
+        "matches": [{"plaintext": "private-value"}],
+    })
+    live_session = client.get("/api/v1/session")
+    live_payload = live_session.get_json(silent=True) or {}
+    live_metrics = live_payload.get("session") or {}
+    check("v1 Python session exposes live progress, speed and ETA without secrets",
+          live_session.status_code == 200
+          and live_payload.get("api_version") == 1
+          and live_payload.get("backend") == "python"
+          and live_metrics.get("status") == "running"
+          and live_metrics.get("progress") == {
+              "completed": 3, "total": 10, "percent": 30.0,
+          }
+          and live_metrics.get("attempts") == 3
+          and live_metrics.get("rate_per_second") == 4.0
+          and live_metrics.get("eta_seconds") is not None
+          and live_metrics.get("elapsed_seconds") >= 2.0
+          and "private-target" not in live_session.get_data(as_text=True)
+          and "private-value" not in live_session.get_data(as_text=True)
+          and live_session.headers.get("Cache-Control") == "no-store")
+    webapp._job.clear()
     webapp._job.update({"state": "idle"})
     v1_mutation = client.post("/api/v1/mutate", json={
         "words": ["dragon"], "rules": ["capitalize", "append-digits"],
