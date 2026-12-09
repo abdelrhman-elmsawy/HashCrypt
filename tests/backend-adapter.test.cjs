@@ -533,14 +533,14 @@ test("reads versioned Python and Rust audit history through one adapter contract
         ok: true, status: 200,
         json: async () => isRust ? {
           api_version: 1, backend: "rust", limit: 50,
-          stats: { sessions: 2, recovered: 1, attempts: 12 },
+          stats: { sessions: 2, recovered: 1, attempts: 12, average_elapsed: 0.5, best_rate: 20, wordlists_tracked: 1 },
           history: [{ id: 7, ts_utc: "2026-12-07 10:00:00 UTC", hash_algo: "sha256",
             target_hash: "abc", method: "async-job", found: true, attempts: 12,
             total_candidates: 20, elapsed_sec: 1.5, rate_hps: 8, workers: 1, engine: "rust-async",
             plaintext_encrypted: true }]
         } : {
           api_version: 1, backend: "python", limit: 25,
-          stats: { sessions: 1, recovered: 0, attempts: 3 },
+          stats: { sessions: 1, recovered: 0, attempts: 3, average_elapsed: 0.4, best_rate: 7.5, wordlists_tracked: 0 },
           history: [{ id: 8, ts_utc: "2026-12-06 10:00:00 UTC", hash_algo: "md5",
             target_hash: "def", method: "dictionary", found: false, attempts: 3,
             total_candidates: 9, elapsed_sec: 0.4, rate_hps: 7.5, workers: 1, engine: "python",
@@ -575,7 +575,7 @@ test("history unlock tokens stay in memory and gate plaintext reads and exports"
       }
       if (url.includes("/api/v1/history?")) {
         return { ok: true, status: 200, json: async () => ({
-          api_version: 1, backend: "rust", limit: 25, stats: {},
+          api_version: 1, backend: "rust", limit: 25, stats: { sessions: 1, recovered: 1, attempts: 5, average_elapsed: 1, best_rate: 5, wordlists_tracked: 0 },
           history: [{ id: 1, hash_algo: "sha256", target_hash: "abc",
             found: true, plaintext: "recovered-secret", plaintext_encrypted: true }]
         }) };
@@ -755,3 +755,74 @@ test("rejects inconsistent or malformed audit export envelopes and rows", async 
   );
 });
 
+
+ 
+test("validates audit statistics and rejects malformed history and export metadata", async () => {
+  const validStats = {
+    sessions: 2, recovered: 1, attempts: 12,
+    average_elapsed: 0.5, best_rate: 20, wordlists_tracked: 1
+  };
+  const validHistory = {
+    api_version: 1, backend: "rust", limit: 25, stats: validStats,
+    history: [{
+      id: 1, ts_utc: "2026-12-09 10:00:00 UTC", hash_algo: "sha256",
+      target_hash: "abc", method: "dictionary", found: true,
+      attempts: 3, total_candidates: 5, elapsed_sec: 0.5, rate_hps: 6,
+      workers: 1, engine: "rust"
+    }]
+  };
+  const valid = await createBackendAdapter({
+    fetchImpl: fakeFetch(validHistory)
+  }).getHistory({}, "rust");
+  assert.deepEqual(valid.stats, validStats);
+  assert.equal(valid.history[0].attempts, 3);
+
+  for (const stats of [
+    { ...validStats, sessions: -1 },
+    { ...validStats, recovered: 1.5 },
+    { ...validStats, average_elapsed: -0.1 },
+    { ...validStats, best_rate: "fast" },
+    { ...validStats, wordlists_tracked: Number.MAX_SAFE_INTEGER + 1 },
+    []
+  ]) {
+    const adapter = createBackendAdapter({
+      fetchImpl: fakeFetch({ ...validHistory, stats })
+    });
+    await assert.rejects(adapter.getHistory({}, "rust"), /audit history stats have an invalid shape/);
+  }
+
+  for (const row of [
+    { ...validHistory.history[0], attempts: -1 },
+    { ...validHistory.history[0], total_candidates: 1.2 },
+    { ...validHistory.history[0], elapsed_sec: "0.5" },
+    { ...validHistory.history[0], rate_hps: -2 },
+    { ...validHistory.history[0], plaintext_encrypted: "true" }
+  ]) {
+    const adapter = createBackendAdapter({
+      fetchImpl: fakeFetch({ ...validHistory, history: [row] })
+    });
+    await assert.rejects(adapter.getHistory({}, "rust"), /audit history contains an invalid entry/);
+  }
+
+  const malformedExport = createBackendAdapter({
+    fetchImpl: fakeFetch({
+      api_version: 1, backend: "rust", exported_at: "not-a-date",
+      count: 0, filters: [], history: []
+    })
+  });
+  await assert.rejects(
+    malformedExport.exportHistory({}, "rust"),
+    /audit history export has an invalid shape/
+  );
+
+  const oversizedExport = createBackendAdapter({
+    fetchImpl: fakeFetch({
+      api_version: 1, backend: "rust", exported_at: "2026-12-09T00:00:00Z",
+      count: 1001, filters: {}, history: Array.from({ length: 1001 }, () => ({}))
+    })
+  });
+  await assert.rejects(
+    oversizedExport.exportHistory({}, "rust"),
+    /audit history export has an invalid shape/
+  );
+});

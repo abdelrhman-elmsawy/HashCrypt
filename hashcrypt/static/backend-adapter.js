@@ -95,6 +95,46 @@
       });
     }
 
+    function normalizeHistoryStats(stats) {
+      const counts = ["sessions", "recovered", "attempts", "wordlists_tracked"];
+      const metrics = ["average_elapsed", "best_rate"];
+      if (!stats || typeof stats !== "object" || Array.isArray(stats) ||
+          !counts.every((key) => Number.isSafeInteger(stats[key]) && stats[key] >= 0) ||
+          !metrics.every((key) => typeof stats[key] === "number" &&
+            Number.isFinite(stats[key]) && stats[key] >= 0)) {
+        throw new Error("HashCrypt audit history stats have an invalid shape");
+      }
+      return Object.freeze({
+        sessions: stats.sessions,
+        recovered: stats.recovered,
+        attempts: stats.attempts,
+        average_elapsed: stats.average_elapsed,
+        best_rate: stats.best_rate,
+        wordlists_tracked: stats.wordlists_tracked
+      });
+    }
+
+    function validateAuditRow(row, message) {
+      const countFields = ["attempts", "total_candidates", "workers"];
+      const metricFields = ["elapsed_sec", "rate_hps"];
+      const stringFields = ["ts_utc", "method", "engine"];
+      if (!row || !Number.isSafeInteger(row.id) || row.id < 0 ||
+          typeof row.hash_algo !== "string" || typeof row.target_hash !== "string" ||
+          typeof row.found !== "boolean" ||
+          !countFields.every((key) => !Object.prototype.hasOwnProperty.call(row, key) ||
+            (Number.isSafeInteger(row[key]) && row[key] >= 0)) ||
+          !metricFields.every((key) => !Object.prototype.hasOwnProperty.call(row, key) ||
+            (typeof row[key] === "number" && Number.isFinite(row[key]) && row[key] >= 0)) ||
+          !stringFields.every((key) => !Object.prototype.hasOwnProperty.call(row, key) ||
+            typeof row[key] === "string") ||
+          (Object.prototype.hasOwnProperty.call(row, "plaintext") && typeof row.plaintext !== "string") ||
+          (Object.prototype.hasOwnProperty.call(row, "plaintext_encrypted") &&
+            typeof row.plaintext_encrypted !== "boolean")) {
+        throw new Error(message);
+      }
+      return row;
+    }
+
     async function readCapabilities() {
       const payload = validateEnvelope(await request("/api/v1/jobs"), "jobs");
       if (typeof payload.backend !== "string") {
@@ -636,36 +676,35 @@
           throw error;
         }
         if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
+            !Number.isSafeInteger(payload.limit) || payload.limit < 1 || payload.limit > 100 ||
             !Array.isArray(payload.history)) {
           throw new Error("HashCrypt audit history response has an invalid shape");
         }
+        const stats = normalizeHistoryStats(payload.stats);
         const history = payload.history.map((row) => {
-          if (!row || !Number.isInteger(row.id) || typeof row.hash_algo !== "string" ||
-              typeof row.target_hash !== "string" || typeof row.found !== "boolean") {
-            throw new Error("HashCrypt audit history contains an invalid entry");
-          }
+          validateAuditRow(row, "HashCrypt audit history contains an invalid entry");
           const normalized = {
             id: row.id,
-            ts_utc: typeof row.ts_utc === "string" ? row.ts_utc : "",
+            ts_utc: row.ts_utc || "",
             hash_algo: row.hash_algo,
             target_hash: row.target_hash,
-            method: typeof row.method === "string" ? row.method : "",
+            method: row.method || "",
             found: row.found,
             plaintext_encrypted: row.plaintext_encrypted === true,
-            attempts: Number.isFinite(Number(row.attempts)) ? Number(row.attempts) : 0,
-            total_candidates: Number.isFinite(Number(row.total_candidates)) ? Number(row.total_candidates) : 0,
-            elapsed_sec: Number.isFinite(Number(row.elapsed_sec)) ? Number(row.elapsed_sec) : 0,
-            rate_hps: Number.isFinite(Number(row.rate_hps)) ? Number(row.rate_hps) : 0,
-            workers: Number.isFinite(Number(row.workers)) ? Number(row.workers) : 0,
-            engine: typeof row.engine === "string" ? row.engine : ""
+            attempts: row.attempts ?? 0,
+            total_candidates: row.total_candidates ?? 0,
+            elapsed_sec: row.elapsed_sec ?? 0,
+            rate_hps: row.rate_hps ?? 0,
+            workers: row.workers ?? 0,
+            engine: row.engine || ""
           };
           if (includePlaintext === true && typeof row.plaintext === "string") normalized.plaintext = row.plaintext;
           return Object.freeze(normalized);
         });
         return Object.freeze({
           backend: selectedBackend,
-          limit: Number.isInteger(payload.limit) ? payload.limit : Number(values.limit || 25),
-          stats: payload.stats && typeof payload.stats === "object" ? Object.freeze(payload.stats) : null,
+          limit: payload.limit,
+          stats,
           history: Object.freeze(history)
         });
       },
@@ -702,18 +741,18 @@
           throw error;
         }
         if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
-            !Array.isArray(payload.history) || !Number.isInteger(payload.count) ||
-            payload.count !== payload.history.length || typeof payload.exported_at !== "string") {
+            !Array.isArray(payload.history) || !Number.isSafeInteger(payload.count) ||
+            payload.count < 0 || payload.count > 1000 || payload.count !== payload.history.length ||
+            typeof payload.exported_at !== "string" || !payload.exported_at.trim() ||
+            !Number.isFinite(Date.parse(payload.exported_at)) ||
+            !payload.filters || typeof payload.filters !== "object" || Array.isArray(payload.filters)) {
           throw new Error("HashCrypt audit history export has an invalid shape");
         }
         const allowed = ["id", "ts_utc", "hash_algo", "target_hash", "method", "found",
           "attempts", "total_candidates", "elapsed_sec", "rate_hps", "workers", "engine",
           "plaintext", "plaintext_encrypted"];
         const history = payload.history.map((row) => {
-          if (!row || !Number.isInteger(row.id) || typeof row.hash_algo !== "string" ||
-              typeof row.target_hash !== "string" || typeof row.found !== "boolean") {
-            throw new Error("HashCrypt audit history export contains an invalid entry");
-          }
+          validateAuditRow(row, "HashCrypt audit history export contains an invalid entry");
           const safe = {};
           allowed.forEach((key) => {
             if (key === "plaintext" && includePlaintext !== true) return;
