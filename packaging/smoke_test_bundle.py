@@ -192,9 +192,9 @@ def main() -> int:
                 if response.status != 200 or b"PROJECT RELEASE NOTES" not in changelog_page:
                     fail("packaged Astro changelog is unavailable", process)
 
-            css_paths = re.findall(rb'''href=["']([^"']+/_assets/[^"']+[.]css)["']''', page)
+            css_paths = re.findall(rb'''href=["']([^"']*/_assets/[^"']+[.]css)["']''', page)
             module_paths = re.findall(
-                rb'''(?:component-url|renderer-url)=["']([^"']+/_assets/[^"']+[.]js)["']''',
+                rb'''(?:component-url|renderer-url)=["']([^"']*/_assets/[^"']+[.]js)["']''',
                 page,
             )
             if not css_paths or not module_paths:
