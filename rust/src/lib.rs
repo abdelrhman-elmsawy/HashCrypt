@@ -1594,7 +1594,7 @@ mod tests {
         assert_eq!(list.matches.len(), 1);
         assert_eq!(list.matches[0].candidate, "hashcrypt-scrypt-vector");
 
-        let brute_target = "$scrypt$ln=10,r=1,p=1$c2FsdDEyMzQ1$BSxFGPtEmGnWAabMpfTrt0NB0gIAwznAhIvajnDze1Q";
+        let brute_target = "$scrypt$ln=10,r=1,p=1$aGFzaGNyeXB0LXNhbHQ$haOQM6DPHAfTvI4M9b57/5E3n/+hPPXCFmH+ZYyaO1U";
         let brute = search_bruteforce("scrypt", brute_target, "ab", 1, 1, 2).unwrap();
         assert_eq!(brute.matches.len(), 1);
         assert_eq!(brute.matches[0].candidate, "a");
@@ -1803,7 +1803,7 @@ mod tests {
         }
 
         let encoded = fixture["encoded"].as_array().expect("encoded MCF vectors array");
-        assert_eq!(encoded.len(), 13, "all shared Rust encoded candidate-search formats must be covered");
+        assert_eq!(encoded.len(), 14, "all shared Rust encoded candidate-search formats must be covered");
         for vector in encoded {
             let algorithm = vector["algorithm"].as_str().expect("algorithm");
             let password = vector["password"].as_str().expect("password");
