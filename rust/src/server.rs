@@ -2616,8 +2616,7 @@ fn list_wordlists(root: &FsPath) -> Result<Vec<V1WordlistRecord>, String> {
         if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > WORDLIST_MAX_BYTES as u64 { continue; }
         let filename = match entry.file_name().into_string() { Ok(value) => value, Err(_) => continue };
         let rest = match filename.strip_prefix("wordlist-") { Some(value) => value, None => continue };
-        let (id, name) = if let Some(id) = rest.strip_suffix(".txt") {
-            if !valid_wordlist_id(id) { continue; }
+        let (id, name) = if let Some(id) = rest.strip_suffix(".txt").filter(|id| valid_wordlist_id(id)) {
             let name = match python_wordlist_metadata_name(root, id) {
                 Ok(Some(value)) => value,
                 _ => continue,
