@@ -4725,7 +4725,7 @@ def t_dashboard_input_uploads():
                 hashlist_saved_response = client.post(
                     "/api/v1/wordlists",
                     json={"name": "targets.txt",
-                          "content": "md5:" + hashlib.md5(b"alpha").hexdigest() + "\\n"},
+                          "content": "md5:" + hashlib.md5(b"alpha").hexdigest() + "\n"},
                     headers=origin,
                 )
                 hashlist_saved = hashlist_saved_response.get_json() or {}
