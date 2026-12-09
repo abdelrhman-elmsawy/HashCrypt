@@ -428,15 +428,19 @@ test("loads a job detail and pauses it only when the backend allows it", async (
   await mockApi(page);
   await page.route("**/api/v1/jobs/job-demo-001", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ id: "job-demo-001", status: "running", algorithm: "sha256", next_index: 25, total_candidates: 100, attempts: 25, matched: false, matched_candidate: null, error: null })
+    body: JSON.stringify({ id: "job-demo-001", status: "running", algorithm: "sha256", next_index: 25, total_candidates: 100, attempts: 25, matched: false, matched_candidate: null, elapsed_seconds: 4.5, rate_per_second: 2, eta_seconds: 38, error: null })
   }));
   await page.route("**/api/v1/jobs/job-demo-001/pause", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ id: "job-demo-001", status: "paused", algorithm: "sha256", next_index: 25, total_candidates: 100, attempts: 25, matched: false, matched_candidate: null, error: null })
+    body: JSON.stringify({ id: "job-demo-001", status: "paused", algorithm: "sha256", next_index: 25, total_candidates: 100, attempts: 25, matched: false, matched_candidate: null, elapsed_seconds: 4.5, rate_per_second: 2, eta_seconds: null, error: null })
   }));
   await page.goto("/");
   await page.getByRole("button", { name: /sha256.*job-demo-001/ }).click();
-  await expect(page.getByText("25 / 100", { exact: true })).toBeVisible();
+  const detail = page.locator(".job-detail");
+  await expect(detail.getByText("25 / 100", { exact: true })).toBeVisible();
+  await expect(detail.getByText("5s", { exact: true })).toBeVisible();
+  await expect(detail.getByText("2 candidates/s", { exact: true })).toBeVisible();
+  await expect(detail.getByText("38s", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Pause" }).click();
   await expect(page.getByRole("status")).toContainText("Job pause request completed: paused.");
 });
