@@ -1321,12 +1321,51 @@ mod tests {
 
 
     #[test]
+    fn netntlmv1_supports_standard_ess_and_bounded_bruteforce() {
+        let standard = concat!(
+            "User::Domain:0123456789abcdef:",
+            "67c43011f30298a2ad35ece64f16331c44bdbed927841f94"
+        );
+        let ess = concat!(
+            "User::Domain:0123456789abcdefaaaaaaaaaaaaaaaa:",
+            "7537f803ae367128ca458204bde7caf81e97ed2683267232"
+        );
+        assert_eq!(normalize_algorithm("NetNTLMv1").unwrap(), "netntlmv1");
+        assert!(validate_encoded_target("netntlmv1", standard).is_ok());
+        assert!(verify_candidate("netntlmv1", "Password", standard).unwrap());
+        assert!(verify_candidate("netntlmv1", "Password", ess).unwrap());
+        assert!(!verify_candidate("netntlmv1", "definitely-wrong", standard).unwrap());
+
+        for malformed in [
+            "not-a-netntlmv1-capture",
+            "user:domain:0123456789abcdef:000000000000000000000000000000000000000000000000",
+            "user::domain:invalid:000000000000000000000000000000000000000000000000",
+            "user::domain:0123456789abcdef:short",
+        ] {
+            assert!(validate_encoded_target("netntlmv1", malformed).is_err(),
+                "malformed NetNTLMv1 target unexpectedly validated: {malformed}");
+        }
+
+        let challenge = hex::decode("0123456789abcdef").unwrap();
+        let nt_hash = hex::decode(&digest_hex("ntlm", b"a").unwrap()).unwrap();
+        let response = legacy_hash_compat::netntlmv1_response(&nt_hash, &challenge).unwrap();
+        let target = format!(
+            "user::domain:0123456789abcdef:{}",
+            hex::encode(response),
+        );
+        let result = search_bruteforce("netntlmv1", &target, "ab", 1, 1, 2).unwrap();
+        assert_eq!(result.matches.len(), 1);
+        assert_eq!(result.matches[0].candidate, "a");
+        assert_eq!(result.matches[0].candidate_index, 0);
+    }
+
+    #[test]
     fn shared_encoded_vectors_verify_in_hashlist_and_bruteforce_search() {
         let fixture: serde_json::Value = serde_json::from_str(
             include_str!("../../test-vectors/hash-digests.json")
         ).expect("shared encoded vectors must be valid JSON");
         let vectors = fixture["encoded"].as_array().expect("encoded vectors array");
-        assert_eq!(vectors.len(), 11);
+        assert_eq!(vectors.len(), 13);
 
         let mut lines = Vec::new();
         let mut candidates = vec!["definitely-wrong".to_string()];
