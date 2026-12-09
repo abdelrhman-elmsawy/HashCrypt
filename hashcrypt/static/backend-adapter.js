@@ -294,6 +294,35 @@
         return Object.freeze({ ...checkpoint });
       },
 
+      async runBenchmark(algorithms, seconds, backend) {
+        if (backend !== "python") {
+          throw new Error("The browser benchmark is currently available only with the Python backend");
+        }
+        if (!Array.isArray(algorithms) || algorithms.length < 1 || algorithms.length > 8 ||
+            !algorithms.every((algorithm) => typeof algorithm === "string" && algorithm.trim())) {
+          throw new TypeError("benchmark requires between 1 and 8 algorithm names");
+        }
+        if (typeof seconds !== "number" || !Number.isFinite(seconds) ||
+            seconds < 0.05 || seconds > 2) {
+          throw new RangeError("benchmark duration must be between 0.05 and 2 seconds");
+        }
+        const payload = await request("/benchmark", "POST", { algorithms, seconds });
+        if (!payload || !Array.isArray(payload.results) ||
+            payload.count !== payload.results.length || payload.seconds !== seconds ||
+            payload.audit_saved !== false ||
+            !payload.results.every((item) => item && typeof item.algorithm === "string" &&
+              typeof item.name === "string" &&
+              ["candidates", "elapsed", "rate"].every((key) =>
+                typeof item[key] === "number" && Number.isFinite(item[key]) && item[key] >= 0))) {
+          throw new Error("HashCrypt benchmark response has an invalid shape");
+        }
+        return Object.freeze({
+          seconds: payload.seconds,
+          audit_saved: false,
+          results: Object.freeze(payload.results.map((item) => Object.freeze({ ...item })))
+        });
+      },
+
       async controlPythonSession(action) {
         const routes = {
           pause: "/pause", resume: "/resume", stop: "/stop",
