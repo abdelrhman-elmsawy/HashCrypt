@@ -17,8 +17,13 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const [detail, setDetail] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
   const [algorithm, setAlgorithm] = useState("sha256");
+  const [jobMode, setJobMode] = useState("single");
   const [target, setTarget] = useState("");
   const [salt, setSalt] = useState("");
+  const [savedWordlists, setSavedWordlists] = useState([]);
+  const [savedWordlistsLoading, setSavedWordlistsLoading] = useState(false);
+  const [hashlistId, setHashlistId] = useState("");
+  const [hashlistCandidatesId, setHashlistCandidatesId] = useState("");
   const [jobCandidates, setJobCandidates] = useState("");
   const [resumeCandidates, setResumeCandidates] = useState("");
   const [busy, setBusy] = useState("");
@@ -26,6 +31,20 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const [formError, setFormError] = useState("");
   const [liveMetrics, setLiveMetrics] = useState({ rate: null, eta: null });
   const lastProgressRef = useRef(null);
+
+  useEffect(() => {
+    if (!adapter || !capabilities?.create) return undefined;
+    let active = true;
+    setSavedWordlistsLoading(true);
+    adapter.getWordlists().then((result) => {
+      if (active) setSavedWordlists(result.wordlists);
+    }).catch(() => {
+      if (active) setSavedWordlists([]);
+    }).finally(() => {
+      if (active) setSavedWordlistsLoading(false);
+    });
+    return () => { active = false; };
+  }, [adapter, capabilities?.create]);
 
   useEffect(() => {
     if (wordlist && Array.isArray(wordlist.entries)) {
@@ -129,14 +148,27 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const create = async (event) => {
     event.preventDefault();
     await run("create", async () => {
-      const candidates = candidatesFrom(jobCandidates);
-      if (!candidates.length) throw new Error("Enter at least one candidate, one per line.");
-      if (candidates.length > 250000) throw new Error("A job can contain at most 250,000 candidates.");
-      const request = { algorithm, target, candidates };
-      if (salt) request.salt = salt;
-      const result = await adapter.createJob(request);
+      let result;
+      if (jobMode === "hashlist") {
+        if (!hashlistId || !hashlistCandidatesId || hashlistId === hashlistCandidatesId) {
+          throw new Error("Select different saved files for the hashlist and candidate wordlist.");
+        }
+        result = await adapter.createHashlistJob({
+          hashlist_wordlist_id: hashlistId,
+          wordlist_id: hashlistCandidatesId,
+          default_algorithm: algorithm
+        });
+        setMessage("Hashlist audit job created for " + result.target_count.toLocaleString() + " targets: " + result.id);
+      } else {
+        const candidates = candidatesFrom(jobCandidates);
+        if (!candidates.length) throw new Error("Enter at least one candidate, one per line.");
+        if (candidates.length > 250000) throw new Error("A job can contain at most 250,000 candidates.");
+        const request = { algorithm, target, candidates };
+        if (salt) request.salt = salt;
+        result = await adapter.createJob(request);
+        setMessage("Audit job created: " + result.id);
+      }
       setSelectedId(result.id); setDetail(result); setCheckpoint(null);
-      setMessage("Audit job created: " + result.id);
       await onRefresh();
     });
   };
@@ -179,6 +211,10 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
             <div className="detail-pair"><span>ETA</span><strong>{formatEta(liveMetrics.eta)}</strong></div>
             <div className="detail-pair"><span>Attempts</span><strong>{detail.attempts ?? "—"}</strong></div>
             <div className="detail-pair"><span>Match found</span><strong>{detail.matched ? "Yes" : "No"}</strong></div>
+            {detail.target_count > 1 && <>
+              <div className="detail-pair"><span>Targets</span><strong>{detail.target_count.toLocaleString()}</strong></div>
+              <div className="detail-pair"><span>Matched targets</span><strong>{(detail.matched_count || 0).toLocaleString()}</strong></div>
+            </>}
             {detail.error && <p className="form-error">{detail.error}</p>}
             <div className="job-actions">
               {capabilities?.pause && ["queued", "running"].includes(detail.status) && <button className="secondary-button" type="button" onClick={() => control("pause")} disabled={!!busy}>Pause</button>}
@@ -195,14 +231,34 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
     {capabilities?.create && <section className="panel create-job-panel" aria-labelledby="create-job-heading">
       <div className="panel-head"><h2 id="create-job-heading">Create an audit job</h2><span className="tag">Rust backend</span></div>
       <div className="panel-body"><form className="tool-form job-form" onSubmit={create}>
-        <label htmlFor="job-algorithm">Hash format</label><input id="job-algorithm" value={algorithm} onChange={(event) => setAlgorithm(event.target.value)} required maxLength={64} />
-        <label htmlFor="job-target">Target digest</label><input id="job-target" value={target} onChange={(event) => setTarget(event.target.value)} required maxLength={512} placeholder="Digest to audit" />
-        <label htmlFor="job-salt">Salt <span className="optional-label">Required only for salted formats</span></label><input id="job-salt" value={salt} onChange={(event) => setSalt(event.target.value)} maxLength={1024} />
-        <label htmlFor="job-candidates">Candidate values <span className="optional-label">One per line</span></label>
-        {wordlist && <div className="imported-wordlist"><span>{wordlist.name} · {wordlist.entries.length.toLocaleString()} entries loaded</span><button className="secondary-button" type="button" onClick={() => { setJobCandidates(wordlist.entries.join("\n")); setMessage("Loaded the imported wordlist into this job form."); }}>Use imported wordlist</button></div>}
-        <textarea id="job-candidates" rows="5" value={jobCandidates} onChange={(event) => setJobCandidates(event.target.value)} required maxLength={1048576} placeholder={"candidate-one\ncandidate-two"} />
+        <label htmlFor="job-mode">Audit mode</label>
+        <select id="job-mode" value={jobMode} onChange={(event) => setJobMode(event.target.value)}>
+          <option value="single">Single target</option>
+          <option value="hashlist">Hashlist (multiple targets)</option>
+        </select>
+        <label htmlFor="job-algorithm">{jobMode === "hashlist" ? "Default hash format (optional)" : "Hash format"}</label>
+        <input id="job-algorithm" value={algorithm} onChange={(event) => setAlgorithm(event.target.value)} required={jobMode === "single"} maxLength={64} placeholder="Leave blank for prefixed mixed-format targets" />
+        {jobMode === "single" ? <>
+          <label htmlFor="job-target">Target digest</label><input id="job-target" value={target} onChange={(event) => setTarget(event.target.value)} required maxLength={512} placeholder="Digest to audit" />
+          <label htmlFor="job-salt">Salt <span className="optional-label">Required only for salted formats</span></label><input id="job-salt" value={salt} onChange={(event) => setSalt(event.target.value)} maxLength={1024} />
+          <label htmlFor="job-candidates">Candidate values <span className="optional-label">One per line</span></label>
+          {wordlist && <div className="imported-wordlist"><span>{wordlist.name} · {wordlist.entries.length.toLocaleString()} entries loaded</span><button className="secondary-button" type="button" onClick={() => { setJobCandidates(wordlist.entries.join("\n")); setMessage("Loaded the imported wordlist into this job form."); }}>Use imported wordlist</button></div>}
+          <textarea id="job-candidates" rows="5" value={jobCandidates} onChange={(event) => setJobCandidates(event.target.value)} required maxLength={1048576} placeholder={"candidate-one\ncandidate-two"} />
+        </> : <>
+          <label htmlFor="job-hashlist-file">Saved hashlist file</label>
+          <select id="job-hashlist-file" value={hashlistId} onChange={(event) => setHashlistId(event.target.value)} disabled={savedWordlistsLoading}>
+            <option value="">{savedWordlistsLoading ? "Loading saved files…" : "Select a saved hashlist"}</option>
+            {savedWordlists.filter((item) => item.id !== hashlistCandidatesId).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.entries.toLocaleString()} lines</option>)}
+          </select>
+          <label htmlFor="job-hashlist-candidates">Saved candidate wordlist</label>
+          <select id="job-hashlist-candidates" value={hashlistCandidatesId} onChange={(event) => setHashlistCandidatesId(event.target.value)} disabled={savedWordlistsLoading}>
+            <option value="">{savedWordlistsLoading ? "Loading saved files…" : "Select a candidate wordlist"}</option>
+            {savedWordlists.filter((item) => item.id !== hashlistId).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.entries.toLocaleString()} candidates</option>)}
+          </select>
+          <p className="tool-disclaimer">Hashlist files accept prefixed mixed-format targets. Rust enforces 100,000 ordinary targets, 128 salted targets, and 128 targets/candidates for adaptive or encoded formats. Candidate files are loaded from the backend's private library.</p>
+        </>}
         <p className="tool-disclaimer">Only submit hashes and candidate lists you own or are explicitly authorized to audit. Candidate values are sent to the configured backend.</p>
-        <button className="refresh-button" type="submit" disabled={!!busy || !target.trim() || !jobCandidates.trim()}>{busy === "create" ? "Creating…" : "Create job"}</button>
+        <button className="refresh-button" type="submit" disabled={!!busy || (jobMode === "single" ? (!target.trim() || !jobCandidates.trim()) : (!hashlistId || !hashlistCandidatesId || hashlistId === hashlistCandidatesId))}>{busy === "create" ? "Creating…" : jobMode === "hashlist" ? "Create hashlist job" : "Create job"}</button>
       </form></div>
     </section>}
 
