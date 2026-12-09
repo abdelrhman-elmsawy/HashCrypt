@@ -29,6 +29,7 @@ pub const FORMATS: &[&str] = &[
 pub const ADAPTIVE_FORMATS: &[&str] = &["bcrypt", "sha512crypt", "phpass", "lm"];
 pub const ENCODED_FORMATS: &[&str] = &[
     "joomla_md5", "django_sha1", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
+    "pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512",
     "drupal7", "aspnet_identity_v3", "netntlmv2", "wpa_pmkid",
 ];
 
@@ -70,6 +71,9 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         "djangosha1" => "django_sha1",
         "djangopbkdf2sha256" => "django_pbkdf2_sha256",
         "djangopbkdf2sha1" => "django_pbkdf2_sha1",
+        "pbkdf2" | "pbkdf2sha1" | "pbkdf2hmacsha1" => "pbkdf2_sha1",
+        "pbkdf2sha256" | "pbkdf2hmacsha256" => "pbkdf2_sha256",
+        "pbkdf2sha512" | "pbkdf2hmacsha512" => "pbkdf2_sha512",
         "drupal7" => "drupal7",
         "aspnetidentityv3" => "aspnet_identity_v3",
         "netntlmv2" => "netntlmv2",
@@ -174,6 +178,7 @@ pub fn expected_hex_len(algorithm: &str) -> Result<usize> {
         "bcrypt" | "sha512crypt" | "phpass" | "lm" =>
             return Err(anyhow!("{canonical} uses an encoded target, not a fixed-length digest")),
         "joomla_md5" | "django_sha1" | "django_pbkdf2_sha256" | "django_pbkdf2_sha1"
+        | "pbkdf2_sha1" | "pbkdf2_sha256" | "pbkdf2_sha512"
         | "drupal7" | "aspnet_identity_v3" | "netntlmv2" | "wpa_pmkid" =>
             return Err(anyhow!("{canonical} uses a structured target, not a fixed-length digest")),
         _ => unreachable!(),
@@ -1313,6 +1318,67 @@ mod tests {
         assert_eq!(brute.matches[0].candidate, "ab");
     }
 
+
+    #[test]
+    fn pbkdf2_mcf_vectors_verify_in_hashlist_and_bruteforce_search() {
+        let fixture: serde_json::Value = serde_json::from_str(
+            include_str!("../../test-vectors/hash-digests.json")
+        ).expect("shared PBKDF2 MCF vectors must be valid JSON");
+        let vectors = fixture["encoded"].as_array().expect("encoded vectors array");
+        assert_eq!(vectors.len(), 3);
+
+        let mut lines = Vec::new();
+        for vector in vectors {
+            let algorithm = vector["algorithm"].as_str().unwrap();
+            let candidate = vector["password"].as_str().unwrap();
+            let target = vector["target"].as_str().unwrap();
+            assert!(validate_encoded_target(algorithm, target).unwrap());
+            assert!(verify_candidate(algorithm, candidate, target).unwrap(),
+                "known-answer candidate failed for {algorithm}");
+            assert!(!verify_candidate(algorithm, "definitely-wrong", target).unwrap(),
+                "negative candidate unexpectedly matched for {algorithm}");
+            lines.push(format!("{algorithm}:{target}"));
+        }
+
+        let parsed = parse_hashlist(&lines.join("\n"), None).unwrap();
+        assert_eq!(parsed.len(), 3);
+        let candidates = vec![
+            "definitely-wrong".to_string(),
+            "hashcrypt-format-test".to_string(),
+        ];
+        let result = search_hashlist(&parsed, &candidates).unwrap();
+        assert_eq!(result.matches.len(), 3);
+        assert!(result.unmatched.is_empty());
+
+        let brute_target =
+            "$pbkdf2-sha256$1000$c2FsdDEyMzQ$tVddRfcOwEjsuYWuyTEC7YxEh82FYiGKDSKAGf1oy84";
+        let brute = search_bruteforce(
+            "pbkdf2_sha256", brute_target, "ab", 1, 1, 2,
+        ).unwrap();
+        assert_eq!(brute.matches.len(), 1);
+        assert_eq!(brute.matches[0].candidate, "a");
+        assert!(search_bruteforce(
+            "pbkdf2_sha256", brute_target, "ab", 1, 7, 254,
+        ).is_err());
+    }
+
+    #[test]
+    fn pbkdf2_mcf_rejects_malformed_and_excessive_targets() {
+        assert_eq!(normalize_algorithm("pbkdf2-hmac-sha1").unwrap(), "pbkdf2_sha1");
+        assert_eq!(normalize_algorithm("pbkdf2-sha256").unwrap(), "pbkdf2_sha256");
+        let malformed = [
+            "$pbkdf2-sha256$0$c2FsdDEyMzQ$GtEehg/HYcOhgyfQAaRCNbcpvAvZKi0ukk4oC56jWcM",
+            "$pbkdf2-sha256$1000001$c2FsdDEyMzQ$GtEehg/HYcOhgyfQAaRCNbcpvAvZKi0ukk4oC56jWcM",
+            "$pbkdf2-sha256$01000$c2FsdDEyMzQ$GtEehg/HYcOhgyfQAaRCNbcpvAvZKi0ukk4oC56jWcM",
+            "$pbkdf2-sha256$1000$not*base64$GtEehg/HYcOhgyfQAaRCNbcpvAvZKi0ukk4oC56jWcM",
+            "$pbkdf2-sha256$1000$c2FsdDEyMzQ$short",
+        ];
+        for target in malformed {
+            assert!(validate_encoded_target("pbkdf2_sha256", target).is_err(),
+                "malformed PBKDF2 target unexpectedly validated: {target}");
+        }
+    }
+
     #[test]
     fn brute_force_search_is_bounded_and_finds_candidates() {
         let target = digest_hex("md5", b"cab").unwrap();
@@ -1390,6 +1456,16 @@ mod tests {
                 other => panic!("unexpected shared adaptive vector: {other}"),
             };
             assert!(verified, "adaptive known-answer vector failed for {algorithm}");
+        }
+
+        let encoded = fixture["encoded"].as_array().expect("encoded MCF vectors array");
+        assert_eq!(encoded.len(), 3, "all Passlib PBKDF2 MCF variants must be covered");
+        for vector in encoded {
+            let algorithm = vector["algorithm"].as_str().expect("algorithm");
+            let password = vector["password"].as_str().expect("password");
+            let target = vector["target"].as_str().expect("target");
+            assert!(verify_candidate(algorithm, password, target).unwrap(),
+                "PBKDF2 MCF parity vector failed for {algorithm}");
         }
     }
 

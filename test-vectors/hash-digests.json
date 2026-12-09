@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Shared known-answer vectors for raw UTF-8 digest and explicit pass/salt concatenation formats. Passwords are synthetic test values.",
+  "description": "Shared known-answer vectors for raw UTF-8 digests, explicit pass/salt concatenation, adaptive hashes, and Passlib PBKDF2 MCF. Passwords and salts are synthetic test values.",
   "raw": [
     {
       "algorithm": "md4",
@@ -158,6 +158,23 @@
       "algorithm": "sha512crypt",
       "password": "Hello world!",
       "target": "$6$saltstring$svn8UoSVapNtMuq1ukKS4tPQd8iKwSMHWjl/O817G3uBnIFNjnQJuesI68u4OTLiBFdcbYEdFCoEOfaS35inz1"
+    }
+  ],
+  "encoded": [
+    {
+      "algorithm": "pbkdf2_sha1",
+      "password": "hashcrypt-format-test",
+      "target": "$pbkdf2$1000$c2FsdDEyMzQ$YeT3LcwVoxaXldZWNcnlMlkljU4"
+    },
+    {
+      "algorithm": "pbkdf2_sha256",
+      "password": "hashcrypt-format-test",
+      "target": "$pbkdf2-sha256$1000$c2FsdDEyMzQ$GtEehg/HYcOhgyfQAaRCNbcpvAvZKi0ukk4oC56jWcM"
+    },
+    {
+      "algorithm": "pbkdf2_sha512",
+      "password": "hashcrypt-format-test",
+      "target": "$pbkdf2-sha512$1000$c2FsdDEyMzQ$NaPv1mfBEhpHBaX/hzwk59nkKoI/AONGLMRWDKohJZ4NOecxqitMcf3dH.nXCro2JIbteA7N/tWRDlkwJxLV7Q"
     }
   ]
 }
