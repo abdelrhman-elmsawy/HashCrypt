@@ -2233,6 +2233,71 @@ else:
         return response
 
 
+    @app.route("/api/v1/session/hashlist/start", methods=["POST"])
+    def api_v1_start_hashlist_session():
+        """Start a bounded mixed-format Python hashlist audit from saved library inputs."""
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify(api_version=1, backend="python",
+                           error="JSON object required"), 400
+        hashlist_id = payload.get("hashlist_wordlist_id")
+        wordlist_id = payload.get("wordlist_id")
+        algorithm = payload.get("algorithm", "")
+        salt = payload.get("salt", "")
+        salt_pos = payload.get("salt_pos", "append")
+        rules = payload.get("rules", [])
+        if not isinstance(hashlist_id, str) or not re.fullmatch(r"[0-9a-fA-F]{32}", hashlist_id):
+            return jsonify(api_version=1, backend="python",
+                           error="hashlist_wordlist_id must be a saved wordlist identifier"), 400
+        if not isinstance(wordlist_id, str) or not re.fullmatch(r"[0-9a-fA-F]{32}", wordlist_id):
+            return jsonify(api_version=1, backend="python",
+                           error="wordlist_id must be a saved wordlist identifier"), 400
+        if hashlist_id.lower() == wordlist_id.lower():
+            return jsonify(api_version=1, backend="python",
+                           error="hashlist and candidate wordlist must be different saved files"), 400
+        if not isinstance(algorithm, str) or len(algorithm) > 64:
+            return jsonify(api_version=1, backend="python",
+                           error="algorithm must be a string of at most 64 characters"), 400
+        if not isinstance(salt, str) or len(salt) > 256:
+            return jsonify(api_version=1, backend="python",
+                           error="salt must be a string of at most 256 characters"), 400
+        if not isinstance(salt_pos, str) or salt_pos not in ("append", "prepend"):
+            return jsonify(api_version=1, backend="python",
+                           error="salt_pos must be append or prepend"), 400
+        if not isinstance(rules, list) or any(not isinstance(rule, str) for rule in rules):
+            return jsonify(api_version=1, backend="python",
+                           error="rules must be an array of strings"), 400
+        hashlist_path = _wordlist_library_path(hashlist_id)
+        wordlist_path = _wordlist_library_path(wordlist_id)
+        if hashlist_path is None or wordlist_path is None:
+            return jsonify(api_version=1, backend="python",
+                           error="saved hashlist or candidate wordlist was not found in trusted storage"), 404
+
+        start_result = _start_hashlist_job({
+            "hashlist": hashlist_path, "wordlist": wordlist_path,
+            "algo": algorithm, "salt": salt, "salt_pos": salt_pos, "rules": rules,
+        })
+        if isinstance(start_result, tuple):
+            legacy_response, status_code = start_result
+        else:
+            legacy_response = start_result
+            status_code = legacy_response.status_code
+        if status_code != 200:
+            details = legacy_response.get_json(silent=True) or {}
+            return jsonify(api_version=1, backend="python",
+                           error=details.get("error", "Python hashlist session could not be started")), status_code
+        details = legacy_response.get_json(silent=True) or {}
+        response = jsonify(
+            api_version=1, backend="python", started=True, state="queued",
+            target_count=details.get("target_count"),
+            algorithms=details.get("algorithms", []),
+        )
+        response.status_code = 202
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
     @app.route("/api/v1/session/checkpoint")
     def api_v1_session_checkpoint():
         """Expose only validated checkpoint metadata, never its stored configuration."""
