@@ -1108,6 +1108,95 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
     Ok(())
 }
 
+fn verify_hashlist_targets(
+    targets: &[hashcrypt_rs::HashTarget],
+    candidate_count: usize,
+) -> Result<(), (StatusCode, String)> {
+    if targets.is_empty() || targets.len() > 100_000 {
+        return Err((StatusCode::BAD_REQUEST,
+            "hashlist must contain between 1 and 100,000 unique targets".to_string()));
+    }
+    let has_salted = targets.iter().any(|item|
+        item.algorithm.ends_with("_pass_salt") || item.algorithm.ends_with("_salt_pass"));
+    let has_adaptive = targets.iter().any(|item|
+        hashcrypt_rs::ADAPTIVE_FORMATS.contains(&item.algorithm.as_str()));
+    let has_encoded = targets.iter().any(|item|
+        hashcrypt_rs::ENCODED_FORMATS.contains(&item.algorithm.as_str()));
+    if has_salted && targets.len() > 128 {
+        return Err((StatusCode::BAD_REQUEST,
+            "salted hashlist searches are limited to 128 targets".to_string()));
+    }
+    if has_adaptive && (targets.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+        || candidate_count > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES) {
+        return Err((StatusCode::BAD_REQUEST,
+            "adaptive hashlist searches are limited to 128 targets and candidates".to_string()));
+    }
+    if has_encoded && (targets.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+        || candidate_count > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES) {
+        return Err((StatusCode::BAD_REQUEST,
+            "encoded-format hashlist searches are limited to 128 targets and candidates".to_string()));
+    }
+    Ok(())
+}
+
+fn parse_candidate_wordlist(content: &str) -> Result<Vec<String>, (StatusCode, String)> {
+    if content.as_bytes().len() > WORDLIST_MAX_BYTES || content.contains('\\0') {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE,
+            "candidate wordlist exceeds its size limit or contains binary data".to_string()));
+    }
+    let mut candidates = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut total_bytes = 0usize;
+    for line in content.lines() {
+        if line.trim().is_empty() || line.trim_start().starts_with('#') || !seen.insert(line.to_string()) {
+            continue;
+        }
+        if line.as_bytes().len() > WORDLIST_MAX_ENTRY_BYTES {
+            return Err((StatusCode::PAYLOAD_TOO_LARGE,
+                "each candidate must be 4 KiB or smaller".to_string()));
+        }
+        total_bytes = total_bytes.saturating_add(line.len());
+        if total_bytes > 64 * 1024 * 1024 || candidates.len() >= WORDLIST_MAX_ENTRIES {
+            return Err((StatusCode::PAYLOAD_TOO_LARGE,
+                "candidate wordlist exceeds the 250,000-entry or 64 MiB job limit".to_string()));
+        }
+        candidates.push(line.to_string());
+    }
+    if candidates.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "candidate wordlist contains no usable entries".to_string()));
+    }
+    Ok(candidates)
+}
+
+fn load_saved_wordlist_content(
+    root: &FsPath,
+    id: &str,
+) -> Result<String, (StatusCode, String)> {
+    if !valid_wordlist_id(id) {
+        return Err((StatusCode::BAD_REQUEST, "invalid saved wordlist identifier".to_string()));
+    }
+    let prefix = format!("wordlist-{id}-");
+    let entries = fs::read_dir(root)
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist storage is unavailable".to_string()))?;
+    for entry in entries.flatten() {
+        let filename = match entry.file_name().into_string() { Ok(value) => value, Err(_) => continue };
+        if !filename.starts_with(&prefix) { continue; }
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be read".to_string()))?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() { continue; }
+        if metadata.len() > WORDLIST_MAX_BYTES as u64 {
+            return Err((StatusCode::PAYLOAD_TOO_LARGE, "saved wordlist exceeds the 10 MiB size limit".to_string()));
+        }
+        let content = fs::read_to_string(&path)
+            .map_err(|_| (StatusCode::BAD_REQUEST, "saved wordlist is not valid UTF-8".to_string()))?;
+        wordlist_entries(&content)
+            .map_err(|error| (StatusCode::BAD_REQUEST, error))?;
+        return Ok(content);
+    }
+    Err((StatusCode::NOT_FOUND, "saved wordlist was not found".to_string()))
+}
+
 fn verify_job_candidate(
     algorithm: &str,
     target: &str,
@@ -1342,6 +1431,7 @@ async fn create_job(
     let algorithm = canonical_job_algorithm(&prepared.algorithm)?;
     let response = insert_job(
         algorithm, prepared.target, prepared.salt, candidates, 0, 0, None,
+        Vec::new(), Vec::new(),
     ).await?;
     Ok(Json(response))
 }
