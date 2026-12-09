@@ -3071,6 +3071,19 @@ def t_webapp_reports():
                   and ninety.get("days") == 90
                   and len(ninety.get("daily", [])) == 90)
 
+            response = client.get("/api/v1/reports?days=7")
+            versioned = response.get_json()
+            check("versioned reports API exposes the shared analytics envelope",
+                  response.status_code == 200
+                  and versioned.get("api_version") == 1
+                  and versioned.get("backend") == "python"
+                  and versioned.get("report", {}).get("days") == 7
+                  and len(versioned.get("report", {}).get("daily", [])) == 7)
+            response = client.get("/api/v1/reports?days=14")
+            check("versioned reports API rejects unsupported periods",
+                  response.status_code == 400
+                  and response.get_json().get("api_version") == 1)
+
             for query in ("/reports?days=0", "/reports?days=14",
                           "/reports?days=abc"):
                 response = client.get(query)
