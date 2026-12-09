@@ -327,6 +327,9 @@ struct JobStatusResponse {
     attempts: usize,
     matched: bool,
     matched_candidate: Option<String>,
+    elapsed_seconds: Option<f64>,
+    rate_per_second: Option<f64>,
+    eta_seconds: Option<u64>,
     error: Option<String>,
 }
 
@@ -339,9 +342,43 @@ struct JobRecord {
     next_index: usize,
     attempts: usize,
     elapsed_sec: f64,
+    started_at: Instant,
+    attempts_at_start: usize,
     matched: Option<hashcrypt_rs::HashMatch>,
     status: JobStatus,
     error: Option<String>,
+}
+
+fn job_status_name(status: JobStatus) -> &'static str {
+    match status {
+        JobStatus::Queued => "queued",
+        JobStatus::Running => "running",
+        JobStatus::Paused => "paused",
+        JobStatus::Interrupted => "interrupted",
+        JobStatus::Completed => "completed",
+        JobStatus::Cancelled => "cancelled",
+        JobStatus::Failed => "failed",
+    }
+}
+
+fn live_job_metrics(job: &JobRecord) -> (f64, Option<f64>, Option<u64>) {
+    let elapsed = job.started_at.elapsed().as_secs_f64();
+    let attempts_since_start = job.attempts.saturating_sub(job.attempts_at_start);
+    let rate = if elapsed.is_finite() && elapsed > 0.0 && attempts_since_start > 0 {
+        Some(attempts_since_start as f64 / elapsed)
+    } else {
+        None
+    };
+    let remaining = job.candidates.len().saturating_sub(job.next_index);
+    let eta = if job.status == JobStatus::Running && remaining > 0 {
+        rate.filter(|value| value.is_finite() && *value > 0.0).map(|value| {
+            ((remaining as f64 / value).ceil())
+                .clamp(0.0, u64::MAX as f64) as u64
+        })
+    } else {
+        None
+    };
+    (elapsed.max(0.0), rate, eta)
 }
 
 #[derive(Debug, Serialize)]
@@ -364,6 +401,9 @@ struct V1Job {
     progress: V1JobProgress,
     attempts: i64,
     matched: bool,
+    elapsed_seconds: Option<f64>,
+    rate_per_second: Option<f64>,
+    eta_seconds: Option<u64>,
     error: Option<String>,
 }
 
@@ -644,25 +684,54 @@ async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, S
         crate::db::list_job_history(&connection, 100).map_err(|error| error.to_string())
     }).await.map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
       .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let live_store = job_store().lock().await;
     let jobs = rows.drain(..).map(|mut row| {
-        if row.status == "queued" || row.status == "running" || row.status == "paused" {
-            row.status = "interrupted".to_string();
-        }
-        let total = row.total_candidates.max(0);
-        let completed = row.next_index.clamp(0, total);
-        let percent = if total > 0 {
-            (completed as f64 / total as f64 * 100.0).clamp(0.0, 100.0)
+        if let Some(job) = live_store.get(&row.id) {
+            let total = job.candidates.len().min(i64::MAX as usize) as i64;
+            let completed = job.next_index.min(job.candidates.len()).min(i64::MAX as usize) as i64;
+            let percent = if total > 0 {
+                (completed as f64 / total as f64 * 100.0).clamp(0.0, 100.0)
+            } else {
+                0.0
+            };
+            let (elapsed_seconds, rate_per_second, eta_seconds) = live_job_metrics(job);
+            V1Job {
+                id: row.id,
+                status: job_status_name(job.status).to_string(),
+                algorithm: job.algorithm.clone(),
+                progress: V1JobProgress { completed, total, percent },
+                attempts: job.attempts.min(i64::MAX as usize) as i64,
+                matched: job.matched.is_some(),
+                elapsed_seconds: Some(elapsed_seconds),
+                rate_per_second,
+                eta_seconds,
+                error: job.error.clone(),
+            }
         } else {
-            0.0
-        };
-        V1Job {
-            id: row.id,
-            status: row.status,
-            algorithm: row.algorithm,
-            progress: V1JobProgress { completed, total, percent },
-            attempts: row.attempts.max(0),
-            matched: row.matched,
-            error: row.error,
+            // A persisted queued/running/paused job without a live in-memory
+            // record belongs to a previous process and is resumable, not active.
+            if row.status == "queued" || row.status == "running" || row.status == "paused" {
+                row.status = "interrupted".to_string();
+            }
+            let total = row.total_candidates.max(0);
+            let completed = row.next_index.clamp(0, total);
+            let percent = if total > 0 {
+                (completed as f64 / total as f64 * 100.0).clamp(0.0, 100.0)
+            } else {
+                0.0
+            };
+            V1Job {
+                id: row.id,
+                status: row.status,
+                algorithm: row.algorithm,
+                progress: V1JobProgress { completed, total, percent },
+                attempts: row.attempts.max(0),
+                matched: row.matched,
+                elapsed_seconds: None,
+                rate_per_second: None,
+                eta_seconds: None,
+                error: row.error,
+            }
         }
     }).collect();
     Ok(Json(V1JobsResponse {
@@ -1113,7 +1182,10 @@ async fn insert_job(
     }
     let record = JobRecord {
         algorithm, target, salt, candidates, next_index, attempts,
-        elapsed_sec: 0.0, matched, status: status.clone(), error: None,
+        elapsed_sec: 0.0,
+        started_at: Instant::now(),
+        attempts_at_start: attempts,
+        matched, status: status.clone(), error: None,
     };
     store.insert(id.clone(), record.clone());
     drop(store);
@@ -1154,11 +1226,13 @@ async fn job_status(
     {
         let store = job_store().lock().await;
         if let Some(job) = store.get(&id) {
+            let (elapsed_seconds, rate_per_second, eta_seconds) = live_job_metrics(job);
             return Ok(Json(JobStatusResponse {
                 id, status: job.status.clone(), algorithm: job.algorithm.clone(),
                 next_index: job.next_index, total_candidates: job.candidates.len(),
                 attempts: job.attempts, matched: job.matched.is_some(),
                 matched_candidate: job.matched.as_ref().map(|item| item.candidate.clone()),
+                elapsed_seconds: Some(elapsed_seconds), rate_per_second, eta_seconds,
                 error: job.error.clone(),
             }));
         }
@@ -1187,6 +1261,9 @@ async fn job_status(
         attempts: row.attempts.max(0) as usize,
         matched: row.matched,
         matched_candidate: None,
+        elapsed_seconds: None,
+        rate_per_second: None,
+        eta_seconds: None,
         error: row.error,
     }))
 }
@@ -1217,11 +1294,13 @@ async fn control_job(
         _ => return Err((StatusCode::CONFLICT, format!("cannot {} a {:?} job", action, job.status))),
     }
     let snapshot = job.clone();
+    let (elapsed_seconds, rate_per_second, eta_seconds) = live_job_metrics(job);
     let response = JobStatusResponse {
         id: id.clone(), status: job.status.clone(), algorithm: job.algorithm.clone(),
         next_index: job.next_index, total_candidates: job.candidates.len(),
         attempts: job.attempts, matched: job.matched.is_some(),
         matched_candidate: job.matched.as_ref().map(|item| item.candidate.clone()),
+        elapsed_seconds: Some(elapsed_seconds), rate_per_second, eta_seconds,
         error: job.error.clone(),
     };
     drop(store);
