@@ -87,10 +87,10 @@ def t_identifier():
           malformed_dcc2.best != "MS Cache 2 (DCC2)")
 
     eapol_probe = bytearray(99)
-    eapol_probe[0:4] = b"\\x02\\x03\\x00\\x5f"
+    eapol_probe[0:4] = b"\x02\x03\x00\x5f"
     eapol_probe[4] = 2
     eapol_probe[5:7] = (0x010A).to_bytes(2, "big")
-    eapol_probe[17:49] = b"\\x01" * 32
+    eapol_probe[17:49] = b"\x01" * 32
     wpa_eapol_probe = (
         "WPA*02*" + "a" * 32 + "*" + "001122334455" + "*"
         + "66778899aabb" + "*48617368*" + "b" * 64 + "*"
@@ -516,18 +516,18 @@ def t_engines():
     eapol_ssid = b"HashCrypt"
     eapol_ap = bytes.fromhex("001122334455")
     eapol_client = bytes.fromhex("66778899aabb")
-    eapol_anonce = b"\\xaa" * 32
-    eapol_snonce = b"\\xbb" * 32
+    eapol_anonce = b"\xaa" * 32
+    eapol_snonce = b"\xbb" * 32
     eapol_pmk = hashlib.pbkdf2_hmac(
         "sha1", eapol_password.encode("utf-8"), eapol_ssid, 4096, dklen=32,
     )
     eapol_frame = bytearray(99)
-    eapol_frame[0:4] = b"\\x02\\x03\\x00\\x5f"
+    eapol_frame[0:4] = b"\x02\x03\x00\x5f"
     eapol_frame[4] = 2
     eapol_frame[5:7] = (0x010A).to_bytes(2, "big")
     eapol_frame[17:49] = eapol_snonce
     context = (
-        b"Pairwise key expansion\\x00"
+        b"Pairwise key expansion\x00"
         + min(eapol_ap, eapol_client) + max(eapol_ap, eapol_client)
         + min(eapol_anonce, eapol_snonce) + max(eapol_anonce, eapol_snonce)
     )
