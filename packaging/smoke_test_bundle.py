@@ -15,6 +15,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 from pathlib import Path
 
 
@@ -178,8 +179,28 @@ def main() -> int:
 
             if page is None:
                 fail("bundled dashboard did not become ready within 40 seconds", process)
-            if b"HashCrypt" not in page:
-                fail("bundled dashboard returned HTML without the HashCrypt page title", process)
+            if b"<title>HashCrypt" not in page or b"Security Operations" not in page:
+                fail("bundled dashboard did not serve the packaged Astro application", process)
+
+            with urllib.request.urlopen(url + "backend-adapter.js", timeout=5) as response:
+                adapter = response.read()
+                if response.status != 200 or b"createBackendAdapter" not in adapter:
+                    fail("packaged Astro backend adapter is unavailable", process)
+
+            with urllib.request.urlopen(url + "changelog", timeout=5) as response:
+                changelog_page = response.read()
+                if response.status != 200 or b"PROJECT RELEASE NOTES" not in changelog_page:
+                    fail("packaged Astro changelog is unavailable", process)
+
+            css_paths = re.findall(rb'''href=["']([^"']+/_assets/[^"']+[.]css)["']''', page)
+            script_paths = re.findall(rb'''src=["']([^"']+/_assets/[^"']+[.]js)["']''', page)
+            if not css_paths or not script_paths:
+                fail("packaged Astro page did not reference built CSS and JavaScript assets", process)
+            for asset_path in css_paths + script_paths:
+                asset_url = urllib.parse.urljoin(url, asset_path.decode("utf-8"))
+                with urllib.request.urlopen(asset_url, timeout=5) as response:
+                    if response.status != 200 or not response.read():
+                        fail("packaged Astro build asset is unavailable: " + asset_url, process)
 
             with urllib.request.urlopen(url + "healthz", timeout=5) as response:
                 health_payload = json.loads(response.read().decode("utf-8"))
@@ -236,7 +257,7 @@ def main() -> int:
             if session_count != 0:
                 raise SystemExit("fresh-run audit database unexpectedly contains sessions")
 
-    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, dashboard, and first-run persistent audit storage.")
+    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, Astro dashboard/assets/changelog, and first-run persistent audit storage.")
     return 0
 
 

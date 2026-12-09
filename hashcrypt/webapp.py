@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from flask import Flask, jsonify, render_template, request
+    from flask import Flask, jsonify, render_template, request, send_from_directory
     from werkzeug.exceptions import RequestEntityTooLarge
 except ImportError:  # Flask is optional — CLI works without it
     Flask = None
@@ -38,6 +38,7 @@ else:
     from . import checkpoint, cracker, hashlist, identifier, mutations, storage
 
     app = Flask(__name__)
+    _ASTRO_DIST_DIR = Path(__file__).resolve().parent / "static" / "astro"
     # Bound request parsing before JSON or multipart bodies are buffered.
     # This leaves room for JSON-escaped 10 MiB wordlists and multipart overhead.
     app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
@@ -1084,6 +1085,9 @@ else:
 
     @app.route("/")
     def index():
+        """Serve the built Astro application, retaining a build-less source fallback."""
+        if (_ASTRO_DIST_DIR / "index.html").is_file():
+            return send_from_directory(_ASTRO_DIST_DIR, "index.html")
         return render_template(
             "index.html", version=__version__,
             public_access=_public_access_enabled(),
@@ -1092,7 +1096,11 @@ else:
 
     @app.route("/changelog")
     def changelog():
-        """Render the packaged project changelog in the local dashboard shell."""
+        """Serve Astro's static changelog when the frontend build is installed."""
+        astro_changelog = _ASTRO_DIST_DIR / "changelog" / "index.html"
+        if astro_changelog.is_file():
+            return send_from_directory(_ASTRO_DIST_DIR / "changelog", "index.html")
+
         changelog_path = Path(__file__).resolve().parent / "data" / "changelog.md"
         try:
             raw = changelog_path.read_text(encoding="utf-8")
@@ -1141,6 +1149,14 @@ else:
         return render_template(
             "changelog.html", version=__version__, entries=entries,
         )
+
+
+    @app.route("/<path:asset_path>")
+    def astro_asset(asset_path: str):
+        """Serve only files emitted by the packaged Astro build."""
+        if (_ASTRO_DIST_DIR / asset_path).is_file():
+            return send_from_directory(_ASTRO_DIST_DIR, asset_path)
+        return jsonify(error="not found"), 404
 
 
     def _algorithm_candidates(h: str, algo_input: str | None, analysis) -> list[str]:
