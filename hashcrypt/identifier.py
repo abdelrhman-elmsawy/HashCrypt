@@ -212,6 +212,8 @@ def analyze_hash(value: str) -> HashAnalysis:
                 "NetNTLMv2": "netntlmv2",
                 "WPA PMKID (22000)": "wpa_pmkid",
                 "WPA EAPOL (22000)": "wpa_eapol",
+                "Kerberos 5 TGS-REP": "krb5tgs",
+                "Kerberos 5 AS-REP": "krb5asrep",
             }
             analysis.crackable = structural_engines.get(best[0])
             return analysis
