@@ -204,6 +204,10 @@ export default function PythonSession({ adapter, backend }) {
           <div className="detail-pair"><span>Attempts</span><strong>{session?.attempts?.toLocaleString() ?? "—"}</strong></div>
           <div className="detail-pair"><span>Workers</span><strong>{session?.workers ?? "—"}</strong></div>
           <div className="detail-pair"><span>Match found</span><strong>{session?.found ? "Yes" : "No"}</strong></div>
+          {session?.mode === "hashlist" && <>
+            <div className="detail-pair"><span>Targets</span><strong>{(session.target_count || 0).toLocaleString()}</strong></div>
+            <div className="detail-pair"><span>Matched targets</span><strong>{(session.match_count || 0).toLocaleString()}</strong></div>
+          </>}
         </div>
         {session?.error && <p className="form-error" role="alert">{session.error}</p>}
         <div className="job-actions">
