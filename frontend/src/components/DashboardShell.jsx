@@ -7,9 +7,10 @@ import Analytics from "./Analytics.jsx";
 import PythonSession from "./PythonSession.jsx";
 import BenchmarkWorkspace from "./Benchmark.jsx";
 import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2, Sparkles, BarChart3, Sun, Moon } from "lucide-react";
-const navigation = [{ label: "Overview", icon: Gauge, active: true, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Mutation", icon: Sparkles, href: "#mutation" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }, { label: "Analytics", icon: BarChart3, href: "#analytics" }, { label: "Benchmark", icon: Gauge, href: "#benchmark" }, { label: "Changelog", icon: History, href: "/changelog" }];
+const navigation = [{ label: "Overview", icon: Gauge, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Mutation", icon: Sparkles, href: "#mutation" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }, { label: "Analytics", icon: BarChart3, href: "#analytics" }, { label: "Benchmark", icon: Gauge, href: "#benchmark" }, { label: "Changelog", icon: History, href: "/changelog" }];
 export default function DashboardShell() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [activeHref, setActiveHref] = useState("#overview");
   const [hydrated, setHydrated] = useState(false);
   const [theme, setTheme] = useState("dark");
   const mobileNavTriggerRef = useRef(null);
@@ -50,6 +51,25 @@ export default function DashboardShell() {
     finally { setRefreshing(false); }
   };
   useEffect(() => {
+    const syncActiveNavigation = () => {
+      if (window.location.pathname.replace(/\\/$/, "") === "/changelog") {
+        setActiveHref("/changelog");
+        return;
+      }
+      const hash = window.location.hash;
+      const known = navigation.some((item) => item.href === hash);
+      setActiveHref(known ? hash : "#overview");
+    };
+    syncActiveNavigation();
+    window.addEventListener("hashchange", syncActiveNavigation);
+    window.addEventListener("popstate", syncActiveNavigation);
+    return () => {
+      window.removeEventListener("hashchange", syncActiveNavigation);
+      window.removeEventListener("popstate", syncActiveNavigation);
+    };
+  }, []);
+
+  useEffect(() => {
     setHydrated(true);
     const selected = document.documentElement.dataset.theme === "light" ? "light" : "dark";
     document.documentElement.dataset.theme = selected;
@@ -89,8 +109,8 @@ export default function DashboardShell() {
     <a className="skip-link" href="#overview">Skip to main content</a>
     <aside id="primary-sidebar" style={mobileNavOpen ? { display: "flex" } : undefined} className={"sidebar" + (mobileNavOpen ? " mobile-open" : "")} onKeyDown={(event) => { if (event.key === "Escape") { setMobileNavOpen(false); mobileNavTriggerRef.current?.focus(); } }}>
       <a className="brand" href="/" aria-label="HashCrypt home"><span className="brand-mark">H</span><span className="brand-name">HashCrypt</span></a>
-      <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (item.active ? " active" : "")} href={item.href} key={item.label} aria-current={item.active ? "page" : undefined} onClick={closeMobileNav}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
-      <div><div className="nav-label">Security</div><nav className="nav-list" aria-label="Security navigation"><a className="nav-link" href="#security" onClick={closeMobileNav}><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
+      <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (item.active ? " active" : "")} href={item.href} key={item.label} aria-current={activeHref === item.href ? "page" : undefined} onClick={closeMobileNav}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
+      <div><div className="nav-label">Security</div><nav className="nav-list" aria-label="Security navigation"><a className="nav-link" href="#security" aria-current={activeHref === "#security" ? "page" : undefined} onClick={closeMobileNav}><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
       <div className="sidebar-footer"><strong style={{ color: "#dce7ef" }}>Local-first workspace</strong><br />Audit data stays in your configured environment.</div>
     </aside>
     <main className="main-area" id="overview" tabIndex="-1"><header className="topbar"><div className="mobile-brand"><span className="mobile-brand-title"><span className="brand-mark">H</span>HashCrypt</span><button ref={mobileNavTriggerRef} className="mobile-nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded={mobileNavOpen} aria-controls="primary-sidebar" onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? "Close" : "Menu"}</button></div><div className="eyebrow">Workspace / Overview</div><div className="topbar-actions"><button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} aria-pressed={theme === "light"}><span className="theme-toggle-icon" aria-hidden="true">{theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}</span><span className="theme-toggle-label">{theme === "dark" ? "Light" : "Dark"}</span></button><div className={data.error ? "status-pill status-warning" : "status-pill"} aria-live="polite" aria-atomic="true"><span className="status-dot" aria-hidden="true" />{data.loading ? "Connecting…" : data.error ? "Connection issue" : "Connected · " + data.backend}</div></div></header>

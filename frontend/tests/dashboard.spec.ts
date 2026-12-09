@@ -1441,3 +1441,26 @@ test("rejects malformed UTF-8 wordlists without importing partial text", async (
   await expect(page.getByRole("alert")).toContainText("The wordlist could not be read.");
   await expect(page.locator(".wordlist-loaded")).toHaveCount(0);
 });
+
+
+test("tracks the active Astro navigation section for pointer and browser navigation", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const overview = page.getByRole("link", { name: "Overview", exact: true });
+  const analytics = page.getByRole("link", { name: "Analytics", exact: true });
+  const security = page.getByRole("link", { name: "Security & access", exact: true });
+
+  await expect(overview).toHaveAttribute("aria-current", "page");
+  await analytics.click();
+  await expect(page).toHaveURL(/#analytics$/);
+  await expect(analytics).toHaveAttribute("aria-current", "page");
+  await expect(overview).not.toHaveAttribute("aria-current", "page");
+
+  await security.click();
+  await expect(page).toHaveURL(/#security$/);
+  await expect(security).toHaveAttribute("aria-current", "page");
+  await page.goBack();
+  await expect(analytics).toHaveAttribute("aria-current", "page");
+});
