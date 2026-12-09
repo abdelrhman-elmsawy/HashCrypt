@@ -2058,6 +2058,108 @@ else:
         return jsonify(snap)
 
 
+    @app.route("/api/v1/session")
+    def api_v1_session():
+        """Expose safe, live metrics for the legacy Python dashboard session."""
+        with _job_lock:
+            snap = {key: value for key, value in _job.items()
+                    if key not in (
+                        "stop_event", "pause_event", "wordlist",
+                        "checkpoint_config", "checkpoint_matches",
+                        "plaintext", "matches", "target", "hash",
+                    )}
+        raw_state = str(snap.get("state") or "idle").lower()
+        status_map = {
+            "idle": "idle", "starting": "queued", "running": "running",
+            "paused": "paused", "stopping": "cancelling", "done": "completed",
+            "aborted": "interrupted", "failed": "failed", "error": "failed",
+        }
+        total = max(0, int(snap.get("total") or 0))
+        completed = max(0, int(snap.get("progress") or 0))
+        if raw_state == "done":
+            percent = 100.0
+        elif total:
+            percent = min(100.0, max(0.0, completed / total * 100.0))
+        else:
+            percent = 0.0
+        now = time.time()
+        started_at = snap.get("started_at")
+        elapsed = snap.get("elapsed")
+        if isinstance(started_at, (int, float)) and raw_state in {
+            "starting", "running", "paused", "stopping",
+        }:
+            elapsed = max(0.0, now - started_at)
+        if not isinstance(elapsed, (int, float)) or not math.isfinite(float(elapsed)):
+            elapsed = 0.0
+        rate = snap.get("rate")
+        if not isinstance(rate, (int, float)) or not math.isfinite(float(rate)):
+            rate = 0.0
+        remaining = max(0, total - completed)
+        eta = (max(0, int(remaining / rate))
+               if raw_state in {"starting", "running"} and rate > 0 and remaining
+               else None)
+        payload = {
+            "api_version": 1,
+            "backend": "python",
+            "session": {
+                "status": status_map.get(raw_state, "failed"),
+                "algorithm": snap.get("algorithm") or snap.get("algo") or None,
+                "mode": snap.get("mode") or snap.get("method") or None,
+                "progress": {
+                    "completed": completed, "total": total,
+                    "percent": round(percent, 1),
+                },
+                "attempts": max(0, int(snap.get("attempts") or 0)),
+                "elapsed_seconds": round(float(elapsed), 3),
+                "rate_per_second": round(float(rate), 2),
+                "eta_seconds": eta,
+                "workers": snap.get("workers") if isinstance(snap.get("workers"), int) else None,
+                "found": bool(snap.get("found")),
+                "error": snap.get("error") if isinstance(snap.get("error"), str) else None,
+            },
+        }
+        response = jsonify(payload)
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @app.route("/api/v1/session/checkpoint")
+    def api_v1_session_checkpoint():
+        """Expose only validated checkpoint metadata, never its stored configuration."""
+        try:
+            payload = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
+        except checkpoint.CheckpointError:
+            app.logger.exception("Unable to read Python session checkpoint")
+            return jsonify(api_version=1, backend="python",
+                           error="saved checkpoint is unavailable"), 503
+        if payload is None:
+            result = {"available": False}
+        elif payload.get("mode") == "hashlist":
+            valid, reason = _valid_dashboard_hashlist_checkpoint(payload)
+            if not valid:
+                return jsonify(api_version=1, backend="python",
+                               available=False, error=reason), 409
+            result = {
+                "available": True, "phase": "hashlist",
+                "next_index": payload.get("candidate_index", 0),
+                "algorithm": payload.get("config", {}).get("algo") or "mixed",
+            }
+        else:
+            valid, reason = _valid_dashboard_checkpoint(payload)
+            if not valid:
+                return jsonify(api_version=1, backend="python",
+                               available=False, error=reason), 409
+            result = {
+                "available": True, "phase": payload.get("phase"),
+                "next_index": payload.get("candidate_index", 0),
+                "algorithm_index": payload.get("algorithm_index", 0),
+                "algorithm": payload.get("config", {}).get("algo") or "auto",
+            }
+        response = jsonify(api_version=1, backend="python", checkpoint=result)
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
     @app.route("/benchmark", methods=["POST"])
     def benchmark():
         """Run a bounded synthetic throughput benchmark without audit writes."""
