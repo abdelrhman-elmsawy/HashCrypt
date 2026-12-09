@@ -64,7 +64,7 @@ async function mockApi(page) {
   });
   await page.route("**/api/v1/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: null, history: [] })
+    body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: [] })
   }));
 }
 
@@ -693,7 +693,7 @@ test("resumes an interrupted job only after the exact candidate list is re-suppl
   }));
   await page.route("**/api/v1/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: null, history: [] })
+    body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: [] })
   }));
   let interruptedJobDetailReads = 0;
   await page.route("**/api/v1/jobs/job-interrupted", (route) => {
@@ -819,7 +819,7 @@ test("uses the versioned Python history endpoint with the same filter contract",
   await page.route("**/api/v1/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python", limit: 25,
-      stats: { sessions: 1, recovered: 0, attempts: 4 },
+      stats: { sessions: 1, recovered: 0, attempts: 4, average_elapsed: 0.5, best_rate: 8, wordlists_tracked: 0 },
       history: [{ id: 3, ts_utc: "2026-12-06 09:00:00 UTC", hash_algo: "md5",
         target_hash: "fedcba", method: "dictionary", found: false, attempts: 4, total_candidates: 8,
         elapsed_sec: 0.5, rate_hps: 8, workers: 1, engine: "python", plaintext_encrypted: false }] })
@@ -861,7 +861,7 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
     }
     if (path === "/api/v1/history" && method === "GET") {
       await route.fulfill({ status: 200, contentType: "application/json",
-        body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: null, history: [] }) }); return;
+        body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: [] }) }); return;
     }
     if (path === "/api/v1/wordlists" && method === "GET") {
       await route.fulfill({ status: 200, contentType: "application/json",
@@ -921,7 +921,7 @@ test("keeps recovered values hidden until history is explicitly unlocked", async
   await page.route("**/api/v1/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({
-      api_version: 1, backend: "rust", limit: 25, stats: null,
+      api_version: 1, backend: "rust", limit: 25, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 },
       history: [{ id: 21, ts_utc: "2026-12-08 05:00:00 UTC", hash_algo: "sha256",
         target_hash: "secret-target", method: "async-job", found: true, attempts: 3,
         total_candidates: 5, elapsed_sec: 0.2, rate_hps: 15, workers: 1,
@@ -962,7 +962,7 @@ test("unlocks, reveals and locks encrypted audit history through the session tok
       expect(route.request().headers()["x-hashcrypt-unlock-token"]).toBe(token);
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-      api_version: 1, backend: "rust", limit: 25, stats: null,
+      api_version: 1, backend: "rust", limit: 25, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 },
       history: [{ id: 22, ts_utc: "2026-12-09 05:00:00 UTC", hash_algo: "sha256",
         target_hash: "protected-target", method: "async-job", found: true, attempts: 3,
         total_candidates: 5, elapsed_sec: 0.2, rate_hps: 15, workers: 1,
@@ -1005,7 +1005,7 @@ test("re-locks the history UI when the backend expires an unlock session", async
       return;
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-      api_version: 1, backend: "rust", limit: 25, stats: null, history: []
+      api_version: 1, backend: "rust", limit: 25, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: []
     }) });
   });
 
