@@ -778,6 +778,33 @@ else:
         return entries
 
 
+    def _wordlist_library_path(identifier: str) -> str | None:
+        """Resolve a saved wordlist ID to a regular file inside private upload storage."""
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", identifier):
+            return None
+        root = _dashboard_upload_root()
+        try:
+            if root.is_symlink():
+                return None
+            canonical_root = root.resolve(strict=True)
+            with os.scandir(canonical_root) as entries:
+                for entry in entries:
+                    current = re.fullmatch(r"wordlist-([0-9a-f]{32})\\.txt", entry.name)
+                    legacy = re.fullmatch(
+                        r"wordlist-([0-9a-f]{32})-[A-Za-z0-9._-]{1,100}", entry.name)
+                    match = current or legacy
+                    if match and match.group(1) == identifier.lower():
+                        if not entry.is_file(follow_symlinks=False):
+                            return None
+                        info = entry.stat(follow_symlinks=False)
+                        if info.st_size > MAX_DASHBOARD_UPLOAD_BYTES:
+                            return None
+                        return str(Path(entry.path))
+        except (OSError, RuntimeError):
+            return None
+        return None
+
+
     def _wordlist_library_records():
         root = _dashboard_upload_root()
         data_root = Path(storage._default_data_dir())
@@ -2123,6 +2150,78 @@ else:
         response.cache_control.no_store = True
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+    @app.route("/api/v1/session/start", methods=["POST"])
+    def api_v1_start_session():
+        """Start a bounded single-target Python audit from trusted saved inputs."""
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify(api_version=1, backend="python",
+                           error="JSON object required"), 400
+
+        target = payload.get("hash")
+        algorithm = payload.get("algorithm", "")
+        wordlist_id = payload.get("wordlist_id")
+        charset = payload.get("charset", "")
+        if not isinstance(target, str) or not target.strip():
+            return jsonify(api_version=1, backend="python",
+                           error="hash must be a non-empty string"), 400
+        if not isinstance(algorithm, str) or not isinstance(charset, str):
+            return jsonify(api_version=1, backend="python",
+                           error="algorithm and charset must be strings"), 400
+        if len(charset) > 32 or len(set(charset)) != len(charset):
+            return jsonify(api_version=1, backend="python",
+                           error="charset must contain at most 32 unique characters"), 400
+        if wordlist_id is not None and not isinstance(wordlist_id, str):
+            return jsonify(api_version=1, backend="python",
+                           error="wordlist_id must be a saved wordlist identifier"), 400
+        wordlist_path = None
+        if wordlist_id:
+            wordlist_path = _wordlist_library_path(wordlist_id)
+            if wordlist_path is None:
+                return jsonify(api_version=1, backend="python",
+                               error="saved wordlist was not found in trusted storage"), 404
+        if not wordlist_path and not charset:
+            return jsonify(api_version=1, backend="python",
+                           error="select a saved wordlist or provide a brute-force character set"), 400
+
+        integer_options = {
+            "threads": (payload.get("threads", 4), 1, 16),
+            "minlen": (payload.get("min_length", 1), 1, 8),
+            "maxlen": (payload.get("max_length", 6), 1, 8),
+            "max_candidates": (payload.get("max_candidates", 1_000_000), 1, 10_000_000),
+        }
+        options = {}
+        for name, (value, minimum, maximum) in integer_options.items():
+            if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+                return jsonify(api_version=1, backend="python",
+                               error=f"{name} must be an integer between {minimum} and {maximum}"), 400
+            options[name] = value
+        if options["minlen"] > options["maxlen"]:
+            return jsonify(api_version=1, backend="python",
+                           error="minimum length must not exceed maximum length"), 400
+        rules = payload.get("rules", [])
+        if not isinstance(rules, list) or any(not isinstance(rule, str) for rule in rules):
+            return jsonify(api_version=1, backend="python",
+                           error="rules must be an array of strings"), 400
+
+        form = {
+            "hash": target, "algo": algorithm, "wordlist": wordlist_path or "",
+            "charset": charset, "threads": options["threads"],
+            "minlen": options["minlen"], "maxlen": options["maxlen"],
+            "max_candidates": options["max_candidates"], "rules": rules,
+        }
+        legacy_response, status_code = _start_crack(form)
+        if status_code != 200:
+            details = legacy_response.get_json(silent=True) or {}
+            return jsonify(api_version=1, backend="python",
+                           error=details.get("error", "Python session could not be started")), status_code
+        response = jsonify(api_version=1, backend="python", started=True, state="queued")
+        response.status_code = 202
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
 
     @app.route("/api/v1/session/checkpoint")
     def api_v1_session_checkpoint():
