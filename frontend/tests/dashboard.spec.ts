@@ -597,3 +597,14 @@ test("dashboard has keyboard skip navigation, named controls, and valid landmark
   expect(issues).toEqual([]);
 });
 
+test("opens the canonical project changelog from the Astro dashboard", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Changelog" })).toBeVisible();
+  await page.getByRole("link", { name: "Changelog" }).click();
+  await expect(page).toHaveURL(/\\/changelog\\/$|\\/changelog$/);
+  await expect(page).toHaveTitle(/Changelog/);
+  await expect(page.getByRole("heading", { name: "Changelog" })).toBeVisible();
+  await expect(page.locator(".changelog-content")).toContainText("2.4.0");
+  await expect(page.getByRole("link", { name: "Back to dashboard" })).toHaveAttribute("href", "/");
+});
