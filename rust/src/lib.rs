@@ -37,7 +37,7 @@ pub const ENCODED_FORMATS: &[&str] = &[
 
 pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
     let normalized = input.trim().to_ascii_lowercase();
-    let compact = normalized.replace('-', "").replace('_', "").replace('/', "");
+    let compact = normalized.replace('-', "").replace('_', "").replace('/', "").replace(' ', "");
     let canonical = match compact.as_str() {
         "md4" => "md4",
         "md5" => "md5",
