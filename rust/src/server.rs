@@ -1129,7 +1129,7 @@ async fn run_job(id: String) {
                 JobStatus::Paused => None,
                 JobStatus::Interrupted | JobStatus::Cancelled | JobStatus::Completed | JobStatus::Failed => return,
                 JobStatus::Queued | JobStatus::Running => {
-                    if job.next_index >= job.candidates.len() {
+                    if job.next_index >= job.candidates.len() || (!job.targets.is_empty() && job.pending_targets.is_empty()) {
                         job.status = JobStatus::Completed;
                         let snapshot = job.clone();
                         drop(store);
@@ -1140,17 +1140,25 @@ async fn run_job(id: String) {
                     Some((
                         job.algorithm.clone(), job.target.clone(), job.salt.clone(),
                         job.candidates[job.next_index].clone(), job.next_index,
+                        Arc::clone(&job.pending_targets), job.targets.is_empty(),
                     ))
                 }
             }
         };
-        let Some((algorithm, target, salt, candidate, index)) = next else {
+        let Some((algorithm, target, salt, candidate, index, pending_targets, single_target)) = next else {
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             continue;
         };
         let candidate_started = Instant::now();
         let verification = tokio::task::spawn_blocking(move || {
-            verify_job_candidate(&algorithm, &target, salt.as_deref(), &candidate)
+            if single_target {
+                verify_job_candidate(&algorithm, &target, salt.as_deref(), &candidate)
+                    .map(|found| found.into_iter().collect::<Vec<_>>())
+            } else {
+                hashcrypt_rs::search_hashlist(&pending_targets, &[candidate])
+                    .map(|result| result.matches)
+                    .map_err(|error| error.to_string())
+            }
         }).await.map_err(|error| error.to_string()).and_then(|result| result);
 
         let (snapshot, should_persist, finished) = {
@@ -1165,11 +1173,29 @@ async fn run_job(id: String) {
                     Ok(found) => {
                         job.attempts += 1;
                         job.next_index = index + 1;
-                        if let Some(mut item) = found {
-                            item.candidate_index = index;
-                            job.matched = Some(item);
-                            job.status = JobStatus::Completed;
-                        } else if job.next_index >= job.candidates.len() {
+                        if job.targets.is_empty() {
+                            if let Some(mut item) = found.into_iter().next() {
+                                item.candidate_index = index;
+                                job.matched = Some(item);
+                                job.status = JobStatus::Completed;
+                            }
+                        } else {
+                            if !found.is_empty() {
+                                let mut found_keys = std::collections::HashSet::new();
+                                for mut item in found {
+                                    item.candidate_index = index;
+                                    found_keys.insert((item.algorithm.clone(), item.target.clone()));
+                                    job.matches.push(item);
+                                }
+                                job.pending_targets = Arc::new(job.pending_targets.iter()
+                                    .filter(|item| !found_keys.contains(&(item.algorithm.clone(), item.target.clone())))
+                                    .cloned().collect());
+                            }
+                            if job.pending_targets.is_empty() {
+                                job.status = JobStatus::Completed;
+                            }
+                        }
+                        if job.next_index >= job.candidates.len() {
                             job.status = JobStatus::Completed;
                         }
                     }
@@ -1233,6 +1259,8 @@ async fn insert_job(
     next_index: usize,
     attempts: usize,
     matched: Option<hashcrypt_rs::HashMatch>,
+    targets: Vec<hashcrypt_rs::HashTarget>,
+    matches: Vec<hashcrypt_rs::HashMatch>,
 ) -> Result<JobCreatedResponse, (StatusCode, String)> {
     let epoch_nanos = SystemTime::now().duration_since(UNIX_EPOCH)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
@@ -1240,7 +1268,8 @@ async fn insert_job(
     let sequence = NEXT_JOB_ID.fetch_add(1, Ordering::Relaxed);
     let id = format!("hc-{epoch_nanos}-{sequence}");
     let total_candidates = candidates.len();
-    let status = if matched.is_some() || next_index >= total_candidates {
+    let all_hashlist_targets_matched = !targets.is_empty() && matches.len() == targets.len();
+    let status = if matched.is_some() || all_hashlist_targets_matched || next_index >= total_candidates {
         JobStatus::Completed
     } else {
         JobStatus::Queued
@@ -1257,8 +1286,13 @@ async fn insert_job(
         elapsed_sec: 0.0,
         started_at: Instant::now(),
         attempts_at_start: attempts,
-        matched, targets: Vec::new(), pending_targets: Arc::new(Vec::new()),
-        matches: Vec::new(), status: status.clone(), error: None,
+        matched,
+        pending_targets: Arc::new(targets.iter()
+            .filter(|target| !matches.iter().any(|item|
+                item.algorithm == target.algorithm && item.target == target.target))
+            .cloned().collect()),
+        targets, matches,
+        status: status.clone(), error: None,
     };
     store.insert(id.clone(), record.clone());
     drop(store);
