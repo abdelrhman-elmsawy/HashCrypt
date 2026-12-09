@@ -97,10 +97,47 @@ export default function AuditHistory({ adapter, backend, connectionLoading }) {
     } finally { setExporting(false); }
   };
 
+  const exportHistoryCsv = async () => {
+    if (!adapter || !backend) return;
+    setExporting(true); setError("");
+    try {
+      const payload = await adapter.exportHistory(filters, backend, showPlaintext);
+      const columns = [
+        "id", "ts_utc", "hash_algo", "target_hash", "method", "found",
+        "attempts", "total_candidates", "elapsed_sec", "rate_hps", "workers", "engine",
+        ...(showPlaintext ? ["plaintext"] : [])
+      ];
+      const cell = (value) => {
+        let text = value === null || value === undefined ? "" : String(value);
+        if (/^[\\t\\r ]*[=+\\-@]/.test(text)) text = "'" + text;
+        return '"' + text.replaceAll('"', '""') + '"';
+      };
+      const csv = "\\uFEFF" + [
+        columns.map(cell).join(","),
+        ...payload.history.map((row) => columns.map((column) => cell(row[column])).join(","))
+      ].join("\\r\\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "hashcrypt-audit-" + new Date().toISOString().slice(0, 10) + ".csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Audit history CSV export failed.");
+      if (cause?.status === 401) {
+        setUnlocked(false);
+        setShowPlaintext(false);
+      }
+    } finally { setExporting(false); }
+  };
+
   const update = (key, value) => setFilters((old) => ({ ...old, [key]: value }));
 
   return <section className="history-workspace" id="audit-history" aria-labelledby="history-heading">
-    <div className="section-heading"><div><div className="eyebrow">RECORDS</div><h2 id="history-heading">Audit History</h2><p>Search saved audit sessions. Recovered values stay hidden until you unlock and explicitly reveal them.</p></div><div className="wordlist-actions"><button className="secondary-button" type="button" onClick={exportHistory} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export JSON"}</button><button className="refresh-button" type="button" onClick={() => loadHistory()} disabled={loading || connectionLoading}>{loading ? "Loading…" : "Refresh history"}</button></div></div>
+    <div className="section-heading"><div><div className="eyebrow">RECORDS</div><h2 id="history-heading">Audit History</h2><p>Search saved audit sessions. Recovered values stay hidden until you unlock and explicitly reveal them.</p></div><div className="wordlist-actions"><button className="secondary-button" type="button" onClick={exportHistoryCsv} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export CSV"}</button><button className="secondary-button" type="button" onClick={exportHistory} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export JSON"}</button><button className="refresh-button" type="button" onClick={() => loadHistory()} disabled={loading || connectionLoading}>{loading ? "Loading…" : "Refresh history"}</button></div></div>
     <section className="panel">
       <div className="panel-head"><h2>Recovered value access</h2><span className="tag">{unlocked ? "Unlocked" : "Locked"}</span></div>
       <div className="panel-body">
