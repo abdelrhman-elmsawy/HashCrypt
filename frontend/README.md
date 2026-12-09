@@ -38,14 +38,14 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The browser suite covers the desktop navigation, overview rendering, and mobile layout. CI installs Chromium with its system dependencies.
+The browser suite covers the desktop/mobile navigation, overview rendering, the in-app changelog route, and spreadsheet-safe CSV audit export. CI installs Chromium with its system dependencies.
 
 ## Integration boundary
 
 - The overview and hash-analysis panels use the versioned backend adapter. The wider operational dashboard is still being migrated.
 - No live job counts or audit records are fabricated; the page clearly indicates that a backend is not configured.
 - The shared backend adapter remains the contract boundary for Python and Rust APIs.
-- Hash identification, digest calculation, bounded Mutation expansion, capability-gated Audit Jobs, filtered Audit History with safe JSON export, and persistent server-side Wordlist management are integrated.
+- Hash identification, digest calculation, bounded Mutation expansion, capability-gated Audit Jobs, filtered Audit History with safe CSV/JSON export, and an Astro changelog page backed by the canonical repository CHANGELOG.md, and persistent server-side Wordlist management are integrated.
 - The existing Flask dashboard remains the supported application until the new frontend has complete API parity, browser coverage, packaging, and release validation.
 
 
