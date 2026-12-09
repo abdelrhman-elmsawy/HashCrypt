@@ -2143,6 +2143,8 @@ else:
                 "eta_seconds": eta,
                 "workers": snap.get("workers") if isinstance(snap.get("workers"), int) else None,
                 "found": bool(snap.get("found")),
+                "target_count": max(0, int(snap.get("hashlist_targets") or 0)),
+                "match_count": max(0, int(snap.get("match_count") or 0)),
                 "error": snap.get("error") if isinstance(snap.get("error"), str) else None,
             },
         }
