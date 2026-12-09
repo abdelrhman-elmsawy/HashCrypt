@@ -23,6 +23,7 @@ The dashboard now loads `hashcrypt/static/backend-adapter.js` before its main sc
 - `hash(algorithm, value, salt?)` uses the shared digest endpoint.
 - `getJobs()` reads the normalized read-only job envelope.
 - `getPythonSession()` and `getPythonSessionCheckpoint()` read the legacy Python dashboard's safe live metrics and validated checkpoint metadata; `controlPythonSession(action)` bridges its same-origin pause/resume/stop/resume-checkpoint routes.
+- `runBenchmark(algorithms, seconds, backend)` calls the bounded legacy Python `POST /benchmark` endpoint; the Astro UI does not claim Rust benchmark support until a Rust endpoint is implemented.
 - `getReports(days)` validates the shared 7/30/90-day analytics envelope from either backend.
 
 The dashboard uses the shared adapter for the server-authoritative format catalog, hash analysis, capability-gated Audit Jobs, Audit History, and persistent Wordlists. Rust exposes job lifecycle operations through explicit capability flags; Python currently advertises list-only job reads and retains its legacy single-job dashboard workflow. The adapter can be configured with a different API origin and an in-memory bearer token; credentials must not be persisted in browser storage or embedded in static assets. The adapter does not infer feature support from the backend label.
@@ -77,7 +78,7 @@ All v1 validation failures use the JSON envelope `{api_version: 1, error: string
 | GET | `/history` | Read audit history | Returns `{history, limit}`. |
 | POST | `/history/clear` | Clear audit history | Returns `{ok: true, ...}` on success. |
 | GET | `/stats`, `/reports` | Audit statistics and reports | Dashboard-specific response shapes. |
-| POST | `/benchmark` | Run bounded benchmark | Returns results and summary metadata. |
+| POST | `/benchmark` | Run bounded Python benchmark | JSON `{algorithms?: string[], seconds?: number}`; accepts 1–8 algorithms and 0.05–2 seconds per algorithm, returns `{results, count, seconds, audit_saved: false}`, and does not write audit history. This route is not implemented by Rust. |
 
 ### Rust JSON API routes
 
