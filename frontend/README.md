@@ -38,11 +38,11 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The browser suite covers the desktop/mobile navigation, overview rendering, the in-app changelog route, and spreadsheet-safe CSV audit export. CI installs Chromium with its system dependencies.
+The browser suite covers desktop/mobile navigation, overview rendering, Python live-session progress and controls, the in-app changelog route, and spreadsheet-safe CSV audit export. CI installs Chromium with its system dependencies.
 
 ## Integration boundary
 
-- The overview, hash-analysis, audit analytics, Audit Jobs, Audit History, Mutation, and Wordlist workspaces use the versioned backend adapter. Legacy live-session controls, benchmark, and remaining operational views are still being migrated.
+- The overview, hash-analysis, audit analytics, Audit Jobs, Python live-session bridge, Audit History, Mutation, and Wordlist workspaces use the versioned backend adapter. Benchmark and remaining operational views are still being migrated.
 - No live job counts or audit records are fabricated; the page clearly indicates that a backend is not configured.
 - The shared backend adapter remains the contract boundary for Python and Rust APIs.
 - Hash identification, digest calculation, bounded Mutation expansion, capability-gated Audit Jobs, filtered Audit History with safe CSV/JSON export, 7/30/90-day audit analytics, an Astro changelog page backed by the canonical repository CHANGELOG.md, and persistent server-side Wordlist management are integrated.
@@ -56,13 +56,13 @@ The dashboard uses the same adapter source as the existing Flask dashboard. The 
 - By default, API requests use the same origin as the frontend.
 - During local development, Astro proxies `/api/*` to the Rust service at `127.0.0.1:5001`.
 - To point the built frontend at another v1 API origin, set `PUBLIC_HASHCRYPT_API_URL` at build time (for example, `https://127.0.0.1:5001`).
-- The overview reads `GET /api/v1/formats` and `GET /api/v1/jobs`; Audit analytics reads `GET /api/v1/reports?days=7|30|90` from either backend. Hash analysis uses `POST /api/v1/identify` and `POST /api/v1/hash`. Mutation expansion uses the shared `POST /api/v1/mutate` endpoint with server-enforced word, candidate, and output limits. Audit Jobs uses the versioned lifecycle endpoints only when the backend advertises the matching capability. Audit History uses `GET /api/v1/history` on both backends. Filtered JSON export uses `GET /api/v1/history/export` and is capped at 1,000 rows. Both backends expose short-lived in-memory unlock sessions through `POST /api/v1/history/unlock` and `POST /api/v1/history/lock`; plaintext requires a valid token and explicit `include_plaintext=true`.
+- The overview reads `GET /api/v1/formats` and `GET /api/v1/jobs`; Audit analytics reads `GET /api/v1/reports?days=7|30|90` from either backend. Hash analysis uses `POST /api/v1/identify` and `POST /api/v1/hash`. Mutation expansion uses the shared `POST /api/v1/mutate` endpoint with server-enforced word, candidate, and output limits. Audit Jobs uses the versioned lifecycle endpoints only when the backend advertises the matching capability. When Python is selected, the separate live-session panel polls `GET /api/v1/session` and validated checkpoint metadata from `GET /api/v1/session/checkpoint`; same-origin legacy routes provide pause, resume, stop, and resume-from-checkpoint. Audit History uses `GET /api/v1/history` on both backends. Filtered JSON export uses `GET /api/v1/history/export` and is capped at 1,000 rows. Both backends expose short-lived in-memory unlock sessions through `POST /api/v1/history/unlock` and `POST /api/v1/history/lock`; plaintext requires a valid token and explicit `include_plaintext=true`.
 - Do not put bearer tokens in `PUBLIC_*` environment variables or static build output. Authenticated deployment needs a server-side session/proxy design before enabling credentials.
 
 
 ## Audit Jobs workflow
 
-The new Audit Jobs workspace can create a job, inspect its live detail, and pause, resume, or cancel it when the selected backend advertises those capabilities. It can also retrieve a versioned checkpoint. Resuming a checkpoint requires the user to provide the exact original candidate list in the same order; the backend verifies its fingerprint before accepting the resumed job. Candidate lists are submitted to the configured backend and are not persisted in the browser by this UI. The Python backend remains list-only and does not display unsupported lifecycle controls.
+The new Audit Jobs workspace can create a job, inspect its live detail, and pause, resume, or cancel it when the selected backend advertises those capabilities. It can also retrieve a versioned checkpoint. Resuming a checkpoint requires the user to provide the exact original candidate list in the same order; the backend verifies its fingerprint before accepting the resumed job. Candidate lists are submitted to the configured backend and are not persisted in the browser by this UI. The Python backend remains list-only in the generic Audit Jobs API. A separate Python live-session panel reads safe progress/speed/ETA metrics and validated checkpoint metadata, and bridges pause, resume, stop, and checkpoint-resume to the existing same-origin Flask routes.
 
 
 ## Audit History
