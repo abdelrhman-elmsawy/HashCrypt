@@ -125,6 +125,31 @@ struct ApiV1HashResponse {
 }
 
 #[derive(Debug, Deserialize)]
+struct ApiV1BenchmarkRequest {
+    algorithms: Vec<String>,
+    seconds: f64,
+}
+
+#[derive(Debug, Serialize)]
+struct ApiV1BenchmarkResult {
+    algorithm: String,
+    name: String,
+    candidates: usize,
+    elapsed: f64,
+    rate: f64,
+}
+
+#[derive(Debug, Serialize)]
+struct ApiV1BenchmarkResponse {
+    api_version: u8,
+    backend: &'static str,
+    results: Vec<ApiV1BenchmarkResult>,
+    count: usize,
+    seconds: f64,
+    audit_saved: bool,
+}
+
+#[derive(Debug, Deserialize)]
 struct ApiV1IdentifyRequest {
     hash: String,
 }
@@ -1783,6 +1808,77 @@ async fn identify(
     Json(identify_hash(&request.value))
 }
 
+async fn api_v1_benchmark(
+    Json(request): Json<ApiV1BenchmarkRequest>,
+) -> Result<Response, (StatusCode, Json<ApiV1Error>)> {
+    if request.algorithms.is_empty() || request.algorithms.len() > 8 {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST,
+            "select between 1 and 8 raw digest algorithms"));
+    }
+    if !request.seconds.is_finite() || !(0.05..=2.0).contains(&request.seconds) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST,
+            "benchmark duration must be between 0.05 and 2 seconds"));
+    }
+
+    let mut algorithms = Vec::with_capacity(request.algorithms.len());
+    for name in request.algorithms {
+        let algorithm = normalize_algorithm(&name)
+            .map_err(|_| api_v1_error(StatusCode::BAD_REQUEST, "unsupported benchmark algorithm"))?;
+        if !FORMATS.contains(&algorithm)
+            || algorithm.ends_with("_pass_salt")
+            || algorithm.ends_with("_salt_pass")
+        {
+            return Err(api_v1_error(StatusCode::BAD_REQUEST,
+                "benchmark supports raw digest algorithms only"));
+        }
+        if !algorithms.contains(&algorithm) {
+            algorithms.push(algorithm);
+        }
+    }
+    if algorithms.is_empty() {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST,
+            "select at least one unique raw digest algorithm"));
+    }
+
+    let seconds = request.seconds;
+    let results = tokio::task::spawn_blocking(move || {
+        let mut results = Vec::with_capacity(algorithms.len());
+        for algorithm in algorithms {
+            let started = Instant::now();
+            let mut candidates = 0usize;
+            while started.elapsed().as_secs_f64() < seconds {
+                digest_hex(algorithm, b"HashCrypt-benchmark")
+                    .map_err(|error| error.to_string())?;
+                candidates = candidates.saturating_add(1);
+            }
+            let elapsed = started.elapsed().as_secs_f64().max(1e-12);
+            results.push(ApiV1BenchmarkResult {
+                algorithm: algorithm.to_string(),
+                name: format_label(algorithm).to_string(),
+                candidates,
+                elapsed,
+                rate: candidates as f64 / elapsed,
+            });
+        }
+        Ok::<Vec<ApiV1BenchmarkResult>, String>(results)
+    }).await.map_err(|_| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR,
+        "benchmark worker failed"))?
+      .map_err(|_| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR,
+        "benchmark execution failed"))?;
+
+    let count = results.len();
+    let mut response = Json(ApiV1BenchmarkResponse {
+        api_version: 1,
+        backend: "rust",
+        results,
+        count,
+        seconds,
+        audit_saved: false,
+    }).into_response();
+    response.headers_mut().insert(CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
 async fn api_v1_hash(
     Json(request): Json<ApiV1HashRequest>,
 ) -> Result<Json<ApiV1HashResponse>, (StatusCode, Json<ApiV1Error>)> {
@@ -2125,6 +2221,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/healthz", get(health))
         .route("/api/formats", get(formats))
         .route("/api/v1/formats", get(formats))
+        .route("/api/v1/benchmark", post(api_v1_benchmark).layer(DefaultBodyLimit::max(8 * 1024)))
         .route("/api/v1/hash", post(api_v1_hash))
         .route("/api/v1/mutate", post(api_v1_mutate))
         .route("/api/hash", post(hash))
