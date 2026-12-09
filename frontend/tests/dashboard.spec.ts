@@ -3,8 +3,9 @@ import { expect, test } from "@playwright/test";
 const formats = {
   api_version: 1, backend: "rust",
   formats: [
-    { name: "sha256", label: "SHA-256", family: "sha2", mode: "digest", supports_hashing: true, candidate_search: true, supports_hashlist: true },
-    { name: "md5", label: "MD5", family: "md", mode: "digest", supports_hashing: true, candidate_search: true, supports_hashlist: true }
+    { name: "sha256", label: "SHA-256", family: "sha2", mode: "digest", supports_hashing: true, identifiable: true, candidate_search: true, supports_hashlist: true },
+    { name: "md5", label: "MD5", family: "md", mode: "digest", supports_hashing: true, identifiable: true, candidate_search: true, supports_hashlist: true },
+    { name: "yescrypt", label: "yescrypt", family: "encoded", mode: "identify", supports_hashing: false, identifiable: true, candidate_search: false, supports_hashlist: false }
   ]
 };
 const jobs = {
@@ -86,6 +87,8 @@ test("renders live backend metrics and recent jobs", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByText("Connected · rust")).toBeVisible();
   await expect(page.getByText("sha256 · job-demo", { exact: true })).toBeVisible();
+  await expect(page.getByText("Candidate-search formats")).toBeVisible();
+  await expect(page.locator(".metric").nth(1).locator(".metric-value")).toHaveText("2");
   await expect(page.getByText("2", { exact: true }).first()).toBeVisible();
 });
 
