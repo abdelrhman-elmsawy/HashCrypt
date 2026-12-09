@@ -703,3 +703,55 @@ test("exports bounded versioned audit history without sensitive columns", async 
   assert.equal("wordlist" in result.history[0], false);
 });
 
+test("normalizes invalid live job metrics without exposing negative ETA or rates", async () => {
+  const adapter = createBackendAdapter({
+    fetchImpl: fakeFetch({
+      api_version: 1, backend: "rust",
+      capabilities: {
+        read: true, read_detail: true, create: true, pause: true,
+        resume: true, cancel: true, checkpoint: true
+      },
+      jobs: [{
+        id: "job-edge", status: "running", algorithm: "sha256",
+        progress: { completed: 12, total: 10, percent: 145 },
+        attempts: 12, elapsed_seconds: -1, rate_per_second: -2,
+        eta_seconds: -3, matched: false, error: null
+      }]
+    })
+  });
+
+  const job = (await adapter.getJobs()).jobs[0];
+  assert.deepEqual(job.progress, { completed: 12, total: 10, percent: 100 });
+  assert.equal(job.elapsed_seconds, null);
+  assert.equal(job.rate_per_second, null);
+  assert.equal(job.eta_seconds, null);
+});
+
+test("rejects inconsistent or malformed audit export envelopes and rows", async () => {
+  const inconsistentCount = createBackendAdapter({
+    fetchImpl: fakeFetch({
+      api_version: 1, backend: "rust", exported_at: "2026-12-09T00:00:00Z",
+      count: 2, filters: {}, history: [{
+        id: 1, hash_algo: "sha256", target_hash: "abc", found: false
+      }]
+    })
+  });
+  await assert.rejects(
+    inconsistentCount.exportHistory({}, "rust"),
+    /audit history export has an invalid shape/
+  );
+
+  const malformedRow = createBackendAdapter({
+    fetchImpl: fakeFetch({
+      api_version: 1, backend: "rust", exported_at: "2026-12-09T00:00:00Z",
+      count: 1, filters: {}, history: [{
+        id: "not-an-integer", hash_algo: "sha256", target_hash: "abc", found: false
+      }]
+    })
+  });
+  await assert.rejects(
+    malformedRow.exportHistory({}, "rust"),
+    /audit history export contains an invalid entry/
+  );
+});
+
