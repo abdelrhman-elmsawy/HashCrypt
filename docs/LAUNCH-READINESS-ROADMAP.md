@@ -49,7 +49,8 @@ Reference: https://github.com/xismail606/Hash-Cracker
 - [x] Add matching Python/Rust history unlock and lock APIs with verified passphrases, 15-minute in-memory sessions, explicit plaintext opt-in, redacted defaults, and no-store responses; expose unlock/reveal/lock controls in the frontend.
 - [x] Align Python, Rust, and frontend capability metadata for actual salted/adaptive hashlist support. Python advertises single-format salted hashlists and keeps adaptive hashlists disabled; Rust advertises salted/adaptive hashlists with explicit target ceilings. The API now separates `hashlist_target_limit` from `candidate_limit`, and adapter/Python/Rust tests cover the backend differences.
 - [x] Add bounded Rust candidate search for MD5-crypt, SHA-256crypt, scrypt PHC, Argon2id/Argon2i/Argon2d, Joomla salted MD5, Django SHA-1/PBKDF2-SHA1/PBKDF2-SHA256, PBKDF2 MCF SHA-1/SHA-256/SHA-512, Drupal 7, ASP.NET Identity V3, NetNTLMv1 standard/ESS, NetNTLMv2, WPA PMKID, and WPA EAPOL. Encoded targets are search-only and capped at 128 targets/candidates; hash generation remains disabled. Unit tests cover shared known-answer vectors, hashlist/brute-force use, malformed encodings, and excessive work factors.
-- [ ] Complete remaining progress/ETA/benchmark and audit filters/stats/CSV/JSON edge-case parity.
+- [x] Add bounded Rust synthetic benchmark API and Astro adapter/UI parity for raw digest formats; benchmark work runs outside the async runtime and never writes audit history.
+- [ ] Complete remaining progress/ETA and audit filters/stats/CSV/JSON edge-case parity.
 - [ ] Expand frontend end-to-end coverage for major dashboard flows, accessibility, responsive behavior, theme persistence, validation/error paths, upload constraints, and backend adapter fallbacks.
 
 ### P2 — release quality
