@@ -50,8 +50,8 @@ export default function BenchmarkWorkspace({ adapter, backend, formats, connecti
     </div>
     {connectionLoading ? <p className="empty-state" role="status">Waiting for the backend connection…</p> :
       backend !== "python" ? <div className="panel benchmark-unavailable">
-        <div className="panel-head"><h3>Python backend required</h3><span className="tag">Not available</span></div>
-        <div className="panel-body"><p>The current backend does not expose a compatible benchmark endpoint yet. Rust benchmark parity is still pending; no results are simulated.</p></div>
+        <div className="panel-head"><h3>{backend ? "Python backend required" : "Backend connection required"}</h3><span className="tag">Not available</span></div>
+        <div className="panel-body"><p>{backend ? "The current backend does not expose a compatible benchmark endpoint yet. Rust benchmark parity is still pending; no results are simulated." : "Connect the dashboard to a supported backend before running a benchmark. No results are simulated."}</p></div>
       </div> : <section className="panel benchmark-panel" aria-label="Benchmark controls">
         <div className="panel-head"><h3>Select algorithms</h3><span className="tag">{available.length} available</span></div>
         <div className="panel-body">
