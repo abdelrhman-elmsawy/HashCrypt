@@ -194,13 +194,14 @@ fn print_formats() {
         println!("  {format}");
     }
     println!("  bcrypt (adaptive)");
+    println!("  sha256crypt (adaptive)");
     println!("  sha512crypt (adaptive)");
     println!("  phpass (adaptive)");
     println!("  lm (legacy adaptive)");
     for format in hashcrypt_rs::ENCODED_FORMATS {
         println!("  {format} (encoded candidate search)");
     }
-    println!("\nNote: bcrypt, sha512crypt, phpass, and LM support bounded dictionary, hashlist, and brute-force candidate search (128 candidates per target); bcrypt cost is capped at 12, sha512crypt rounds at 1,000,000, and phpass rounds at 13. Encoded formats are also limited to 128 candidates per target. LM is legacy-only and accepts full or first-half hashes.");
+    println!("\nNote: bcrypt, sha256crypt, sha512crypt, phpass, and LM support bounded dictionary, hashlist, and brute-force candidate search (128 candidates per target); bcrypt cost is capped at 12, sha256crypt/sha512crypt rounds at 1,000,000, and phpass rounds at 13. Encoded formats are also limited to 128 candidates per target. LM is legacy-only and accepts full or first-half hashes.");
 }
 
 fn print_history(rows: &[db::AuditRow], include_plaintext: bool) {
@@ -680,7 +681,7 @@ async fn run() -> Result<()> {
                 let salted = normalized.map(|name| {
                     name.ends_with("_pass_salt") || name.ends_with("_salt_pass")
                 }).unwrap_or(false);
-                let adaptive = ["bcrypt", "sha512crypt", "phpass", "lm"]
+                let adaptive = ["bcrypt", "sha256crypt", "sha512crypt", "phpass", "lm"]
                     .iter().any(|name| algo.eq_ignore_ascii_case(name));
                 let encoded = normalized.map(|name| {
                     hashcrypt_rs::ENCODED_FORMATS.contains(&name)
