@@ -4721,6 +4721,59 @@ def t_dashboard_input_uploads():
                 check("v1 Python session rejects path-like wordlist identifiers",
                       rejected.status_code == 404
                       and rejected.get_json().get("api_version") == 1)
+
+                hashlist_saved_response = client.post(
+                    "/api/v1/wordlists",
+                    json={"name": "targets.txt",
+                          "content": "md5:" + hashlib.md5(b"alpha").hexdigest() + "\\n"},
+                    headers=origin,
+                )
+                hashlist_saved = hashlist_saved_response.get_json() or {}
+                hashlist_started = client.post(
+                    "/api/v1/session/hashlist/start",
+                    json={
+                        "hashlist_wordlist_id": hashlist_saved.get("id"),
+                        "wordlist_id": saved.get("id"),
+                    },
+                    headers=origin,
+                )
+                hashlist_payload = hashlist_started.get_json() or {}
+                deadline = time.monotonic() + 3
+                hashlist_session = {}
+                while time.monotonic() < deadline:
+                    hashlist_session = (client.get("/api/v1/session", headers=origin).get_json() or {}).get("session", {})
+                    if hashlist_session.get("status") == "completed":
+                        break
+                    time.sleep(0.02)
+                check("v1 Python hashlist session starts from two opaque saved ids",
+                      hashlist_saved_response.status_code == 201
+                      and hashlist_started.status_code == 202
+                      and hashlist_payload.get("api_version") == 1
+                      and hashlist_payload.get("backend") == "python"
+                      and hashlist_payload.get("target_count") == 1
+                      and hashlist_session.get("mode") == "hashlist"
+                      and hashlist_session.get("status") == "completed"
+                      and hashlist_session.get("found") is True
+                      and hashlist_session.get("match_count") == 1,
+                      f"start={hashlist_started.status_code}, session={hashlist_session!r}")
+                same_input = client.post(
+                    "/api/v1/session/hashlist/start",
+                    json={"hashlist_wordlist_id": saved.get("id"),
+                          "wordlist_id": saved.get("id")},
+                    headers=origin,
+                )
+                check("v1 Python hashlist start rejects reusing one file for both inputs",
+                      same_input.status_code == 400
+                      and same_input.get_json().get("api_version") == 1)
+                missing_hashlist = client.post(
+                    "/api/v1/session/hashlist/start",
+                    json={"hashlist_wordlist_id": "../../outside",
+                          "wordlist_id": saved.get("id")},
+                    headers=origin,
+                )
+                check("v1 Python hashlist start rejects path-like input ids",
+                      missing_hashlist.status_code == 400
+                      and missing_hashlist.get_json().get("api_version") == 1)
             finally:
                 webapp._job.clear()
                 webapp._job.update(original_job if original_job else {"state": "idle"})
