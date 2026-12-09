@@ -4455,6 +4455,46 @@ def t_dashboard_formats_and_clear_history():
             verify_db.close()
             check("dashboard clear-history API removes records from SQLite",
                   no_rows == [])
+
+            v1_seed = original_audit_db(db_path)
+            v1_seed.log_session(storage.AuditRecord(
+                algorithm="sha256", target_hash="d" * 64, method="dictionary",
+                found=True, plaintext=None, attempts=1, total_candidates=1,
+                elapsed_sec=0.01, rate_hps=100.0, workers=1,
+                engine="sequential",
+            ))
+            v1_seed.close()
+
+            webapp._job.clear()
+            webapp._job.update({"state": "running"})
+            v1_blocked = client.post(
+                "/api/v1/history/clear", base_url="http://127.0.0.1",
+                headers=headers,
+            )
+            check("versioned clear-history API rejects active jobs with a v1 error envelope",
+                  v1_blocked.status_code == 409
+                  and v1_blocked.get_json().get("api_version") == 1)
+
+            webapp._job.clear()
+            webapp._job.update({"state": "idle"})
+            v1_cleared = client.post(
+                "/api/v1/history/clear", base_url="http://127.0.0.1",
+                headers=headers,
+            )
+            v1_payload = v1_cleared.get_json() or {}
+            check("versioned clear-history API returns no-store deletion counts",
+                  v1_cleared.status_code == 200
+                  and v1_cleared.headers.get("Cache-Control", "").find("no-store") >= 0
+                  and v1_cleared.headers.get("X-Content-Type-Options") == "nosniff"
+                  and v1_payload.get("api_version") == 1
+                  and v1_payload.get("backend") == "python"
+                  and v1_payload.get("sessions_deleted") == 1
+                  and v1_payload.get("wordlists_deleted") == 0)
+            verify_v1_db = original_audit_db(db_path)
+            v1_no_rows = verify_v1_db.history(limit=None)
+            verify_v1_db.close()
+            check("versioned clear-history API removes audit rows from SQLite",
+                  v1_no_rows == [])
         finally:
             webapp.storage.AuditDB = original_audit_db
             webapp._job.clear()
