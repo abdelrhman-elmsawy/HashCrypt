@@ -763,6 +763,8 @@ test("dashboard has keyboard skip navigation, named controls, and valid landmark
   await mockApi(page);
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
+  await expect(page.locator(".status-pill")).toHaveAttribute("aria-live", "polite");
+  await expect(page.locator(".status-pill")).toHaveAttribute("aria-atomic", "true");
 
   await page.keyboard.press("Tab");
   const skipLink = page.getByRole("link", { name: "Skip to main content" });
