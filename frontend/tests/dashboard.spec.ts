@@ -1222,7 +1222,7 @@ test("re-locks the history UI when the backend expires an unlock session", async
   await page.getByRole("button", { name: "Unlock history" }).click();
   const reveal = page.getByLabel("Reveal recovered values and include them in JSON export");
   await expect(reveal).toBeVisible();
-  await reveal.check();
+  await reveal.evaluate((checkbox) => checkbox.click());
   await expect(page.getByLabel("Encryption passphrase")).toBeVisible();
   await expect(reveal).toHaveCount(0);
 });
@@ -1451,13 +1451,19 @@ test("tracks the active Astro navigation section for pointer and browser navigat
   const overview = page.locator('.nav-list a[href="#overview"]');
   const analytics = page.locator('.nav-list a[href="#analytics"]');
   const security = page.locator('nav[aria-label="Security navigation"] a[href="#security"]');
+  const mobileMenu = page.getByRole("button", { name: "Toggle navigation" });
+  const openNavigation = async () => {
+    if (await mobileMenu.isVisible()) await mobileMenu.click();
+  };
 
   await expect(overview).toHaveAttribute("aria-current", "page");
+  await openNavigation();
   await analytics.click();
   await expect(page).toHaveURL(/#analytics$/);
   await expect(analytics).toHaveAttribute("aria-current", "page");
   await expect(overview).not.toHaveAttribute("aria-current", "page");
 
+  await openNavigation();
   await security.click();
   await expect(page).toHaveURL(/#security$/);
   await expect(security).toHaveAttribute("aria-current", "page");

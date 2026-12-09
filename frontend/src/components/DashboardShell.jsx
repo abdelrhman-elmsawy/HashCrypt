@@ -57,6 +57,10 @@ export default function DashboardShell() {
         return;
       }
       const hash = window.location.hash;
+      if (hash === "#security") {
+        setActiveHref("#security");
+        return;
+      }
       const known = navigation.some((item) => item.href === hash);
       setActiveHref(known ? hash : "#overview");
     };
