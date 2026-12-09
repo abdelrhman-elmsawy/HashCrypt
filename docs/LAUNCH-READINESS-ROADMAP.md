@@ -173,3 +173,9 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - CI run [48400637958](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48400637958) passed all 11 jobs on commit `16059d33d3d8e17ec1387a27a076c3ddb84e3a6c`: Python 3.9–3.13, Windows compatibility, Rust Windows/Ubuntu, Astro desktop/mobile browser tests, and release-distribution builds.
 - The portable workflow [48400637785](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48400637785) passed Windows/Linux builds and clean-runner verification. Publication was skipped because this was not a release-tagged source commit.
 - The Rust CLI's `--bind` option is guarded at runtime: only IPv4/IPv6 loopback addresses are accepted; wildcard and LAN interfaces are rejected. A focused unit test now protects this boundary. Remote Rust hosting remains disabled; this test does not constitute a remote deployment design review or authorization to expose the API.
+
+
+## Frontend error-path coverage — 2026-12-09
+
+- Added a desktop/mobile Playwright regression case proving that an invalid analytics report date range is rejected by the shared adapter, announced as an accessible alert, and never rendered as a valid chart.
+- The broader frontend end-to-end, accessibility, responsive, validation, upload, and adapter-fallback inventory remains open; this targeted case is one increment, not completion of the entire coverage item.

@@ -138,6 +138,33 @@ test("loads audit analytics and switches reporting periods", async ({ page }) =>
   await expect(analytics.getByRole("table", { name: "Daily totals (accessible data table)" }).locator("tbody tr")).toHaveCount(7);
 });
 
+test("shows an accessible analytics error when the reports API returns an invalid date range", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/reports**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "rust",
+      report: {
+        days: 30, from: "2026-12-01", to: "2026-12-31",
+        algorithms: [],
+        daily: Array.from({ length: 30 }, (_, index) => ({
+          day: "2026-12-" + String(index + 1).padStart(2, "0"),
+          passes: 0, recovered: 0, failed: 0, attempts: 0
+        }))
+      }
+    })
+  }));
+  await page.goto("/");
+  const analytics = page.locator(".analytics-workspace");
+  await expect(analytics.getByRole("alert")).toContainText(
+    "HashCrypt audit reports response has an invalid shape"
+  );
+  await expect(analytics.getByText(
+    "Analytics are unavailable until the reports API is reachable."
+  )).toBeVisible();
+  await expect(analytics.getByRole("heading", { name: "Daily audit activity" })).toHaveCount(0);
+});
+
 test("renders live backend metrics and recent jobs", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
