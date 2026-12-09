@@ -1622,6 +1622,21 @@ async fn resume_job(
 ) -> Result<Json<JobCreatedResponse>, (StatusCode, String)> {
     let checkpoint = request.checkpoint;
     validate_checkpoint(&checkpoint, &request.candidates)?;
+    if checkpoint.algorithm == "hashlist" {
+        let data: HashlistCheckpointData = serde_json::from_str(&checkpoint.target)
+            .map_err(|_| (StatusCode::BAD_REQUEST, "hashlist checkpoint target metadata is invalid".to_string()))?;
+        let matches = data.matches.iter().map(|item| hashcrypt_rs::HashMatch {
+            algorithm: item.algorithm.clone(),
+            target: item.target.clone(),
+            candidate: request.candidates[item.candidate_index].clone(),
+            candidate_index: item.candidate_index,
+        }).collect::<Vec<_>>();
+        let response = insert_job(
+            "hashlist".to_string(), checkpoint.target, None, request.candidates,
+            checkpoint.next_index, checkpoint.attempts, None, data.targets, matches,
+        ).await?;
+        return Ok(Json(response));
+    }
     let job_request = JobSearchRequest {
         algorithm: checkpoint.algorithm.clone(), target: checkpoint.target.clone(),
         salt: checkpoint.salt.clone(), candidates: request.candidates,
@@ -1648,6 +1663,7 @@ async fn resume_job(
     let response = insert_job(
         algorithm, checkpoint.target, checkpoint.salt, job_request.candidates,
         checkpoint.next_index, checkpoint.attempts, checkpoint.matched,
+        Vec::new(), Vec::new(),
     ).await?;
     Ok(Json(response))
 }
