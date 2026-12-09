@@ -3082,7 +3082,7 @@ def t_webapp_multi_algorithm_audit():
             # This route starts a background worker; allow slower CI runners
             # enough time to finish the three ambiguous-format passes even when
             # other platform jobs are competing for CPU resources.
-            deadline = time.time() + 20
+            deadline = time.time() + 60
             state = None
             while time.time() < deadline:
                 state = client.get("/status").get_json()
