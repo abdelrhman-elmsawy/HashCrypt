@@ -90,7 +90,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
       setStats(null);
       setLoaded(true);
       setShowPlaintext(false);
-      setNotice(`Cleared ${result.sessions_deleted} audit records and ${result.wordlists_deleted} cached wordlist entries.`);
+      setNotice(`Cleared ${result.sessions_deleted} audit records and ${result.wordlists_deleted} cached wordlist statistics.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Audit history could not be cleared.");
     } finally { setClearing(false); }
