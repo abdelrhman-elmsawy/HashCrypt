@@ -311,7 +311,7 @@ test("Python live session adapter validates metrics, checkpoints and lifecycle c
   await assert.rejects(malformed.getPythonSession(), /invalid shape/);
 });
 
-test("runs a bounded Python benchmark through the shared adapter", async () => {
+test("runs bounded Python and Rust benchmarks through the shared adapter", async () => {
   const calls = [];
   const adapter = createBackendAdapter({
     fetchImpl: async (url, init = {}) => {
@@ -323,18 +323,31 @@ test("runs a bounded Python benchmark through the shared adapter", async () => {
           count: 1, seconds: 0.25, audit_saved: false
         })
       };
+      if (url === "/api/v1/benchmark" && init.method === "POST") return {
+        ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "rust",
+          results: [{ algorithm: "sha256", name: "SHA-256", candidates: 1200,
+            elapsed: 0.25, rate: 4800 }],
+          count: 1, seconds: 0.25, audit_saved: false
+        })
+      };
       return { ok: false, status: 404, json: async () => ({ error: "not found" }) };
     }
   });
-  const result = await adapter.runBenchmark(["sha256"], 0.25, "python");
-  assert.equal(result.audit_saved, false);
-  assert.equal(result.results[0].rate, 4000);
+  const python = await adapter.runBenchmark(["sha256"], 0.25, "python");
+  assert.equal(python.audit_saved, false);
+  assert.equal(python.results[0].rate, 4000);
   assert.equal(calls[0].url, "/benchmark");
   assert.equal(calls[0].method, "POST");
   assert.deepEqual(JSON.parse(calls[0].body), { algorithms: ["sha256"], seconds: 0.25 });
-  await assert.rejects(adapter.runBenchmark(["sha256"], 0.25, "rust"), /only with the Python backend/);
+
+  const rust = await adapter.runBenchmark(["sha256"], 0.25, "rust");
+  assert.equal(rust.results[0].rate, 4800);
+  assert.equal(calls[1].url, "/api/v1/benchmark");
+  assert.deepEqual(JSON.parse(calls[1].body), { algorithms: ["sha256"], seconds: 0.25 });
   await assert.rejects(adapter.runBenchmark([], 0.25, "python"), /between 1 and 8/);
-  await assert.rejects(adapter.runBenchmark(["sha256"], 2.1, "python"), /between 0.05 and 2/);
+  await assert.rejects(adapter.runBenchmark(["sha256"], 2.1, "rust"), /between 0.05 and 2/);
+  await assert.rejects(adapter.runBenchmark(["sha256"], 0.25, "unknown"), /Python or Rust backend/);
 
   const malformed = createBackendAdapter({
     fetchImpl: fakeFetch({ results: [{ algorithm: "sha256" }], count: 1,
