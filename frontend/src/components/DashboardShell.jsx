@@ -64,10 +64,11 @@ export default function DashboardShell() {
     finally { setHashLoading(false); }
   };
   return <div className="app-shell">
+    <a className="skip-link" href="#overview">Skip to main content</a>
     <aside id="primary-sidebar" style={mobileNavOpen ? { display: "flex" } : undefined} className={"sidebar" + (mobileNavOpen ? " mobile-open" : "")} onKeyDown={(event) => { if (event.key === "Escape") { setMobileNavOpen(false); mobileNavTriggerRef.current?.focus(); } }}>
       <a className="brand" href="/" aria-label="HashCrypt home"><span className="brand-mark">H</span><span className="brand-name">HashCrypt</span></a>
       <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (item.active ? " active" : "")} href={item.href} key={item.label} aria-current={item.active ? "page" : undefined} onClick={() => setMobileNavOpen(false)}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
-      <div><div className="nav-label">Security</div><nav className="nav-list"><a className="nav-link" href="#security" onClick={() => setMobileNavOpen(false)}><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
+      <div><div className="nav-label">Security</div><nav className="nav-list" aria-label="Security navigation"><a className="nav-link" href="#security" onClick={() => setMobileNavOpen(false)}><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
       <div className="sidebar-footer"><strong style={{ color: "#dce7ef" }}>Local-first workspace</strong><br />Audit data stays in your configured environment.</div>
     </aside>
     <main className="main-area" id="overview"><header className="topbar"><div className="mobile-brand"><span className="mobile-brand-title"><span className="brand-mark">H</span>HashCrypt</span><button ref={mobileNavTriggerRef} className="mobile-nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded={mobileNavOpen} aria-controls="primary-sidebar" onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? "Close" : "Menu"}</button></div><div className="eyebrow">Workspace / Overview</div><div className={data.error ? "status-pill status-warning" : "status-pill"}><span className="status-dot" />{data.loading ? "Connecting…" : data.error ? "Connection issue" : "Connected · " + data.backend}</div></header>
@@ -108,5 +109,16 @@ export default function DashboardShell() {
         <MutationWorkspace adapter={adapter} backendLoading={data.loading} backendError={data.error} onUseCandidates={(candidates) => setCandidateTransfer((previous) => ({ id: (previous?.id ?? 0) + 1, candidates }))} />
         <Wordlists adapter={adapter} currentWordlist={wordlist} onImport={setWordlist} onClear={() => setWordlist(null)} />
         <AuditHistory adapter={adapter} backend={data.backend} connectionLoading={data.loading} />
+        <section className="panel security-panel" id="security" aria-labelledby="security-heading">
+          <div className="panel-head"><h2 id="security-heading">Security & access</h2><span className="tag">Local-first</span></div>
+          <div className="panel-body">
+            <p className="security-intro">The dashboard keeps sensitive access material out of persistent browser storage and leaves recovered values protected by default.</p>
+            <ul className="security-list">
+              <li>API credentials supplied to the backend adapter remain in memory for the active page session.</li>
+              <li>History unlock tokens are held in memory and cleared when the history is locked or the page is closed.</li>
+              <li>Recovered values stay redacted unless history is unlocked and reveal is explicitly enabled.</li>
+            </ul>
+          </div>
+        </section>
       </section></main></div>;
 }
