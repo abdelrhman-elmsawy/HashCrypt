@@ -857,7 +857,7 @@ test("clears audit history only after explicit confirmation", async ({ page }) =
 
   page.once("dialog", (dialog) => dialog.accept());
   await clearButton.click();
-  await expect(page.getByRole("status").filter({ hasText: "Cleared 2 audit records and 1 cached wordlist entries." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Cleared 2 audit records and 1 cached wordlist statistics." })).toBeVisible();
   expect(clearCalls).toBe(1);
 });
 
