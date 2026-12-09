@@ -2417,6 +2417,19 @@ mod tests {
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
+    fn history_clear_guard_blocks_only_active_job_states() {
+        for status in [JobStatus::Queued, JobStatus::Running, JobStatus::Paused] {
+            assert!(is_active_job_status(status), "{status:?} must block history clearing");
+        }
+        for status in [
+            JobStatus::Interrupted, JobStatus::Completed,
+            JobStatus::Cancelled, JobStatus::Failed,
+        ] {
+            assert!(!is_active_job_status(status), "{status:?} must not block history clearing");
+        }
+    }
+
+    #[test]
     fn wordlist_library_stores_lists_with_safe_names_and_deletes_by_opaque_id() {
         let directory = tempfile::tempdir().unwrap();
         let record = store_wordlist(directory.path(), "../../team list.txt", "# test\nalpha\nbeta\n\n").unwrap();
