@@ -584,6 +584,7 @@ test("renders and filters Rust audit history without exposing plaintext", async 
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Audit History" })).toBeVisible();
+  await expect(page.getByText(/All-time totals across saved audit records/)).toBeVisible();
   await expect(page.getByText("abc123")).toBeVisible();
   await expect(page.getByText("secret-value")).toHaveCount(0);
   const algorithmFilter = page.locator(".history-workspace").getByLabel("Algorithm");
