@@ -940,6 +940,8 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
                 return _wpa_pmkid_target_parameters(target_hash) is not None
             if algorithm == "wpa_eapol":
                 return _wpa_eapol_target_parameters(target_hash) is not None
+            if algorithm in {"krb5tgs", "krb5asrep"}:
+                return _kerberos_target_parameters(algorithm, target_hash) is not None
             handler = _adaptive_handler(algorithm)
             try:
                 if not handler.identify(target_hash):
