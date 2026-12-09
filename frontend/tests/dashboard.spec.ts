@@ -583,6 +583,44 @@ test("creates an audit job through the Rust lifecycle API", async ({ page }) => 
   await expect(page.getByRole("status")).toContainText("Audit job created: job-new-001");
 });
 
+test("creates a Rust hashlist audit job from two saved library inputs", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/wordlists", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "rust",
+      wordlists: [
+        { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "targets.txt", bytes: 120, entries: 2 },
+        { id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", name: "candidates.txt", bytes: 20, entries: 3 }
+      ]
+    })
+  }));
+  await page.route("**/api/v1/jobs/hashlist", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({
+      hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      default_algorithm: "sha256"
+    });
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        id: "job-hashlist-001", status: "queued",
+        total_candidates: 3, target_count: 2
+      })
+    });
+  });
+  await page.goto("/");
+  await page.getByLabel("Audit mode").selectOption("hashlist");
+  await page.getByLabel("Saved hashlist file").selectOption("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  await page.getByLabel("Saved candidate wordlist").selectOption("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+  await page.getByRole("button", { name: "Create hashlist job" }).click();
+  await expect(page.getByRole("status")).toContainText("Hashlist audit job created for 2 targets: job-hashlist-001");
+  const detail = page.locator(".job-detail");
+  await expect(detail.getByText("2", { exact: true })).toBeVisible();
+});
+
+
 test("loads a job detail and pauses it only when the backend allows it", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/jobs/job-demo-001", (route) => route.fulfill({
