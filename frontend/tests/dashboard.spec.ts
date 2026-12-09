@@ -877,7 +877,9 @@ test("exports filtered audit history as spreadsheet-safe CSV", async ({ page }) 
   const stream = await download.createReadStream();
   let csv = "";
   for await (const chunk of stream) csv += chunk.toString("utf8");
+  expect(csv.charCodeAt(0)).toBe(0xFEFF);
   expect(csv).toContain('"id","ts_utc","hash_algo","target_hash"');
+  expect(csv.split("\r\n")).toHaveLength(2);
   expect(csv).toContain('"\'=1+1"');
   expect(csv).not.toContain('"=1+1"');
 });
