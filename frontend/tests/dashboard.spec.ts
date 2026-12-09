@@ -194,6 +194,65 @@ test("renders and controls the Python legacy live session in Astro", async ({ pa
   await expect(panel.getByText("running", { exact: true })).toBeVisible();
 });
 
+test("runs a synthetic benchmark in the Astro workspace with the Python backend", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", formats: [
+      { name: "sha256", label: "SHA-256", mode: "digest", supports_hashing: true, candidate_search: true },
+      { name: "md5", label: "MD5", mode: "digest", supports_hashing: true, candidate_search: true }
+    ] })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      jobs: [] })
+  }));
+  await page.route("**/api/v1/session", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", session: {
+      status: "idle", algorithm: null, mode: null,
+      progress: { completed: 0, total: 0, percent: 0 }, attempts: 0,
+      elapsed_seconds: 0, rate_per_second: 0, eta_seconds: null,
+      workers: null, found: false, error: null
+    } })
+  }));
+  await page.route("**/api/v1/session/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", checkpoint: { available: false } })
+  }));
+  await page.route("**/benchmark", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ algorithms: ["sha256", "md5"], seconds: 0.25 });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      results: [
+        { algorithm: "sha256", name: "SHA-256", candidates: 1000, elapsed: 0.25, rate: 4000 },
+        { algorithm: "md5", name: "MD5", candidates: 2000, elapsed: 0.25, rate: 8000 }
+      ],
+      count: 2, seconds: 0.25, audit_saved: false
+    }) });
+  });
+
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+  const benchmark = page.locator(".benchmark-workspace");
+  await expect(benchmark.getByRole("heading", { name: "Local benchmark" })).toBeVisible();
+  await benchmark.getByRole("button", { name: "Run benchmark" }).click();
+  await expect(benchmark.getByRole("status")).toContainText("not saved to audit history");
+  await expect(benchmark.getByRole("table").locator("tbody tr")).toHaveCount(2);
+  await expect(benchmark.getByText("8,000 H/s")).toBeVisible();
+});
+
+test("explains that Rust benchmark parity is not available yet", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  const benchmark = page.locator(".benchmark-workspace");
+  await expect(benchmark.getByRole("heading", { name: "Python backend required" })).toBeVisible();
+  await expect(benchmark.getByText(/Rust benchmark parity is still pending/)).toBeVisible();
+  await expect(benchmark.getByRole("button", { name: "Run benchmark" })).toHaveCount(0);
+});
+
 test("shows backend capabilities without enabling job actions", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
