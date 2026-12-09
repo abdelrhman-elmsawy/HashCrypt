@@ -2650,6 +2650,43 @@ else:
         return response
 
 
+    @app.route("/api/v1/history/clear", methods=["POST"])
+    def api_v1_clear_history():
+        """Clear audit rows and cached wordlist metadata when no job is active."""
+        with _job_lock:
+            if _job.get("state") in ("starting", "running", "stopping", "paused"):
+                return jsonify(
+                    api_version=1,
+                    error="cannot clear audit history while an audit is active",
+                ), 409
+
+        db = None
+        try:
+            db = storage.AuditDB()
+            result = db.clear_history()
+        except Exception:
+            app.logger.exception("Versioned audit-history clear failed")
+            return jsonify(
+                api_version=1,
+                error="audit history could not be cleared",
+            ), 503
+        finally:
+            if db is not None:
+                try:
+                    db.close()
+                except Exception:
+                    app.logger.exception("Versioned audit-history database close failed")
+                    return jsonify(
+                        api_version=1,
+                        error="audit history could not be cleared",
+                    ), 503
+
+        response = jsonify(api_version=1, backend="python", **result)
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
     @app.route("/history/clear", methods=["POST"])
     def clear_history():
         """Clear audit rows and cached wordlist metadata when no job is active."""
