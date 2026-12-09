@@ -30,7 +30,7 @@ pub const ADAPTIVE_FORMATS: &[&str] = &["bcrypt", "md5crypt", "sha256crypt", "sh
 pub const ENCODED_FORMATS: &[&str] = &[
     "joomla_md5", "django_sha1", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
     "pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512",
-    "drupal7", "aspnet_identity_v3", "netntlmv1", "netntlmv2", "wpa_pmkid", "scrypt",
+    "drupal7", "aspnet_identity_v3", "netntlmv1", "netntlmv2", "wpa_pmkid", "scrypt", "argon2",
 ];
 
 
@@ -71,6 +71,7 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         "lm" => "lm",
         "joomlamd5" => "joomla_md5",
         "scrypt" => "scrypt",
+        "argon2" | "argon2id" | "argon2i" | "argon2d" => "argon2",
         "djangosha1" => "django_sha1",
         "djangopbkdf2sha256" => "django_pbkdf2_sha256",
         "djangopbkdf2sha1" => "django_pbkdf2_sha1",
@@ -185,7 +186,7 @@ pub fn expected_hex_len(algorithm: &str) -> Result<usize> {
             return Err(anyhow!("{canonical} uses an encoded target, not a fixed-length digest")),
         "joomla_md5" | "django_sha1" | "django_pbkdf2_sha256" | "django_pbkdf2_sha1"
         | "pbkdf2_sha1" | "pbkdf2_sha256" | "pbkdf2_sha512"
-        | "drupal7" | "aspnet_identity_v3" | "netntlmv1" | "netntlmv2" | "wpa_pmkid" | "scrypt" =>
+        | "drupal7" | "aspnet_identity_v3" | "netntlmv1" | "netntlmv2" | "wpa_pmkid" | "scrypt" | "argon2" =>
             return Err(anyhow!("{canonical} uses a structured target, not a fixed-length digest")),
         _ => unreachable!(),
     })
@@ -1601,12 +1602,60 @@ mod tests {
     }
 
     #[test]
+    fn argon2_variants_validate_and_support_bounded_search() {
+        let password = "hashcrypt-argon2-vector";
+        let targets = [
+            "$argon2id$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$UvhyaeHg1YCkzlD3WQMbmS2owOsbG5T1QZJc4RF613E",
+            "$argon2i$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$bnxPUbVsuWpJlW48X5Nosp14HiyvECJSjdcuPXaT29U",
+            "$argon2d$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$F0XtUF62sB3qUiYJ0W2vTJO4aUNykOzAQg8+TX4cvxk",
+        ];
+        assert_eq!(normalize_algorithm("argon2id").unwrap(), "argon2");
+        assert_eq!(normalize_algorithm("argon2i").unwrap(), "argon2");
+        assert_eq!(normalize_algorithm("argon2d").unwrap(), "argon2");
+        for target in targets {
+            assert!(validate_encoded_target("argon2", target).is_ok());
+            assert!(verify_candidate("argon2", password, target).unwrap());
+            assert!(!verify_candidate("argon2", "definitely-wrong", target).unwrap());
+            assert!(!verify_candidate("argon2", &"x".repeat(513), target).unwrap());
+        }
+
+        let excessive_t = targets[0].replace("t=2", "t=4");
+        let excessive_m = targets[0].replace("m=32", "m=65537");
+        let excessive_p = targets[0].replace("p=1", "p=5");
+        let unsupported_version = targets[0].replace("v=19", "v=20");
+        let unsupported_variant = targets[0].replace("argon2id", "argon2x");
+        for malformed in [
+            "not-an-argon2-phc-target",
+            excessive_t.as_str(),
+            excessive_m.as_str(),
+            excessive_p.as_str(),
+            unsupported_version.as_str(),
+            unsupported_variant.as_str(),
+        ] {
+            assert!(validate_encoded_target("argon2", malformed).is_err(),
+                "unsafe or malformed Argon2 target unexpectedly validated: {malformed}");
+        }
+
+        let lines = targets.iter().map(|target| format!("argon2:{target}"))
+            .collect::<Vec<_>>().join("\n");
+        let parsed = parse_hashlist(&lines, None).unwrap();
+        let candidates = vec!["wrong".to_string(), password.to_string()];
+        let list = search_hashlist(&parsed, &candidates).unwrap();
+        assert_eq!(list.matches.len(), 3);
+
+        let brute_target = "$argon2id$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$qsiJg97mFCKKKxSAhWQyspylZBgb8V9VrRq2zimoUH4";
+        let brute = search_bruteforce("argon2", brute_target, "ab", 1, 1, 2).unwrap();
+        assert_eq!(brute.matches.len(), 1);
+        assert_eq!(brute.matches[0].candidate, "a");
+    }
+
+    #[test]
     fn shared_encoded_vectors_verify_in_hashlist_and_bruteforce_search() {
         let fixture: serde_json::Value = serde_json::from_str(
             include_str!("../../test-vectors/hash-digests.json")
         ).expect("shared encoded vectors must be valid JSON");
         let vectors = fixture["encoded"].as_array().expect("encoded vectors array");
-        assert_eq!(vectors.len(), 14);
+        assert_eq!(vectors.len(), 17);
 
         let mut lines = Vec::new();
         let mut candidates = vec!["definitely-wrong".to_string()];
@@ -1803,7 +1852,7 @@ mod tests {
         }
 
         let encoded = fixture["encoded"].as_array().expect("encoded MCF vectors array");
-        assert_eq!(encoded.len(), 14, "all shared Rust encoded candidate-search formats must be covered");
+        assert_eq!(encoded.len(), 17, "all shared Rust encoded candidate-search vectors must be covered");
         for vector in encoded {
             let algorithm = vector["algorithm"].as_str().expect("algorithm");
             let password = vector["password"].as_str().expect("password");
