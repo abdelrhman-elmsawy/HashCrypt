@@ -1448,9 +1448,9 @@ test("tracks the active Astro navigation section for pointer and browser navigat
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
 
-  const overview = page.getByRole("link", { name: "Overview", exact: true });
-  const analytics = page.getByRole("link", { name: "Analytics", exact: true });
-  const security = page.getByRole("link", { name: "Security & access", exact: true });
+  const overview = page.locator('.nav-list a[href="#overview"]');
+  const analytics = page.locator('.nav-list a[href="#analytics"]');
+  const security = page.locator('nav[aria-label="Security navigation"] a[href="#security"]');
 
   await expect(overview).toHaveAttribute("aria-current", "page");
   await analytics.click();
