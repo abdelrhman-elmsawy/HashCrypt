@@ -57,6 +57,10 @@ class AstroRouteTests(unittest.TestCase):
         response = self.client.get("/_assets/missing.js")
         self.assertEqual(response.status_code, 404)
 
+    def test_non_read_methods_on_unknown_asset_paths_return_not_found(self) -> None:
+        response = self.client.delete("/_assets/missing.js")
+        self.assertEqual(response.status_code, 404)
+
 
 @unittest.skipIf(webapp.Flask is None, "Flask web extra is not installed")
 class InstalledAstroBundleTests(unittest.TestCase):

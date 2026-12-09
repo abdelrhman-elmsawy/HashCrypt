@@ -1151,9 +1151,14 @@ else:
         )
 
 
-    @app.route("/<path:asset_path>")
+    @app.route(
+        "/<path:asset_path>",
+        methods=["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"],
+    )
     def astro_asset(asset_path: str):
-        """Serve only files emitted by the packaged Astro build."""
+        """Serve Astro files on reads without changing unknown-route error semantics."""
+        if request.method not in {"GET", "HEAD"}:
+            return jsonify(error="not found"), 404
         if (_ASTRO_DIST_DIR / asset_path).is_file():
             return send_from_directory(_ASTRO_DIST_DIR, asset_path)
         return jsonify(error="not found"), 404
