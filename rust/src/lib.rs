@@ -1651,12 +1651,43 @@ mod tests {
     }
 
     #[test]
+    fn wpa_eapol_known_answer_validation_and_bounded_search_work() {
+        let target = "WPA*02*e2e6bc0df052a10c1bc08437b574e422*001122334455*66778899aabb*486173684372797074*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*0203005f02010a00000000000000000000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0000000000000000000000000000000000000000000000000000000000000000e2e6bc0df052a10c1bc08437b574e4220000*00";
+        assert_eq!(normalize_algorithm("wpa-eapol-22000").unwrap(), "wpa_eapol");
+        assert!(validate_encoded_target("wpa_eapol", target).is_ok());
+        assert!(verify_candidate("wpa_eapol", "aaaaaaaa", target).unwrap());
+        assert!(!verify_candidate("wpa_eapol", "definitely-wrong", target).unwrap());
+        assert!(!verify_candidate("wpa_eapol", &"x".repeat(513), target).unwrap());
+
+        let wrong_pair = target.strip_suffix("*00").unwrap().to_string() + "*01";
+        let wrong_mode = target.replacen("WPA*02*", "WPA*01*", 1);
+        for malformed in [
+            "not-a-WPA-EAPOL-record",
+            wrong_pair.as_str(),
+            wrong_mode.as_str(),
+        ] {
+            assert!(validate_encoded_target("wpa_eapol", malformed).is_err(),
+                "malformed WPA EAPOL target unexpectedly validated: {malformed}");
+        }
+
+        let parsed = parse_hashlist(&format!("wpa_eapol:{target}"), None).unwrap();
+        let candidates = vec!["wrong".to_string(), "aaaaaaaa".to_string()];
+        let list = search_hashlist(&parsed, &candidates).unwrap();
+        assert_eq!(list.matches.len(), 1);
+        assert_eq!(list.matches[0].candidate, "aaaaaaaa");
+
+        let brute = search_bruteforce("wpa_eapol", target, "a", 8, 8, 1).unwrap();
+        assert_eq!(brute.matches.len(), 1);
+        assert_eq!(brute.matches[0].candidate, "aaaaaaaa");
+    }
+
+    #[test]
     fn shared_encoded_vectors_verify_in_hashlist_and_bruteforce_search() {
         let fixture: serde_json::Value = serde_json::from_str(
             include_str!("../../test-vectors/hash-digests.json")
         ).expect("shared encoded vectors must be valid JSON");
         let vectors = fixture["encoded"].as_array().expect("encoded vectors array");
-        assert_eq!(vectors.len(), 17);
+        assert_eq!(vectors.len(), 18);
 
         let mut lines = Vec::new();
         let mut candidates = vec!["definitely-wrong".to_string()];
