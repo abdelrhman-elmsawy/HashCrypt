@@ -240,6 +240,21 @@
       "algorithm": "scrypt",
       "password": "hashcrypt-scrypt-vector",
       "target": "$scrypt$ln=10,r=1,p=1$aGFzaGNyeXB0LXNhbHQ$73Vh6VE3gNmIsj5NFQ9DzhDZ3bONlq8Ahf2V0Y7HC8I"
+    },
+    {
+      "algorithm": "argon2",
+      "password": "hashcrypt-argon2-vector",
+      "target": "$argon2id$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$UvhyaeHg1YCkzlD3WQMbmS2owOsbG5T1QZJc4RF613E"
+    },
+    {
+      "algorithm": "argon2",
+      "password": "hashcrypt-argon2-vector",
+      "target": "$argon2i$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$bnxPUbVsuWpJlW48X5Nosp14HiyvECJSjdcuPXaT29U"
+    },
+    {
+      "algorithm": "argon2",
+      "password": "hashcrypt-argon2-vector",
+      "target": "$argon2d$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$F0XtUF62sB3qUiYJ0W2vTJO4aUNykOzAQg8+TX4cvxk"
     }
   ]
 }
