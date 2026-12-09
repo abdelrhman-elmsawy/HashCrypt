@@ -91,6 +91,7 @@ EXTENDED_ALGOS = {
     "pbkdf2_sha512", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
     "django_sha1", "joomla_md5", "scrypt", "argon2", "drupal7",
     "aspnet_identity_v3", "netntlmv2", "netntlmv1", "wpa_pmkid", "wpa_eapol",
+    "krb5tgs", "krb5asrep",
 }
 ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"} | EXTENDED_ALGOS
 SLOW_ALGOS = ADAPTIVE_ALGOS | {"lm"}
@@ -145,6 +146,8 @@ FRIENDLY_NAMES: dict[str, str] = {
     "netntlmv1": "NetNTLMv1",
     "wpa_pmkid": "WPA/WPA2 PMKID (22000)",
     "wpa_eapol": "WPA EAPOL handshake (22000)",
+    "krb5tgs": "Kerberos 5 TGS-REP (etype 23)",
+    "krb5asrep": "Kerberos 5 AS-REP (etype 23)",
     "crc32": "CRC32",
 }
 
@@ -224,6 +227,10 @@ def resolve_algorithm(name: str) -> str:
         "wpa": "wpa_pmkid",
         "wpaeapol": "wpa_eapol",
         "wpaeapol22000": "wpa_eapol",
+        "krb5tgs": "krb5tgs",
+        "kerberos5tgsrep": "krb5tgs",
+        "krb5asrep": "krb5asrep",
+        "kerberos5asrep": "krb5asrep",
     }
 
     key = aliases.get(compact)
@@ -532,6 +539,79 @@ def _verify_aspnet_identity_v3(candidate: str, target_hash: str) -> bool:
         salt, iterations, dklen=len(expected),
     )
     return hmac.compare_digest(actual, expected)
+
+
+_KERBEROS_USAGE = {
+    "krb5tgs": b"\x02\x00\x00\x00",
+    "krb5asrep": b"\x08\x00\x00\x00",
+}
+
+
+def _kerberos_target_parameters(algorithm: str, target_hash: str):
+    """Parse bounded etype-23 Kerberos TGS-REP or AS-REP capture text."""
+    if not isinstance(target_hash, str) or len(target_hash) > 16_384:
+        return None
+    parts = target_hash.split("$")
+    if len(parts) < 3 or parts[0] or parts[1] != algorithm:
+        return None
+
+    checksum_text = edata2_text = None
+    if len(parts) >= 3 and parts[2] == "23":
+        if algorithm == "krb5tgs":
+            if len(parts) == 8 and parts[3].startswith("*") and parts[5].endswith("*"):
+                checksum_text, edata2_text = parts[6], parts[7]
+            elif len(parts) == 7 and parts[4]:
+                checksum_text, edata2_text = parts[5], parts[6]
+            elif len(parts) == 5:
+                checksum_text, edata2_text = parts[3], parts[4]
+        else:
+            if len(parts) == 7 and parts[4]:
+                checksum_text, edata2_text = parts[5], parts[6]
+            elif len(parts) == 5 and ":" in parts[3]:
+                checksum_text, edata2_text = parts[3].rsplit(":", 1)[1], parts[4]
+    if checksum_text is None and len(parts) == 4 and ":" in parts[2]:
+        checksum_text, edata2_text = parts[2].rsplit(":", 1)[1], parts[3]
+
+    if (not isinstance(checksum_text, str) or len(checksum_text) != 32
+            or not re.fullmatch(r"[0-9a-fA-F]{32}", checksum_text)):
+        return None
+    if (not isinstance(edata2_text, str) or not 64 <= len(edata2_text) <= 16_384
+            or len(edata2_text) % 2
+            or not re.fullmatch(r"[0-9a-fA-F]+", edata2_text)):
+        return None
+    return _KERBEROS_USAGE[algorithm], bytes.fromhex(checksum_text), bytes.fromhex(edata2_text)
+
+
+def _rc4_crypt(key: bytes, data: bytes) -> bytes:
+    """Small RC4 compatibility primitive used only for legacy etype-23 checks."""
+    if not key:
+        raise ValueError("RC4 key must not be empty")
+    state = list(range(256))
+    j = 0
+    for i in range(256):
+        j = (j + state[i] + key[i % len(key)]) & 0xFF
+        state[i], state[j] = state[j], state[i]
+    i = j = 0
+    output = bytearray(len(data))
+    for offset, value in enumerate(data):
+        i = (i + 1) & 0xFF
+        j = (j + state[i]) & 0xFF
+        state[i], state[j] = state[j], state[i]
+        output[offset] = value ^ state[(state[i] + state[j]) & 0xFF]
+    return bytes(output)
+
+
+def _verify_kerberos_candidate(candidate: str, algorithm: str, target_hash: str) -> bool:
+    parameters = _kerberos_target_parameters(algorithm, target_hash)
+    if parameters is None or len(candidate.encode("utf-16-le", "replace")) > 512:
+        return False
+    usage, checksum, edata2 = parameters
+    nt_hash = bytes.fromhex(compute_digest(candidate, "ntlm"))
+    k1 = hmac.new(nt_hash, usage, hashlib.md5).digest()
+    encryption_key = hmac.new(k1, checksum, hashlib.md5).digest()
+    plaintext = _rc4_crypt(encryption_key, edata2)
+    actual_checksum = hmac.new(k1, plaintext, hashlib.md5).digest()
+    return hmac.compare_digest(actual_checksum, checksum)
 
 
 def _netntlmv1_target_parameters(target_hash: str):
@@ -923,6 +1003,8 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
         return _verify_wpa_pmkid_candidate(candidate, target_hash)
     if algorithm == "wpa_eapol":
         return _verify_wpa_eapol_candidate(candidate, target_hash)
+    if algorithm in {"krb5tgs", "krb5asrep"}:
+        return _verify_kerberos_candidate(candidate, algorithm, target_hash)
     if algorithm in ADAPTIVE_ALGOS:
         handler = _adaptive_handler(algorithm)
         try:
