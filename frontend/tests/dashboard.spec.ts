@@ -33,7 +33,7 @@ async function mockApi(page) {
         attempts: index === days - 1 ? 12 : 0
       };
     });
-    route.fulfill({
+    return route.fulfill({
       status: 200, contentType: "application/json",
       body: JSON.stringify({
         api_version: 1, backend: "rust",
