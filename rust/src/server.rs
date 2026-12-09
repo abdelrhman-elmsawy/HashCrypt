@@ -4641,6 +4641,30 @@ mod tests {
             .find(|job| job["id"] == paused_job_id).expect("paused persisted job appears in API history");
         assert_eq!(paused_persisted["status"], "interrupted");
 
+        // The legacy aliases must expose the same restart state as v1.
+        let legacy_listed = router().oneshot(
+            Request::builder().uri("/api/jobs").body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(legacy_listed.status(), StatusCode::OK);
+        let legacy_listed_body = to_bytes(legacy_listed.into_body(), usize::MAX).await.unwrap();
+        let legacy_listed_json: serde_json::Value =
+            serde_json::from_slice(&legacy_listed_body).unwrap();
+        let legacy_paused = legacy_listed_json["jobs"].as_array().unwrap().iter()
+            .find(|job| job["id"] == paused_job_id)
+            .expect("legacy job history includes the paused snapshot");
+        assert_eq!(legacy_paused["status"], "interrupted");
+
+        let legacy_detail = router().oneshot(
+            Request::builder()
+                .uri(format!("/api/jobs/{paused_job_id}"))
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(legacy_detail.status(), StatusCode::OK);
+        let legacy_detail_body = to_bytes(legacy_detail.into_body(), usize::MAX).await.unwrap();
+        let legacy_detail_json: serde_json::Value =
+            serde_json::from_slice(&legacy_detail_body).unwrap();
+        assert_eq!(legacy_detail_json["status"], "interrupted");
+
         let paused_detail = router().oneshot(
             Request::builder()
                 .uri(format!("/api/v1/jobs/{paused_job_id}"))
