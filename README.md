@@ -108,7 +108,7 @@ The optional adaptive extra enables Passlib-backed verification for bcrypt, sha5
 
 ### Identification only
 
-The identifier also recognizes yescrypt, Kerberos 5 TGS-REP / AS-REP, Apache APR1, SCRAM, MS Cache 2 (DCC2), and selected MySQL formats. These remain identification-only; recognition does not mean HashCrypt can verify or search candidates for them. The formats listed in the encoded-hash section above have bounded single-target candidate-verification support.
+The identifier also recognizes yescrypt, Kerberos 5 TGS-REP / AS-REP, Apache APR1, SCRAM-SHA-256, MS Cache 2 (DCC2), MySQL 4.1+, and NTLM hash-pair captures. These remain identification-only; recognition does not mean HashCrypt can verify or search candidates for them. The Python `/api/v1/formats` catalog lists them with `mode: identify`, `identifiable: true`, and candidate-search, hash-generation, and hashlist support disabled. The Rust catalog reports identification support only for raw digest formats. The formats listed in the encoded-hash section above have bounded single-target candidate-verification support.
 
 > Hash identification is heuristic. Different algorithms can produce strings with the same length and character set (for example, MD5 and NTLM are both commonly represented by 32 hexadecimal characters, while SHA-1 and RIPEMD-160 are both 40 hex characters). Scores for length/character-set matches are ranking hints, not calibrated probabilities; complete structural formats receive higher confidence. Use `--algo ripemd160` when a 40-character target is known to be RIPEMD-160.
 
