@@ -15,6 +15,7 @@ permissions: {}
 
 jobs:
   tests:
+    needs: frontend
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -24,6 +25,12 @@ jobs:
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8
+        with:
+          name: hashcrypt-astro-dist
+          path: frontend/dist
+      - name: Stage Astro assets for Python packaging
+        run: python packaging/install_frontend.py
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
@@ -38,17 +45,19 @@ jobs:
       - name: Run self-tests
         run: |
           python tests/run_tests.py
+          python -m unittest discover -s tests -p "test_web_frontend.py"
       - name: Build source and wheel distributions
         run: |
           python -m pip install build
           python -m build
-          python -c "from pathlib import Path; import tarfile, zipfile; wheels=list(Path('dist').glob('*.whl')); sdists=list(Path('dist').glob('*.tar.gz')); assert len(wheels)==1 and len(sdists)==1, 'expected exactly one wheel and one sdist'; required=('hashcrypt/data/common_passwords.txt','hashcrypt/static/dashboard.css','hashcrypt/static/dashboard.js','hashcrypt/static/backend-adapter.js'); assert all(any(n.endswith(item) for n in zipfile.ZipFile(wheels[0]).namelist()) for item in required), 'required dashboard assets or demo wordlist missing from wheel'; assert all(any(n.endswith(item) for n in tarfile.open(sdists[0]).getnames()) for item in required), 'required dashboard assets or demo wordlist missing from sdist'"
+          python packaging/check_frontend_distribution.py dist
       - name: Test installed wheel outside the repository
         run: |
           python -m pip install --no-deps --target /tmp/hashcrypt-installed dist/*.whl
           cd /tmp
           export PYTHONPATH=/tmp/hashcrypt-installed
           python -c "import os; from pathlib import Path; from hashcrypt import cli, webapp, cracker; p=cli._bundled_wordlist_path(); assert os.path.isfile(p); assert cracker.load_wordlist(p); assert webapp._resolve_wordlist(None) == p; assets=Path(webapp.__file__).parent/'static'; assert (assets/'dashboard.css').is_file() and (assets/'dashboard.js').is_file()"
+          PYTHONPATH=/tmp/hashcrypt-installed python "$GITHUB_WORKSPACE/tests/test_web_frontend.py"
           H=$(python -c "import hashlib; print(hashlib.md5(b'dragon').hexdigest())")
           python -m hashcrypt --no-color crack "$H" --algo md5 --no-log
       - name: Validate dashboard static assets and JavaScript syntax
@@ -345,12 +354,18 @@ jobs:
 
   distributions:
     name: Build release distributions
-    needs: tests
+    needs: [tests, frontend]
     permissions:
       contents: read
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8
+        with:
+          name: hashcrypt-astro-dist
+          path: frontend/dist
+      - name: Stage Astro assets for Python packaging
+        run: python packaging/install_frontend.py
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.13"
@@ -358,7 +373,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m build
-          python -c "from pathlib import Path; import tarfile, zipfile; wheels=list(Path('dist').glob('*.whl')); sdists=list(Path('dist').glob('*.tar.gz')); assert len(wheels)==1 and len(sdists)==1; assert any(n.endswith('hashcrypt/data/common_passwords.txt') for n in zipfile.ZipFile(wheels[0]).namelist()); assert any(n.endswith('hashcrypt/data/common_passwords.txt') for n in tarfile.open(sdists[0]).getnames())"
+          python packaging/check_frontend_distribution.py dist
       - name: Upload verified distributions
         uses: actions/upload-artifact@v7
         with:
@@ -387,6 +402,13 @@ jobs:
         run: npm audit --audit-level=high
       - name: Build Astro application
         run: npm run build
+      - name: Upload built Astro application
+        uses: actions/upload-artifact@v7
+        with:
+          name: hashcrypt-astro-dist
+          path: frontend/dist/
+          if-no-files-found: error
+          retention-days: 7
       - name: Install Chromium for browser tests
         run: npx playwright install --with-deps chromium
       - name: Run desktop and mobile browser tests

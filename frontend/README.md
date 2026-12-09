@@ -1,6 +1,6 @@
 # HashCrypt frontend
 
-The new dashboard is an isolated Astro + React + Tailwind application. It is intentionally kept separate from the Flask-rendered dashboard while API integration and browser coverage are developed.
+The dashboard is an Astro + React + Tailwind application built as static files and served by the optional Flask application. Flask remains the same-origin API/backend and legacy API routes are retained where the Astro migration still needs them.
 
 ## Requirements
 
@@ -27,7 +27,7 @@ npm run build
 npm run preview
 ```
 
-The build is written to `frontend/dist/`. It does not overwrite Flask's packaged static assets.
+The build is written to `frontend/dist/`. Run `python packaging/install_frontend.py` from the repository root to stage production files under `hashcrypt/static/astro/` for Python wheels and portable bundles.
 
 ## Browser tests
 
@@ -46,7 +46,7 @@ The browser suite covers desktop/mobile navigation, overview rendering, Python l
 - No live job counts or audit records are fabricated; the page clearly indicates that a backend is not configured.
 - The shared backend adapter remains the contract boundary for Python and Rust APIs.
 - Hash identification, digest calculation, bounded Mutation expansion, capability-gated Audit Jobs, filtered Audit History whose algorithm options come from the backend capability catalog, clearly labeled all-time summary totals, safe CSV/JSON export, 7/30/90-day audit analytics, an Astro changelog page backed by the canonical repository CHANGELOG.md, and persistent server-side Wordlist management are integrated.
-- The existing Flask dashboard remains the supported application until the new frontend has complete API parity, browser coverage, packaging, and release validation.
+- The packaged Python application and Windows/Linux portable builds now serve the Astro dashboard from Flask. The legacy Flask-rendered page remains a source-checkout fallback only when no Astro build has been staged. This completes frontend delivery/runtime integration, not every legacy workflow or full Rust/Python feature parity.
 
 
 ## Backend connection

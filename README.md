@@ -1,6 +1,6 @@
 # HashCrypt
 
-**Hash identification and password-auditing toolkit** built primarily with Python, with an experimental native Rust backend. HashCrypt analyzes hash strings, runs bounded dictionary and brute-force candidate searches, supports mixed-algorithm hashlists, provides a command-line interface and an optional local Flask dashboard, and stores audit records in SQLite.
+**Hash identification and password-auditing toolkit** built primarily with Python, with an experimental native Rust backend. HashCrypt analyzes hash strings, runs bounded dictionary and brute-force candidate searches, supports mixed-algorithm hashlists, provides a command-line interface and an Astro dashboard served by the optional local Flask application, and stores audit records in SQLite.
 
 HashCrypt is designed for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. It does not decrypt hashes: it hashes candidate values and compares the resulting digests with the supplied targets.
 
@@ -41,7 +41,7 @@ HashCrypt is an educational credential-auditing utility organized into four main
 
 1. **Hash identification:** inspects the input length, character set, and recognizable format markers, then returns ranked algorithm candidates.
 2. **Candidate search:** compares a target hash against words from a wordlist or candidates generated from a character set.
-3. **User interfaces:** exposes the functionality through a terminal CLI and an optional local web dashboard.
+3. **User interfaces:** exposes the functionality through a terminal CLI and an optional local Astro web dashboard served by Flask.
 4. **Audit logging:** records completed sessions and summary statistics in a local SQLite database.
 
 HashCrypt does not decrypt hashes. It hashes candidate values and compares the resulting digest with the supplied target.
@@ -70,7 +70,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - CLI CSV/JSON history export with algorithm, status, target substring, and UTC date filters; recovered plaintext remains excluded unless explicitly opted in.
 - Configurable planned-candidate budget for CLI and Dashboard searches: default 1,000,000, hard maximum 10,000,000.
 - Exact brute-force checkpoint offsets use the dashboard's single-worker execution path to preserve a contiguous, verifiable candidate prefix.
-- Optional Flask dashboard for submitting jobs and viewing their status.
+- Astro + React dashboard served locally by Flask, with the legacy Flask-rendered page retained only as a build-less source fallback.
 - Optional password-protected, single-operator remote mode for self-managed hosting.
 - SQLite audit history for completed attempts, including successful and unsuccessful results.
 - Optional AES-GCM encryption for explicitly retained recovered plaintext, with passphrase-based CLI unlocking and environment-based dashboard unlocking.

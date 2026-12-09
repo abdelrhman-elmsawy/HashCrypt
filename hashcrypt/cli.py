@@ -6,7 +6,7 @@ HashCrypt — credential auditing console (Phase 3 interface).
     hashcrypt crack <hash> -w W ...    dictionary / brute-force attack
     hashcrypt history                  review saved audit records
     hashcrypt stats                    aggregate audit statistics
-    hashcrypt web [--port N]           launch the Flask live dashboard
+    hashcrypt web [--port N]           launch the local Astro dashboard
 
 Run `hashcrypt --help` or `hashcrypt crack --help` for full option lists.
 """
@@ -982,7 +982,7 @@ def main(argv=None) -> int:
     p_benchmark.add_argument("--algorithms", nargs="+",
                              help="optional algorithm names; defaults to all supported engines")
 
-    p_web = sub.add_parser("web", help="launch the Flask live dashboard")
+    p_web = sub.add_parser("web", help="launch the local Astro dashboard")
     p_web.add_argument("--host", default="127.0.0.1")
     p_web.add_argument("--port", type=int, default=5000)
 

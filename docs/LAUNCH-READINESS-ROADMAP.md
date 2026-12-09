@@ -198,3 +198,12 @@ Remote deployment blockers:
 - TLS termination, certificate renewal, external rate limiting, proxy request-size/time limits, and remote abuse monitoring are not implemented as a supported deployment profile.
 
 Before reconsidering remote hosting, produce and independently review a deployment threat model and implement a fail-closed profile requiring TLS at a trusted proxy, loopback-only upstream connectivity, strict proxy/header allowlists, mandatory rotatable credentials, CSRF/CORS policy, rate/concurrency/resource quotas, secret-safe logs, and adversarial integration tests. No remote bind or proxy support is authorized by this review.
+
+
+## Astro runtime packaging integration — 2026-12-09
+
+- Flask serves the production Astro index, changelog, and emitted static assets from `hashcrypt/static/astro`; the legacy template remains a fallback only when no Astro build has been staged.
+- A deterministic staging script and Python package-data/manifest inclusion make wheels, source distributions, and PyInstaller portable builds carry the Astro output.
+- CI builds Astro once, shares that artifact with the Python package matrix, tests the installed wheel outside the repository, and validates built assets through Flask's test client.
+- Windows and Linux portable workflows build and stage Astro before freezing the application; portable smoke tests require the Astro page, changelog, backend adapter, CSS, and JavaScript to be served successfully.
+- Feature-level parity remains in progress: this closes the production delivery/runtime shell gap, but does not claim every legacy Flask workflow or full Rust/Python feature parity is complete.

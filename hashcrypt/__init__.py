@@ -6,7 +6,7 @@ Modules:
     cracker     : multi-threaded / multi-process dictionary + brute-force engine
     storage     : SQLite result storage & audit history
     cli         : command line interface
-    webapp      : Flask live-progress dashboard
+    webapp      : local Flask API serving the Astro dashboard
 
 Dual-use security tooling — the operator assumes full responsibility for use.
 """
