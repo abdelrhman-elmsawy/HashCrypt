@@ -2470,6 +2470,22 @@ mod tests {
         assert_eq!(value["api_version"], 1);
         assert!(value["error"].as_str().unwrap_or_default().contains("status"));
 
+        let invalid_algorithm = router().oneshot(
+            Request::builder().uri("/api/v1/history?algo=not-a-supported-algorithm")
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(invalid_algorithm.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(invalid_algorithm.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["api_version"], 1);
+        assert!(value["error"].as_str().unwrap_or_default().contains("algorithm"));
+
+        let invalid_export_algorithm = router().oneshot(
+            Request::builder().uri("/api/v1/history/export?algo=not-a-supported-algorithm")
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(invalid_export_algorithm.status(), StatusCode::BAD_REQUEST);
+
         let invalid_plaintext = router().oneshot(
             Request::builder()
                 .uri("/api/v1/history?include_plaintext=maybe")
@@ -2481,6 +2497,32 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["api_version"], 1);
         assert!(value["error"].as_str().unwrap_or_default().contains("include_plaintext"));
+    }
+
+    #[test]
+    fn history_filter_normalization_matches_python_semantics() {
+        let query = V1HistoryQuery {
+            algo: Some(" SHA-256 ".into()),
+            status: Some(" RECOVERED ".into()),
+            q: Some("  abc123  ".into()),
+            from: Some(" 2026-12-07 ".into()),
+            to: Some(" 2026-12-08 ".into()),
+            limit: Some(25),
+            include_plaintext: None,
+        };
+        let filters = normalize_v1_history_filters(&query).unwrap();
+        assert_eq!(filters.algorithm, Some("sha256"));
+        assert_eq!(filters.status, Some("recovered"));
+        assert_eq!(filters.query.as_deref(), Some("abc123"));
+        assert_eq!(filters.from.as_deref(), Some("2026-12-07"));
+        assert_eq!(filters.to.as_deref(), Some("2026-12-08"));
+
+        let invalid = V1HistoryQuery {
+            algo: Some("not-a-supported-algorithm".into()),
+            status: None, q: None, from: None, to: None,
+            limit: None, include_plaintext: None,
+        };
+        assert!(normalize_v1_history_filters(&invalid).is_err());
     }
 
     #[tokio::test]
