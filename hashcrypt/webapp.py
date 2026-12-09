@@ -2169,6 +2169,10 @@ else:
         if not isinstance(algorithm, str) or not isinstance(charset, str):
             return jsonify(api_version=1, backend="python",
                            error="algorithm and charset must be strings"), 400
+        salt = payload.get("salt", "")
+        if not isinstance(salt, str) or len(salt) > 256:
+            return jsonify(api_version=1, backend="python",
+                           error="salt must be a string of at most 256 characters"), 400
         if len(charset) > 32 or len(set(charset)) != len(charset):
             return jsonify(api_version=1, backend="python",
                            error="charset must contain at most 32 unique characters"), 400
@@ -2209,7 +2213,8 @@ else:
             "hash": target, "algo": algorithm, "wordlist": wordlist_path or "",
             "charset": charset, "threads": options["threads"],
             "minlen": options["minlen"], "maxlen": options["maxlen"],
-            "max_candidates": options["max_candidates"], "rules": rules,
+            "max_candidates": options["max_candidates"], "salt": salt,
+            "salt_pos": "append", "rules": rules,
         }
         legacy_response, status_code = _start_crack(form)
         if status_code != 200:
