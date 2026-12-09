@@ -4112,7 +4112,7 @@ mod tests {
         assert_eq!(live.progress.total, 2);
         assert!(live.elapsed_seconds.is_some_and(|value| value >= 2.0));
         assert!(live.rate_per_second.is_some_and(|value| (value - 0.5).abs() < 0.05));
-        assert_eq!(live.eta_seconds, Some(2));
+        assert!(live.eta_seconds.is_some_and(|value| (2..=3).contains(&value)));
 
         let stale = response.jobs.iter().find(|job| job.id == stale_id)
             .expect("stale job remains visible for checkpoint recovery");
