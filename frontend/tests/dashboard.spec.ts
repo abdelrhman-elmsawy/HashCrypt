@@ -20,6 +20,34 @@ const jobs = {
 async function mockApi(page) {
   await page.route("**/api/v1/formats", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(formats) }));
   await page.route("**/api/v1/jobs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(jobs) }));
+  await page.route("**/api/v1/reports**", (route) => {
+    const url = new URL(route.request().url());
+    const days = Number(url.searchParams.get("days") || 30);
+    const start = new Date("2026-12-09T00:00:00Z");
+    const daily = Array.from({ length: days }, (_, index) => {
+      const date = new Date(start);
+      date.setUTCDate(date.getUTCDate() - (days - index - 1));
+      return {
+        day: date.toISOString().slice(0, 10), passes: index === days - 1 ? 2 : 0,
+        recovered: index === days - 1 ? 1 : 0, failed: index === days - 1 ? 1 : 0,
+        attempts: index === days - 1 ? 12 : 0
+      };
+    });
+    route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        api_version: 1, backend: "rust",
+        report: {
+          days, from: daily[0].day, to: daily[daily.length - 1].day,
+          algorithms: [{ algorithm: "sha256", passes: 2, recovered: 1, failed: 1,
+            attempts: 12, success_rate: 50, average_elapsed: 0.5,
+            average_rate: 12, peak_rate: 20 }],
+          daily
+        }
+      })
+    });
+  });
+
   await page.route("**/api/v1/wordlists", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: [] })
@@ -78,6 +106,19 @@ test("announces mutation API validation errors without losing the input list", a
   await mutation.getByRole("button", { name: "Expand candidates" }).click();
   await expect(mutation.getByRole("alert")).toContainText("mutation expansion exceeds the 100-candidate safety limit");
   await expect(mutation.getByLabel("Input words")).toHaveValue("alpha\nbeta");
+});
+
+test("loads audit analytics and switches reporting periods", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  const analytics = page.locator(".analytics-workspace");
+  await expect(analytics.getByRole("heading", { name: "Audit analytics" })).toBeVisible();
+  await expect(analytics.getByRole("heading", { name: "Daily audit activity" })).toBeVisible();
+  await expect(analytics.getByRole("heading", { name: "Algorithm comparison" })).toBeVisible();
+  await expect(analytics.getByText("sha256", { exact: true })).toBeVisible();
+  await analytics.getByLabel("Reporting period").selectOption("7");
+  await expect(analytics.getByText("Across 7 days")).toBeVisible();
+  await expect(analytics.locator("tbody tr")).toHaveCount(7);
 });
 
 test("renders live backend metrics and recent jobs", async ({ page }) => {
