@@ -530,6 +530,34 @@ test("loads validated versioned audit reports for the selected backend", async (
   await assert.rejects(() => adapter.getReports(14, "rust"), /7, 30, or 90/);
 });
 
+test("clears Python and Rust audit history through the shared versioned adapter", async () => {
+  for (const backend of ["python", "rust"]) {
+    const capture = {};
+    const adapter = createBackendAdapter({
+      fetchImpl: fakeFetch({
+        api_version: 1, backend, sessions_deleted: 3, wordlists_deleted: 2
+      }, 200, capture)
+    });
+    const result = await adapter.clearHistory(backend);
+    assert.equal(capture.url, "/api/v1/history/clear");
+    assert.equal(capture.init.method, "POST");
+    assert.equal(result.backend, backend);
+    assert.equal(result.sessions_deleted, 3);
+    assert.equal(result.wordlists_deleted, 2);
+  }
+});
+
+test("rejects mismatched and malformed audit history clear responses", async () => {
+  for (const payload of [
+    { api_version: 1, backend: "python", sessions_deleted: 0, wordlists_deleted: 0 },
+    { api_version: 1, backend: "rust", sessions_deleted: -1, wordlists_deleted: 0 },
+    { api_version: 1, backend: "rust", sessions_deleted: 1.5, wordlists_deleted: 0 }
+  ]) {
+    const adapter = createBackendAdapter({ fetchImpl: fakeFetch(payload) });
+    await assert.rejects(adapter.clearHistory("rust"), /history clear response has an invalid shape/);
+  }
+});
+
 test("exports bounded versioned audit history without sensitive columns", async () => {
   const calls = [];
   const adapter = createBackendAdapter({
