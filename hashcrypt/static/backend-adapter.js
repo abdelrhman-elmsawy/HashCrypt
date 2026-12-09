@@ -461,7 +461,7 @@
         const params = new URLSearchParams();
         const fields = {
           algorithm: "algo", status: "status", query: "q",
-          dateFrom: "from", dateTo: "to"
+          dateFrom: "from", dateTo: "to", limit: "limit"
         };
         Object.entries(fields).forEach(([key, parameter]) => {
           const value = values[key];
@@ -525,7 +525,7 @@
         const params = new URLSearchParams();
         const fields = {
           algorithm: "algo", status: "status", query: "q",
-          dateFrom: "from", dateTo: "to", limit: "limit"
+          dateFrom: "from", dateTo: "to"
         };
         Object.entries(fields).forEach(([key, parameter]) => {
           const value = values[key];
