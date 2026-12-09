@@ -409,6 +409,14 @@ struct V1HistoryQuery {
     include_plaintext: Option<String>,
 }
 
+struct NormalizedV1HistoryFilters {
+    algorithm: Option<&'static str>,
+    status: Option<&'static str>,
+    query: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+}
+
 #[derive(Serialize)]
 struct V1AuditHistoryRow {
     id: i64,
@@ -1355,6 +1363,56 @@ async fn api_v1_reports(
     Ok((no_store_headers(), Json(V1ReportsResponse {
         api_version: 1, backend: "rust", report,
     })))
+}
+
+fn normalize_v1_history_filters(
+    query: &V1HistoryQuery,
+) -> Result<NormalizedV1HistoryFilters, (StatusCode, Json<ApiV1Error>)> {
+    if query.algo.as_ref().is_some_and(|value| value.len() > 64) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST, "algorithm filter is too long"));
+    }
+    let algorithm = match query.algo.as_deref().map(str::trim)
+        .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("all")) {
+        Some(value) => Some(normalize_algorithm(value).map_err(|_| {
+            api_v1_error(StatusCode::BAD_REQUEST, "unsupported algorithm filter")
+        })?),
+        None => None,
+    };
+    let status = match query.status.as_deref().map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_ascii_lowercase).as_deref() {
+        None | Some("all") => None,
+        Some("recovered") => Some("recovered"),
+        Some("failed") => Some("failed"),
+        _ => return Err(api_v1_error(StatusCode::BAD_REQUEST,
+            "status must be all, recovered, or failed")),
+    };
+    let search = query.q.as_deref().map(str::trim)
+        .filter(|value| !value.is_empty()).map(str::to_string);
+    if search.as_ref().is_some_and(|value| value.chars().count() > 128) {
+        return Err(api_v1_error(StatusCode::BAD_REQUEST,
+            "hash search must be 128 characters or fewer"));
+    }
+    let normalize_date = |value: Option<&str>, label: &str|
+        -> Result<Option<String>, (StatusCode, Json<ApiV1Error>)> {
+        let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+            return Ok(None);
+        };
+        chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| {
+            api_v1_error(StatusCode::BAD_REQUEST,
+                format!("{label} date must use YYYY-MM-DD"))
+        })?;
+        Ok(Some(value.to_string()))
+    };
+    let from = normalize_date(query.from.as_deref(), "from")?;
+    let to = normalize_date(query.to.as_deref(), "to")?;
+    if let (Some(from), Some(to)) = (from.as_deref(), to.as_deref()) {
+        if from > to {
+            return Err(api_v1_error(StatusCode::BAD_REQUEST,
+                "from date must not be later than to date"));
+        }
+    }
+    Ok(NormalizedV1HistoryFilters { algorithm, status, query: search, from, to })
 }
 
 async fn api_v1_history(
