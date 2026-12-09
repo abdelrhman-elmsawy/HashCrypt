@@ -430,7 +430,6 @@ pub(crate) fn validate_target(algorithm: &str, target: &str) -> Result<()> {
             }
         }
         "wpa_eapol" => { wpa_eapol_parameters(target)?; }
-        "wpa_eapol" => verify_wpa_eapol_candidate(candidate, target),
         "wpa_pmkid" => {
             let parts: Vec<&str> = target.split('*').collect();
             if parts.len() != 9 || parts[0] != "WPA" || parts[1] != "01"
@@ -556,6 +555,7 @@ pub(crate) fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -
             let actual = crate::legacy_hash_compat::hmac_md5(&response_key, &proof_input)?;
             Ok(constant_time_eq(&actual, &expected))
         }
+        "wpa_eapol" => verify_wpa_eapol_candidate(candidate, target),
         "wpa_pmkid" => {
             let parts: Vec<&str> = target.split('*').collect();
             let expected = decode_hex(parts[2])?;
