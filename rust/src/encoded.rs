@@ -1,6 +1,5 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use digest::Digest;
-use md5::Md5;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
 
@@ -329,18 +328,11 @@ pub(crate) fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -
         "netntlmv1" => {
             let parts: Vec<&str> = target.split(':').collect();
             let challenge_data = decode_hex(parts[3])?;
-            let mut challenge = [0u8; 8];
-            if challenge_data.len() == 8 {
-                challenge.copy_from_slice(&challenge_data);
-            } else {
-                let digest = Md5::digest(&challenge_data);
-                challenge.copy_from_slice(&digest[..8]);
-            }
             if candidate.encode_utf16().count().saturating_mul(2) > 512 {
                 return Ok(false);
             }
             let nt_hash = decode_hex(&crate::digest_hex("ntlm", candidate.as_bytes())?)?;
-            let actual = crate::legacy_hash_compat::netntlmv1_response(&nt_hash, &challenge)?;
+            let actual = crate::legacy_hash_compat::netntlmv1_response(&nt_hash, &challenge_data)?;
             let expected = decode_hex(parts[4])?;
             Ok(constant_time_eq(&actual, &expected))
         }
