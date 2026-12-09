@@ -30,7 +30,7 @@ pub const ADAPTIVE_FORMATS: &[&str] = &["bcrypt", "md5crypt", "sha256crypt", "sh
 pub const ENCODED_FORMATS: &[&str] = &[
     "joomla_md5", "django_sha1", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
     "pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512",
-    "drupal7", "aspnet_identity_v3", "netntlmv1", "netntlmv2", "wpa_pmkid",
+    "drupal7", "aspnet_identity_v3", "netntlmv1", "netntlmv2", "wpa_pmkid", "scrypt",
 ];
 
 
@@ -70,6 +70,7 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         "phpass" => "phpass",
         "lm" => "lm",
         "joomlamd5" => "joomla_md5",
+        "scrypt" => "scrypt",
         "djangosha1" => "django_sha1",
         "djangopbkdf2sha256" => "django_pbkdf2_sha256",
         "djangopbkdf2sha1" => "django_pbkdf2_sha1",
@@ -184,7 +185,7 @@ pub fn expected_hex_len(algorithm: &str) -> Result<usize> {
             return Err(anyhow!("{canonical} uses an encoded target, not a fixed-length digest")),
         "joomla_md5" | "django_sha1" | "django_pbkdf2_sha256" | "django_pbkdf2_sha1"
         | "pbkdf2_sha1" | "pbkdf2_sha256" | "pbkdf2_sha512"
-        | "drupal7" | "aspnet_identity_v3" | "netntlmv1" | "netntlmv2" | "wpa_pmkid" =>
+        | "drupal7" | "aspnet_identity_v3" | "netntlmv1" | "netntlmv2" | "wpa_pmkid" | "scrypt" =>
             return Err(anyhow!("{canonical} uses a structured target, not a fixed-length digest")),
         _ => unreachable!(),
     })
@@ -1566,12 +1567,46 @@ mod tests {
     }
 
     #[test]
+    fn scrypt_phc_validation_and_bounded_search_work() {
+        let target = "$scrypt$ln=10,r=1,p=1$aGFzaGNyeXB0LXNhbHQ$73Vh6VE3gNmIsj5NFQ9DzhDZ3bONlq8Ahf2V0Y7HC8I";
+        assert_eq!(normalize_algorithm("scrypt").unwrap(), "scrypt");
+        assert!(validate_encoded_target("scrypt", target).is_ok());
+        assert!(verify_candidate("scrypt", "hashcrypt-scrypt-vector", target).unwrap());
+        assert!(!verify_candidate("scrypt", "definitely-wrong", target).unwrap());
+        assert!(!verify_candidate("scrypt", &"x".repeat(513), target).unwrap());
+
+        let over_log_n = target.replace("ln=10", "ln=17");
+        let over_r = target.replace("r=1", "r=9");
+        let over_p = target.replace("p=1", "p=3");
+        for malformed in [
+            "not-a-scrypt-phc-target",
+            over_log_n.as_str(),
+            over_r.as_str(),
+            over_p.as_str(),
+        ] {
+            assert!(validate_encoded_target("scrypt", malformed).is_err(),
+                "unsafe or malformed scrypt target unexpectedly validated: {malformed}");
+        }
+
+        let targets = parse_hashlist(&format!("scrypt:{target}"), None).unwrap();
+        let words = vec!["wrong".to_string(), "hashcrypt-scrypt-vector".to_string()];
+        let list = search_hashlist(&targets, &words).unwrap();
+        assert_eq!(list.matches.len(), 1);
+        assert_eq!(list.matches[0].candidate, "hashcrypt-scrypt-vector");
+
+        let brute = search_bruteforce("scrypt", target, "ab", 1, 1, 2).unwrap();
+        assert_eq!(brute.matches.len(), 0);
+        let short_target = "$scrypt$ln=10,r=1,p=1$c2FsdA$G7fXy0mQZs5e3G9V3Y3H5xQf1mQ=";
+        let _ = short_target;
+    }
+
+    #[test]
     fn shared_encoded_vectors_verify_in_hashlist_and_bruteforce_search() {
         let fixture: serde_json::Value = serde_json::from_str(
             include_str!("../../test-vectors/hash-digests.json")
         ).expect("shared encoded vectors must be valid JSON");
         let vectors = fixture["encoded"].as_array().expect("encoded vectors array");
-        assert_eq!(vectors.len(), 13);
+        assert_eq!(vectors.len(), 14);
 
         let mut lines = Vec::new();
         let mut candidates = vec!["definitely-wrong".to_string()];
