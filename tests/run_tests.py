@@ -4729,11 +4729,17 @@ def t_dashboard_input_uploads():
                     headers=origin,
                 )
                 hashlist_saved = hashlist_saved_response.get_json() or {}
+                candidate_saved_response = client.post(
+                    "/api/v1/wordlists",
+                    json={"name": "candidate-words.txt", "content": "alpha\\nbeta\\n"},
+                    headers=origin,
+                )
+                candidate_saved = candidate_saved_response.get_json() or {}
                 hashlist_started = client.post(
                     "/api/v1/session/hashlist/start",
                     json={
                         "hashlist_wordlist_id": hashlist_saved.get("id"),
-                        "wordlist_id": saved.get("id"),
+                        "wordlist_id": candidate_saved.get("id"),
                     },
                     headers=origin,
                 )
@@ -4778,10 +4784,17 @@ def t_dashboard_input_uploads():
                 webapp._job.clear()
                 webapp._job.update(original_job if original_job else {"state": "idle"})
 
+            hashlist_deleted = client.delete(
+                f"/api/v1/wordlists/{hashlist_saved.get('id')}", headers=origin)
+            candidates_deleted = client.delete(
+                f"/api/v1/wordlists/{candidate_saved.get('id')}", headers=origin)
             response = client.delete(f"/api/v1/wordlists/{saved.get('id')}", headers=origin)
             after_delete = client.get("/api/v1/wordlists", headers=origin).get_json() or {}
-            check("v1 wordlist library deletes only the selected opaque id",
-                  response.status_code == 204 and after_delete.get("wordlists") == [])
+            check("v1 wordlist library deletes only the selected opaque ids",
+                  hashlist_deleted.status_code == 204
+                  and candidates_deleted.status_code == 204
+                  and response.status_code == 204
+                  and after_delete.get("wordlists") == [])
 
             invalid = client.post(
                 "/api/v1/wordlists",
