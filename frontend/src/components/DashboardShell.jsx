@@ -28,6 +28,10 @@ export default function DashboardShell() {
   const [hashLoading, setHashLoading] = useState(false);
   const apiBaseUrl = typeof document !== "undefined" ? document.body.dataset.apiBaseUrl || "" : "";
   const adapter = useMemo(() => typeof window !== "undefined" && window.HashCryptBackend ? window.HashCryptBackend.createBackendAdapter({ baseUrl: apiBaseUrl }) : null, [apiBaseUrl]);
+  const closeMobileNav = () => {
+    if (mobileNavOpen) mobileNavTriggerRef.current?.focus();
+    setMobileNavOpen(false);
+  };
   const load = async () => {
     if (!adapter) { setData((old) => ({ ...old, loading: false, error: "Backend adapter failed to load." })); return; }
     setRefreshing(true);
@@ -75,8 +79,8 @@ export default function DashboardShell() {
     <a className="skip-link" href="#overview">Skip to main content</a>
     <aside id="primary-sidebar" style={mobileNavOpen ? { display: "flex" } : undefined} className={"sidebar" + (mobileNavOpen ? " mobile-open" : "")} onKeyDown={(event) => { if (event.key === "Escape") { setMobileNavOpen(false); mobileNavTriggerRef.current?.focus(); } }}>
       <a className="brand" href="/" aria-label="HashCrypt home"><span className="brand-mark">H</span><span className="brand-name">HashCrypt</span></a>
-      <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (item.active ? " active" : "")} href={item.href} key={item.label} aria-current={item.active ? "page" : undefined} onClick={() => setMobileNavOpen(false)}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
-      <div><div className="nav-label">Security</div><nav className="nav-list" aria-label="Security navigation"><a className="nav-link" href="#security" onClick={() => setMobileNavOpen(false)}><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
+      <div><div className="nav-label">Workspace</div><nav className="nav-list" aria-label="Main navigation">{navigation.map((item) => { const Icon = item.icon; return <a className={"nav-link" + (item.active ? " active" : "")} href={item.href} key={item.label} aria-current={item.active ? "page" : undefined} onClick={closeMobileNav}><Icon aria-hidden="true" /><span>{item.label}</span></a>; })}</nav></div>
+      <div><div className="nav-label">Security</div><nav className="nav-list" aria-label="Security navigation"><a className="nav-link" href="#security" onClick={closeMobileNav}><ShieldCheck aria-hidden="true" /><span>Security & access</span></a></nav></div>
       <div className="sidebar-footer"><strong style={{ color: "#dce7ef" }}>Local-first workspace</strong><br />Audit data stays in your configured environment.</div>
     </aside>
     <main className="main-area" id="overview" tabIndex="-1"><header className="topbar"><div className="mobile-brand"><span className="mobile-brand-title"><span className="brand-mark">H</span>HashCrypt</span><button ref={mobileNavTriggerRef} className="mobile-nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded={mobileNavOpen} aria-controls="primary-sidebar" onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? "Close" : "Menu"}</button></div><div className="eyebrow">Workspace / Overview</div><div className={data.error ? "status-pill status-warning" : "status-pill"}><span className="status-dot" />{data.loading ? "Connecting…" : data.error ? "Connection issue" : "Connected · " + data.backend}</div></header>
