@@ -306,6 +306,55 @@ test("Python session start uses the versioned route and validates its response",
 });
 
 
+test("Python hashlist session start validates opaque ids and response envelope", async () => {
+  const calls = [];
+  const adapter = createBackendAdapter({
+    fetchImpl: async (url, init = {}) => {
+      calls.push({ url, method: init.method || "GET", body: init.body });
+      return {
+        ok: true, status: 202,
+        json: async () => ({
+          api_version: 1, backend: "python", started: true, state: "queued",
+          target_count: 2, algorithms: ["md5", "sha256"]
+        })
+      };
+    }
+  });
+  const result = await adapter.startPythonHashlistSession({
+    hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    algorithm: "", salt: "", salt_pos: "append"
+  });
+  assert.equal(result.target_count, 2);
+  assert.deepEqual(result.algorithms, ["md5", "sha256"]);
+  assert.equal(calls[0].url, "/api/v1/session/hashlist/start");
+  assert.equal(calls[0].method, "POST");
+  assert.deepEqual(JSON.parse(calls[0].body), {
+    hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    algorithm: "", salt: "", salt_pos: "append", rules: []
+  });
+  await assert.rejects(adapter.startPythonHashlistSession({
+    hashlist_wordlist_id: "../../outside",
+    wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }), /saved wordlist identifiers/);
+  await assert.rejects(adapter.startPythonHashlistSession({
+    hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }), /different saved files/);
+  const malformed = createBackendAdapter({
+    fetchImpl: fakeFetch({
+      api_version: 1, backend: "python", started: true, state: "queued",
+      target_count: 0, algorithms: []
+    }, 202)
+  });
+  await assert.rejects(malformed.startPythonHashlistSession({
+    hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }), /invalid shape/);
+});
+
+
 test("Python live session adapter validates metrics, checkpoints and lifecycle controls", async () => {
   const calls = [];
   let status = "running";
