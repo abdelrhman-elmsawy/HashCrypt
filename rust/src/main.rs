@@ -660,6 +660,15 @@ fn execute_salted_search(
     Ok(())
 }
 
+fn validate_loopback_bind(bind: SocketAddr) -> Result<()> {
+    if !bind.ip().is_loopback() {
+        return Err(anyhow!(
+            "the Rust API currently binds to loopback only; remote authentication is not implemented"
+        ));
+    }
+    Ok(())
+}
+
 async fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
@@ -848,11 +857,7 @@ async fn run() -> Result<()> {
                     ));
                 }
             }
-            if !bind.ip().is_loopback() {
-                return Err(anyhow!(
-                    "the Rust API currently binds to loopback only; remote authentication is not implemented"
-                ));
-            }
+            validate_loopback_bind(bind)?;
             let listener = tokio::net::TcpListener::bind(bind).await?;
             println!("HashCrypt Rust API listening at http://{bind}");
             axum::serve(listener, server::router()).await?;
@@ -908,6 +913,18 @@ mod tests {
         assert_eq!(formula_safe("  =1+1"), "'  =1+1");
         assert_eq!(formula_safe("@SUM(A1:A2)"), "'@SUM(A1:A2)");
         assert_eq!(formula_safe("ordinary text"), "ordinary text");
+    }
+
+    #[test]
+    fn rust_api_bind_rejects_every_non_loopback_interface() {
+        for address in ["0.0.0.0:5001", "192.168.1.20:5001", "[::]:5001"] {
+            let bind: SocketAddr = address.parse().unwrap();
+            assert!(validate_loopback_bind(bind).is_err(), "accepted {address}");
+        }
+        for address in ["127.0.0.1:5001", "[::1]:5001"] {
+            let bind: SocketAddr = address.parse().unwrap();
+            assert!(validate_loopback_bind(bind).is_ok(), "rejected {address}");
+        }
     }
 }
 
