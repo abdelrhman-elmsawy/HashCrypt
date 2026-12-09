@@ -267,7 +267,7 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
   await page.goto("/");
   const panel = page.locator(".python-session-panel");
   await panel.getByLabel("Target hash").fill("a".repeat(32));
-  await panel.getByLabel("Saved wordlist").selectOption("0123456789abcdef0123456789abcdef");
+  await panel.getByLabel("Saved candidate wordlist").selectOption("0123456789abcdef0123456789abcdef");
   await panel.getByRole("button", { name: "Start Python audit" }).click();
   await expect(panel.getByText("Python audit session started.")).toBeVisible();
   await expect(panel.getByText("running", { exact: true })).toBeVisible();
