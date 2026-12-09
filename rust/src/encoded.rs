@@ -2,8 +2,13 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use digest::Digest;
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
-use argon2::{Algorithm as Argon2Algorithm, Argon2, Params as Argon2Params, Version as Argon2Version};
-use scrypt::{password_hash::{phc::PasswordHash, PasswordVerifier}, Params as ScryptParams, Scrypt};
+use argon2::{
+    Algorithm as Argon2Algorithm, Argon2, Params as Argon2Params, Version as Argon2Version,
+};
+use scrypt::{
+    password_hash::{phc::PasswordHash, PasswordVerifier},
+    Params as ScryptParams, Scrypt,
+};
 
 use anyhow::{anyhow, Result};
 
