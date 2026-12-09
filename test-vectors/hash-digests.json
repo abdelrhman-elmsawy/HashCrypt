@@ -260,6 +260,16 @@
       "algorithm": "wpa_eapol",
       "password": "aaaaaaaa",
       "target": "WPA*02*e2e6bc0df052a10c1bc08437b574e422*001122334455*66778899aabb*486173684372797074*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*0203005f02010a00000000000000000000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0000000000000000000000000000000000000000000000000000000000000000e2e6bc0df052a10c1bc08437b574e4220000*00"
+    },
+    {
+      "algorithm": "wpa_eapol",
+      "password": "aaaaaaaa",
+      "target": "WPA*02*82ee0b2dec5428dfa318939af259714c*001122334455*66778899aabb*486173684372797074*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*0203005f02010900000000000000000000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb000000000000000000000000000000000000000000000000000000000000000082ee0b2dec5428dfa318939af259714c0000*00"
+    },
+    {
+      "algorithm": "wpa_eapol",
+      "password": "aaaaaaaa",
+      "target": "WPA*02*a7243fbca96e7f7c221560f611b27b34*001122334455*66778899aabb*486173684372797074*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*0203005f02010b00000000000000000000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0000000000000000000000000000000000000000000000000000000000000000a7243fbca96e7f7c221560f611b27b340000*00"
     }
   ]
 }
