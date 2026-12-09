@@ -4078,8 +4078,30 @@ def t_webapp_checkpoint_api():
         with webapp._job_lock:
             webapp._job.clear()
             webapp._job.update(original_job if original_job else {"state": "idle"})
+        for active_state in ("starting", "running", "stopping", "paused"):
+            with webapp._job_lock:
+                webapp._job.clear()
+                webapp._job.update({"state": active_state})
+            versioned_blocked = client.post("/api/v1/session/checkpoint/discard")
+            check(f"v1 checkpoint discard refuses an active audit in {active_state}",
+                  versioned_blocked.status_code == 409
+                  and versioned_blocked.get_json().get("api_version") == 1
+                  and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is not None)
+        with webapp._job_lock:
+            webapp._job.clear()
+            webapp._job.update(original_job if original_job else {"state": "idle"})
+        versioned_discarded = client.post("/api/v1/session/checkpoint/discard")
+        versioned_payload = versioned_discarded.get_json(silent=True) or {}
+        check("v1 checkpoint discard removes saved state with safe response headers",
+              versioned_discarded.status_code == 200
+              and versioned_payload == {
+                  "api_version": 1, "backend": "python", "discarded": True,
+              }
+              and versioned_discarded.headers.get("Cache-Control") == "no-store"
+              and versioned_discarded.headers.get("X-Content-Type-Options") == "nosniff"
+              and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is None)
         discarded = client.post("/discard-checkpoint")
-        check("discard endpoint removes the saved checkpoint when idle",
+        check("legacy discard endpoint remains idempotent when checkpoint is absent",
               discarded.status_code == 200
               and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is None)
     webapp._CHECKPOINT_PATH = original_path

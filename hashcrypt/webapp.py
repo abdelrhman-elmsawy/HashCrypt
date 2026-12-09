@@ -2339,6 +2339,29 @@ else:
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
+    @app.route("/api/v1/session/checkpoint/discard", methods=["POST"])
+    def api_v1_session_checkpoint_discard():
+        """Discard a saved Python checkpoint only while the session is idle."""
+        with _job_lock:
+            if _job.get("state") in ("starting", "running", "stopping", "paused"):
+                return jsonify(
+                    api_version=1, backend="python",
+                    error="cannot discard a checkpoint while an audit is active",
+                ), 409
+            try:
+                discarded = checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
+            except (checkpoint.CheckpointError, OSError):
+                app.logger.exception("Unable to discard Python session checkpoint")
+                return jsonify(
+                    api_version=1, backend="python",
+                    error="saved checkpoint could not be discarded",
+                ), 503
+        response = jsonify(api_version=1, backend="python", discarded=bool(discarded))
+        response.cache_control.no_store = True
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
     @app.route("/benchmark", methods=["POST"])
     def benchmark():
         """Run a bounded synthetic throughput benchmark without audit writes."""

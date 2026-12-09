@@ -139,6 +139,24 @@ export default function PythonSession({ adapter, backend }) {
     }
   };
 
+  const discardCheckpoint = async () => {
+    if (!window.confirm("Discard the saved Python checkpoint? This cannot be undone.")) return;
+    setBusy("discard_checkpoint");
+    setError("");
+    setNotice("");
+    try {
+      const result = await adapter.discardPythonSessionCheckpoint();
+      await refresh();
+      setNotice(result.discarded
+        ? "Saved checkpoint discarded."
+        : "No saved checkpoint remained to discard.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Python checkpoint could not be discarded.");
+    } finally {
+      setBusy("");
+    }
+  };
+
   const startSession = async (event) => {
     event.preventDefault();
     setBusy("start");
@@ -318,7 +336,10 @@ export default function PythonSession({ adapter, backend }) {
           <strong>Persistent checkpoint</strong>
           {checkpoint?.available ? <>
             <p>{checkpoint.next_index.toLocaleString()} candidates completed · {checkpoint.phase} · {checkpoint.algorithm}</p>
-            {!active && <button className="refresh-button" type="button" onClick={() => runAction("resume_checkpoint", "Checkpoint resume started as a new Python session.")} disabled={!!busy}>{busy === "resume_checkpoint" ? "Resuming checkpoint…" : "Resume from checkpoint"}</button>}
+            {!active && <div className="job-actions">
+              <button className="refresh-button" type="button" onClick={() => runAction("resume_checkpoint", "Checkpoint resume started as a new Python session.")} disabled={!!busy}>{busy === "resume_checkpoint" ? "Resuming checkpoint…" : "Resume from checkpoint"}</button>
+              <button className="danger-button" type="button" onClick={discardCheckpoint} disabled={!!busy}>{busy === "discard_checkpoint" ? "Discarding checkpoint…" : "Discard checkpoint"}</button>
+            </div>}
           </> : <p>No validated checkpoint is currently available.</p>}
         </div>
       </>}

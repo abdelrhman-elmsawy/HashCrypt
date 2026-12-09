@@ -211,6 +211,69 @@ test("renders and controls the Python legacy live session in Astro", async ({ pa
   await expect(panel.getByText("running", { exact: true })).toBeVisible();
 });
 
+test("discards a saved Python checkpoint only after confirmation in Astro", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      jobs: []
+    })
+  }));
+  await page.route("**/api/v1/session", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      session: {
+        status: "idle", algorithm: null, mode: null,
+        progress: { completed: 0, total: 0, percent: 0 },
+        attempts: 0, elapsed_seconds: 0, rate_per_second: 0,
+        eta_seconds: null, workers: 1, found: false, error: null
+      }
+    })
+  }));
+  let checkpointAvailable = true;
+  await page.route("**/api/v1/session/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      checkpoint: checkpointAvailable
+        ? { available: true, phase: "dictionary", next_index: 5, algorithm: "sha256" }
+        : { available: false }
+    })
+  }));
+  let discardCalls = 0;
+  await page.route("**/api/v1/session/checkpoint/discard", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    discardCalls += 1;
+    checkpointAvailable = false;
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" },
+      body: JSON.stringify({ api_version: 1, backend: "python", discarded: true })
+    });
+  });
+  await page.goto("/");
+  const panel = page.locator(".python-session-panel");
+  await expect(panel.getByText(/5 candidates completed/)).toBeVisible();
+  const discardButton = panel.getByRole("button", { name: "Discard checkpoint" });
+  await expect(discardButton).toBeVisible();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await discardButton.click();
+  expect(discardCalls).toBe(0);
+  await expect(discardButton).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await discardButton.click();
+  await expect(panel.getByText("Saved checkpoint discarded.")).toBeVisible();
+  await expect(panel.getByText("No validated checkpoint is currently available.")).toBeVisible();
+  expect(discardCalls).toBe(1);
+});
+
 test("starts a Python audit from a saved wordlist in the Astro workspace", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/formats", (route) => route.fulfill({

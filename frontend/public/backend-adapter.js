@@ -486,6 +486,15 @@
         return Object.freeze({ ...checkpoint });
       },
 
+      async discardPythonSessionCheckpoint() {
+        const payload = await request("/api/v1/session/checkpoint/discard", "POST");
+        if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
+            typeof payload.discarded !== "boolean") {
+          throw new Error("HashCrypt Python checkpoint discard response has an invalid shape");
+        }
+        return Object.freeze({ discarded: payload.discarded });
+      },
+
       async runBenchmark(algorithms, seconds, backend) {
         if (backend !== "python" && backend !== "rust") {
           throw new Error("Connect a supported Python or Rust backend before benchmarking");

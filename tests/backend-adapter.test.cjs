@@ -414,6 +414,11 @@ test("Python live session adapter validates metrics, checkpoints and lifecycle c
         checkpoint: { available: true, phase: "dictionary", next_index: 5, algorithm: "sha256" }
       })
     };
+    if (url === "/api/v1/session/checkpoint/discard" && init.method === "POST") return {
+      ok: true, status: 200, json: async () => ({
+        api_version: 1, backend: "python", discarded: true
+      })
+    };
     if (url === "/pause" && init.method === "POST") {
       status = "paused";
       return { ok: true, status: 200, json: async () => ({ ok: true, state: "paused" }) };
@@ -428,6 +433,9 @@ test("Python live session adapter validates metrics, checkpoints and lifecycle c
   const checkpoint = await adapter.getPythonSessionCheckpoint();
   assert.equal(checkpoint.available, true);
   assert.equal(checkpoint.next_index, 5);
+  const discarded = await adapter.discardPythonSessionCheckpoint();
+  assert.equal(discarded.discarded, true);
+  assert.ok(calls.some((call) => call.url === "/api/v1/session/checkpoint/discard" && call.method === "POST"));
   const paused = await adapter.controlPythonSession("pause");
   assert.equal(paused.status, "paused");
   assert.ok(calls.some((call) => call.url === "/pause" && call.method === "POST"));
