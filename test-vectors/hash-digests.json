@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Shared known-answer vectors for raw UTF-8 digests, explicit pass/salt concatenation, adaptive hashes, and encoded candidate-search formats supported by both Python and Rust. Passwords and salts are synthetic test values.",
+  "description": "Shared known-answer vectors for raw UTF-8 digests, explicit pass/salt concatenation, adaptive hashes, and encoded candidate-search formats supported by both Python and Rust. Passwords and salts are synthetic test values; NetNTLM challenge-response examples are protocol test vectors.",
   "raw": [
     {
       "algorithm": "md4",
@@ -215,6 +215,16 @@
       "algorithm": "wpa_pmkid",
       "password": "hashcrypt-wifi-pass",
       "target": "WPA*01*2b46bb847fd1e6e36097230ca2e81c30*001122334455*66778899aabb*486173684372797074***"
+    },
+    {
+      "algorithm": "netntlmv1",
+      "password": "Password",
+      "target": "User::Domain:0123456789abcdef:67c43011f30298a2ad35ece64f16331c44bdbed927841f94"
+    },
+    {
+      "algorithm": "netntlmv1",
+      "password": "Password",
+      "target": "User::Domain:0123456789abcdefaaaaaaaaaaaaaaaa:7537f803ae367128ca458204bde7caf81e97ed2683267232"
     }
   ]
 }
