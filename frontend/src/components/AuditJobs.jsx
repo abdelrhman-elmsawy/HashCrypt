@@ -61,14 +61,20 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
         if (!active) return;
         const completed = result.progress.completed;
         const total = result.progress.total;
+        const serverRate = Number.isFinite(result.rate_per_second) ? result.rate_per_second : null;
+        const serverEta = Number.isFinite(result.eta_seconds) ? result.eta_seconds : null;
         const now = Date.now();
         const previous = lastProgressRef.current;
-        if (Number.isFinite(completed) && Number.isFinite(total)) {
+        if (serverRate !== null) {
+          setLiveMetrics({ rate: serverRate, eta: serverEta });
+        } else if (Number.isFinite(completed) && Number.isFinite(total)) {
           if (previous && completed >= previous.completed && now > previous.at) {
             const rate = (completed - previous.completed) / ((now - previous.at) / 1000);
             const remaining = Math.max(0, total - completed);
             setLiveMetrics({ rate, eta: rate > 0 ? remaining / rate : null });
           }
+        }
+        if (Number.isFinite(completed) && Number.isFinite(total)) {
           lastProgressRef.current = { completed, at: now };
         }
         setDetail(result);
@@ -168,6 +174,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
             <div className="detail-pair"><span>Algorithm</span><strong>{detail.algorithm}</strong></div>
             <div className="detail-pair"><span>Status</span><span className="tag">{statusLabel(detail.status)}</span></div>
             <div className="detail-pair"><span>Progress</span><strong>{detail.progress.completed ?? "—"} / {detail.progress.total ?? "—"}</strong></div>
+            <div className="detail-pair"><span>Elapsed</span><strong>{formatEta(detail.elapsed_seconds)}</strong></div>
             <div className="detail-pair"><span>Speed</span><strong>{liveMetrics.rate === null ? "Estimating…" : Math.round(liveMetrics.rate).toLocaleString() + " candidates/s"}</strong></div>
             <div className="detail-pair"><span>ETA</span><strong>{formatEta(liveMetrics.eta)}</strong></div>
             <div className="detail-pair"><span>Attempts</span><strong>{detail.attempts ?? "—"}</strong></div>
