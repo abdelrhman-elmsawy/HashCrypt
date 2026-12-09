@@ -1456,6 +1456,34 @@ mod tests {
         assert!(result.unmatched.is_empty());
     }
     #[test]
+    fn sha256crypt_validates_bounds_and_supports_mixed_hashlist() {
+        let target = "$5$saltstring$5B8vYYiY.CVt1RlTTf8KbXBH3hsxY/GNooZaBBGWEc5";
+        assert_eq!(normalize_algorithm("SHA-256-crypt").unwrap(), "sha256crypt");
+        assert_eq!(validate_sha256crypt_target(target).unwrap(), 5_000);
+        assert!(verify_candidate("sha256crypt", "Hello world!", target).unwrap());
+        assert!(!verify_candidate("sha256crypt", "wrong candidate", target).unwrap());
+        assert!(!verify_candidate("sha256crypt", &"x".repeat(513), target).unwrap());
+
+        let parsed = parse_hashlist(&format!("sha256crypt:{target}"), None).unwrap();
+        let words = vec!["wrong candidate".to_string(), "Hello world!".to_string()];
+        let result = search_hashlist(&parsed, &words).unwrap();
+        assert_eq!(result.matches.len(), 1);
+        assert_eq!(result.matches[0].candidate, "Hello world!");
+        assert_eq!(result.matches[0].candidate_index, 1);
+
+        for malformed in [
+            "$5$rounds=999$saltstring$5B8vYYiY.CVt1RlTTf8KbXBH3hsxY/GNooZaBBGWEc5",
+            "$5$rounds=1000001$saltstring$5B8vYYiY.CVt1RlTTf8KbXBH3hsxY/GNooZaBBGWEc5",
+            "$5$saltstring$short",
+            "$6$saltstring$5B8vYYiY.CVt1RlTTf8KbXBH3hsxY/GNooZaBBGWEc5",
+            "$5$bad*salt$5B8vYYiY.CVt1RlTTf8KbXBH3hsxY/GNooZaBBGWEc5",
+        ] {
+            assert!(validate_sha256crypt_target(malformed).is_err(),
+                "malformed SHA-256crypt target unexpectedly validated: {malformed}");
+        }
+    }
+
+    #[test]
     fn shared_python_rust_digest_parity_vectors() {
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("../../test-vectors/hash-digests.json"))
