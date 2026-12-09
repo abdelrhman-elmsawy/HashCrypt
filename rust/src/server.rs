@@ -349,6 +349,14 @@ struct JobRecord {
     error: Option<String>,
 }
 
+fn is_active_job_status(status: JobStatus) -> bool {
+    matches!(status, JobStatus::Queued | JobStatus::Running | JobStatus::Paused)
+}
+
+fn has_active_jobs(jobs: &HashMap<String, JobRecord>) -> bool {
+    jobs.values().any(|job| is_active_job_status(job.status))
+}
+
 fn job_status_name(status: JobStatus) -> &'static str {
     match status {
         JobStatus::Queued => "queued",
@@ -493,6 +501,14 @@ struct V1HistoryExportResponse {
     count: usize,
     filters: V1HistoryExportFilters,
     history: Vec<V1AuditHistoryRow>,
+}
+
+#[derive(Debug, Serialize)]
+struct V1HistoryClearResponse {
+    api_version: u8,
+    backend: &'static str,
+    sessions_deleted: usize,
+    wordlists_deleted: usize,
 }
 
 #[derive(Serialize)]
@@ -1427,6 +1443,33 @@ async fn api_v1_history_lock(
     })))
 }
 
+async fn api_v1_clear_history(
+) -> Result<(HeaderMap, Json<V1HistoryClearResponse>), (StatusCode, Json<ApiV1Error>)> {
+    let active = {
+        let jobs = job_store().lock().await;
+        has_active_jobs(&jobs)
+    };
+    if active {
+        return Err(api_v1_error(
+            StatusCode::CONFLICT,
+            "cannot clear audit history while an audit is active",
+        ));
+    }
+
+    let (sessions_deleted, wordlists_deleted) = tokio::task::spawn_blocking(|| {
+        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
+        crate::db::clear_history(&connection).map_err(|error| error.to_string())
+    }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+      .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+
+    Ok((no_store_headers(), Json(V1HistoryClearResponse {
+        api_version: 1,
+        backend: "rust",
+        sessions_deleted,
+        wordlists_deleted,
+    })))
+}
+
 async fn api_v1_reports(
     Query(query): Query<V1ReportsQuery>,
 ) -> Result<(HeaderMap, Json<V1ReportsResponse>), (StatusCode, Json<ApiV1Error>)> {
@@ -2343,6 +2386,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/v1/jobs/:id/checkpoint", get(api_v1_job_checkpoint))
         .route("/api/v1/jobs/resume", post(api_v1_resume_job))
         .route("/api/v1/reports", get(api_v1_reports))
+        .route("/api/v1/history/clear", post(api_v1_clear_history))
         .route("/api/v1/history", get(api_v1_history))
         .route("/api/v1/history/export", get(api_v1_export_history))
         .route(
