@@ -70,6 +70,12 @@ struct BcryptSearchRequest {
 }
 
 #[derive(Debug, Deserialize)]
+struct Md5cryptSearchRequest {
+    target: String,
+    candidates: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct Sha512cryptSearchRequest {
     target: String,
     candidates: Vec<String>,
@@ -171,6 +177,7 @@ fn format_label(name: &str) -> &'static str {
         "blake2b" => "BLAKE2b-512",
         "blake2s" => "BLAKE2s-256",
         "bcrypt" => "bcrypt",
+        "md5crypt" => "MD5-crypt (Unix $1$)",
         "sha256crypt" => "SHA-256crypt",
         "sha512crypt" => "SHA-512crypt",
         "phpass" => "PHPass portable",
@@ -204,6 +211,7 @@ fn format_family(name: &str) -> &'static str {
         "sha3_224" | "sha3_256" | "sha3_384" | "sha3_512" => "sha3",
         "ripemd160" => "ripemd",
         "blake2b" | "blake2s" => "blake2",
+        "md5crypt" => "md5crypt",
         "sha256crypt" => "sha256crypt",
         "sha512crypt" => "sha512crypt",
         "phpass" => "phpass",
@@ -842,6 +850,7 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
     }
     let target_valid = match algorithm.as_str() {
         "bcrypt" => hashcrypt_rs::validate_bcrypt_target(&request.target).map(|_| ()),
+        "md5crypt" => hashcrypt_rs::validate_md5crypt_target(&request.target),
         "sha256crypt" => hashcrypt_rs::validate_sha256crypt_target(&request.target).map(|_| ()),
         "sha512crypt" => hashcrypt_rs::validate_sha512crypt_target(&request.target).map(|_| ()),
         "phpass" => hashcrypt_rs::validate_phpass_target(&request.target).map(|_| ()),
@@ -872,7 +881,7 @@ fn validate_job_request(request: &JobSearchRequest) -> Result<(), (StatusCode, S
     if algorithm == "bcrypt" && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES {
         return Err((StatusCode::BAD_REQUEST, "bcrypt jobs are limited to 128 candidates".to_string()));
     }
-    if matches!(algorithm.as_str(), "sha256crypt" | "sha512crypt" | "phpass" | "lm")
+    if matches!(algorithm.as_str(), "md5crypt" | "sha256crypt" | "sha512crypt" | "phpass" | "lm")
         && request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
     {
         return Err((StatusCode::BAD_REQUEST, "adaptive jobs are limited to 128 candidates".to_string()));
@@ -899,6 +908,7 @@ fn verify_job_candidate(
     } else {
         match algorithm {
             "bcrypt" => hashcrypt_rs::search_bcrypt_wordlist(target, &[candidate.to_string()]),
+            "md5crypt" => hashcrypt_rs::search_md5crypt_wordlist(target, &[candidate.to_string()]),
             "sha512crypt" => hashcrypt_rs::search_sha512crypt_wordlist(target, &[candidate.to_string()]),
             "phpass" => hashcrypt_rs::search_phpass_wordlist(target, &[candidate.to_string()]),
             "lm" => hashcrypt_rs::search_lm_wordlist(target, &[candidate.to_string()]),
@@ -1506,6 +1516,18 @@ async fn formats() -> Json<FormatResponse> {
         candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
     });
     entries.push(FormatEntry {
+        name: "md5crypt",
+        label: "MD5-crypt (Unix $1$)",
+        family: "md5crypt",
+        mode: "adaptive",
+        digest_length: 22,
+        supports_hashing: false,
+        candidate_search: true,
+        supports_hashlist: true,
+        hashlist_target_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
+        candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
+    });
+    entries.push(FormatEntry {
         name: "sha256crypt",
         label: "SHA-256crypt",
         family: "sha256crypt",
@@ -1625,6 +1647,25 @@ async fn bcrypt_search(
         ));
     }
     let result = hashcrypt_rs::search_bcrypt_wordlist(&request.target, &request.candidates)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    Ok(Json(result))
+}
+
+async fn md5crypt_search(
+    Json(request): Json<Md5cryptSearchRequest>,
+) -> Result<Json<hashcrypt_rs::SearchResult>, (StatusCode, String)> {
+    if request.candidates.is_empty()
+        || request.candidates.len() > hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!(
+                "candidates must contain between 1 and {} entries",
+                hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES
+            ),
+        ));
+    }
+    let result = hashcrypt_rs::search_md5crypt_wordlist(&request.target, &request.candidates)
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
     Ok(Json(result))
 }
@@ -2039,6 +2080,7 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/hash", post(hash))
         .route("/api/crack/salted", post(salted_search))
         .route("/api/crack/bcrypt", post(bcrypt_search))
+        .route("/api/crack/md5crypt", post(md5crypt_search))
         .route("/api/crack/sha512crypt", post(sha512crypt_search))
         .route("/api/crack/phpass", post(phpass_search))
         .route("/api/crack/lm", post(lm_search))
@@ -2498,6 +2540,14 @@ mod tests {
         assert_eq!(bcrypt["supports_hashlist"], true);
         assert_eq!(bcrypt["hashlist_target_limit"], 128);
         assert_eq!(bcrypt["candidate_limit"], 128);
+        let md5crypt = formats.iter().find(|item| item["name"] == "md5crypt").unwrap();
+        assert_eq!(md5crypt["mode"], "adaptive");
+        assert_eq!(md5crypt["digest_length"], 22);
+        assert_eq!(md5crypt["supports_hashing"], false);
+        assert_eq!(md5crypt["candidate_search"], true);
+        assert_eq!(md5crypt["supports_hashlist"], true);
+        assert_eq!(md5crypt["hashlist_target_limit"], 128);
+        assert_eq!(md5crypt["candidate_limit"], 128);
         let sha256crypt = formats.iter().find(|item| item["name"] == "sha256crypt").unwrap();
         assert_eq!(sha256crypt["mode"], "adaptive");
         assert_eq!(sha256crypt["digest_length"], 43);
@@ -2708,6 +2758,41 @@ mod tests {
             Request::builder()
                 .method("POST")
                 .uri("/api/crack/bcrypt")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "target": target,
+                    "candidates": oversized
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn md5crypt_search_endpoint_returns_match_and_enforces_candidate_limit() {
+        let target = "$1$salt$qJH7.N4xYta3aEG/dfqo/0";
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/crack/md5crypt")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "target": target,
+                    "candidates": ["wrong", "password", "later"]
+                }).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["attempts"], 2);
+        assert_eq!(value["matches"][0]["candidate"], "password");
+
+        let oversized = vec!["x"; hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES + 1];
+        let response = router().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/crack/md5crypt")
                 .header("content-type", "application/json")
                 .body(Body::from(serde_json::json!({
                     "target": target,
