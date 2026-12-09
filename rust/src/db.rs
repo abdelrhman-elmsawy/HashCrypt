@@ -602,6 +602,35 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
+    #[test]
+    fn reports_return_algorithm_aggregates_and_gap_filled_daily_trend() {
+        let directory = tempdir().unwrap();
+        let connection = open(Some(&directory.path().join("reports.db"))).unwrap();
+        log_audit(
+            &connection, "md5", "5d41402abc4b2a76b9719d911017c592",
+            "dictionary", true, 3, 5, 0.5, 6.0, None, None, None, None,
+        ).unwrap();
+        log_audit(
+            &connection, "sha256", "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+            "dictionary", false, 5, 5, 1.0, 5.0, None, None, None, None,
+        ).unwrap();
+
+        let report = reports(&connection, 7).unwrap();
+        assert_eq!(report.days, 7);
+        assert_eq!(report.daily.len(), 7);
+        assert_eq!(report.algorithms.len(), 2);
+        let md5 = report.algorithms.iter().find(|row| row.algorithm == "md5").unwrap();
+        assert_eq!(md5.passes, 1);
+        assert_eq!(md5.recovered, 1);
+        assert_eq!(md5.failed, 0);
+        assert_eq!(md5.success_rate, 100.0);
+        let sha256 = report.algorithms.iter().find(|row| row.algorithm == "sha256").unwrap();
+        assert_eq!(sha256.failed, 1);
+        assert_eq!(sha256.success_rate, 0.0);
+        assert!(report.daily.iter().all(|row| row.passes >= 0 && row.failed >= 0));
+        assert!(reports(&connection, 14).is_err());
+    }
+
     #[cfg(unix)]
     #[test]
     fn audit_database_file_permissions_are_owner_only() {
