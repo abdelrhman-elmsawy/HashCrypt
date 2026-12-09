@@ -87,6 +87,16 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.13"
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22"
+      - name: Build and stage Astro frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Copy Astro build into the Python package
+        run: python packaging/install_frontend.py
       - name: Validate release metadata consistency
         run: python packaging/check_release_metadata.py
       - name: Read and validate package version
