@@ -525,3 +525,72 @@ test("exports the currently filtered audit history as safe JSON", async ({ page 
   expect(download.suggestedFilename()).toMatch(/^hashcrypt-audit-\d{4}-\d{2}-\d{2}\.json$/);
 });
 
+test("dashboard has keyboard skip navigation, named controls, and valid landmarks", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  await page.keyboard.press("Tab");
+  const skipLink = page.getByRole("link", { name: "Skip to main content" });
+  await expect(skipLink).toBeFocused();
+  await expect(skipLink).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#overview")).toBeFocused();
+
+  const issues = await page.evaluate(() => {
+    const problems = [];
+    const elements = [...document.querySelectorAll(
+      'a[href], button, input:not([type="hidden"]), select, textarea, [role="button"], [role="link"]'
+    )];
+    const textOf = (element) => (element?.textContent || "").replace(/\s+/g, " ").trim();
+    const hasName = (element) => {
+      if ((element.getAttribute("aria-label") || "").trim()) return true;
+      const labelledBy = (element.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
+      if (labelledBy.length && labelledBy.every((id) => textOf(document.getElementById(id)))) return true;
+      if (element.labels && [...element.labels].some((label) => textOf(label))) return true;
+      if (element.tagName === "A" || element.tagName === "BUTTON") return Boolean(textOf(element));
+      if (["button", "submit", "reset"].includes(element.getAttribute("type"))) return Boolean(element.value);
+      return Boolean((element.getAttribute("title") || "").trim());
+    };
+
+    elements.forEach((element) => {
+      if (!hasName(element)) {
+        problems.push("unnamed " + element.tagName.toLowerCase() + (element.id ? "#" + element.id : ""));
+      }
+    });
+
+    [...document.querySelectorAll("input:not([type='hidden']), select, textarea")].forEach((element) => {
+      const labelled = (element.labels && element.labels.length > 0) ||
+        Boolean(element.getAttribute("aria-label")) ||
+        Boolean(element.getAttribute("aria-labelledby"));
+      if (!labelled) problems.push("unlabelled form control " + (element.id || element.tagName));
+    });
+
+    [...document.querySelectorAll("a[href^='#']")].forEach((link) => {
+      const id = link.getAttribute("href").slice(1);
+      if (id && !document.getElementById(id)) problems.push("broken fragment link #" + id);
+    });
+
+    [...document.querySelectorAll("nav")].forEach((nav, index) => {
+      if (!(nav.getAttribute("aria-label") || "").trim() &&
+          !(nav.getAttribute("aria-labelledby") || "").trim()) {
+        problems.push("unnamed navigation landmark " + index);
+      }
+    });
+
+    const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+    const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index);
+    duplicates.forEach((id) => problems.push("duplicate id #" + id));
+
+    [...document.querySelectorAll("img")].forEach((image) => {
+      if (!image.hasAttribute("alt")) problems.push("image missing alt text");
+    });
+
+    if (document.querySelectorAll("main").length !== 1) problems.push("expected exactly one main landmark");
+    if (document.querySelectorAll("h1").length !== 1) problems.push("expected exactly one page heading");
+    return problems;
+  });
+
+  expect(issues).toEqual([]);
+});
+
