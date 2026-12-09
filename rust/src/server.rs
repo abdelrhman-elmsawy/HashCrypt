@@ -370,6 +370,7 @@ struct JobRecord {
     attempts_at_start: usize,
     matched: Option<hashcrypt_rs::HashMatch>,
     targets: Vec<hashcrypt_rs::HashTarget>,
+    pending_targets: Arc<Vec<hashcrypt_rs::HashTarget>>,
     matches: Vec<hashcrypt_rs::HashMatch>,
     status: JobStatus,
     error: Option<String>,
@@ -1256,8 +1257,8 @@ async fn insert_job(
         elapsed_sec: 0.0,
         started_at: Instant::now(),
         attempts_at_start: attempts,
-        matched, targets: Vec::new(), matches: Vec::new(),
-        status: status.clone(), error: None,
+        matched, targets: Vec::new(), pending_targets: Arc::new(Vec::new()),
+        matches: Vec::new(), status: status.clone(), error: None,
     };
     store.insert(id.clone(), record.clone());
     drop(store);
@@ -4269,6 +4270,7 @@ mod tests {
             attempts_at_start: 0,
             matched: None,
             targets: Vec::new(),
+            pending_targets: Arc::new(Vec::new()),
             matches: Vec::new(),
             status: JobStatus::Running,
             error: None,
