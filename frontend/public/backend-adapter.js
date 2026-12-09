@@ -81,6 +81,12 @@
         algorithm: typeof job.algorithm === "string" ? job.algorithm : null,
         progress: Object.freeze({ completed, total, percent }),
         attempts: Number.isInteger(job.attempts) ? job.attempts : null,
+        elapsed_seconds: Number.isFinite(job.elapsed_seconds) && job.elapsed_seconds >= 0
+          ? job.elapsed_seconds : null,
+        rate_per_second: Number.isFinite(job.rate_per_second) && job.rate_per_second >= 0
+          ? job.rate_per_second : null,
+        eta_seconds: Number.isInteger(job.eta_seconds) && job.eta_seconds >= 0
+          ? job.eta_seconds : null,
         matched: typeof job.matched === "boolean" ? job.matched : null,
         matched_candidate: typeof job.matched_candidate === "string" ? job.matched_candidate : null,
         error: typeof job.error === "string" ? job.error : null
