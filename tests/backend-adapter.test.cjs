@@ -32,7 +32,7 @@ test("format catalog is normalized without discarding backend capabilities", asy
           supports_hashing: true, candidate_search: true, supports_hashlist: true,
           hashlist_target_limit: 128, candidate_limit: 250000 },
         { name: "bcrypt", mode: "adaptive", label: "bcrypt",
-          supports_hashing: false, identifiable: true, candidate_search: true, supports_hashlist: true,
+          supports_hashing: false, identifiable: false, candidate_search: true, supports_hashlist: true,
           hashlist_target_limit: 128, candidate_limit: 128 },
         { name: "yescrypt", mode: "identify", label: "yescrypt",
           supports_hashing: false, identifiable: true, candidate_search: false,
@@ -51,7 +51,7 @@ test("format catalog is normalized without discarding backend capabilities", asy
   assert.equal(result.formats[1].hashlist_target_limit, 128);
   assert.equal(result.formats[1].candidate_limit, 250000);
   assert.equal(result.formats[2].supports_hashing, false);
-  assert.equal(result.formats[2].identifiable, true);
+  assert.equal(result.formats[2].identifiable, false);
   assert.equal(result.formats[2].supports_hashlist, true);
   assert.equal(result.formats[2].hashlist_target_limit, 128);
   assert.equal(result.formats[2].candidate_limit, 128);
