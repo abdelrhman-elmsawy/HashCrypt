@@ -1594,10 +1594,10 @@ mod tests {
         assert_eq!(list.matches.len(), 1);
         assert_eq!(list.matches[0].candidate, "hashcrypt-scrypt-vector");
 
-        let brute = search_bruteforce("scrypt", target, "ab", 1, 1, 2).unwrap();
-        assert_eq!(brute.matches.len(), 0);
-        let short_target = "$scrypt$ln=10,r=1,p=1$c2FsdA$G7fXy0mQZs5e3G9V3Y3H5xQf1mQ=";
-        let _ = short_target;
+        let brute_target = "$scrypt$ln=10,r=1,p=1$c2FsdDEyMzQ1$BSxFGPtEmGnWAabMpfTrt0NB0gIAwznAhIvajnDze1Q";
+        let brute = search_bruteforce("scrypt", brute_target, "ab", 1, 1, 2).unwrap();
+        assert_eq!(brute.matches.len(), 1);
+        assert_eq!(brute.matches[0].candidate, "a");
     }
 
     #[test]
