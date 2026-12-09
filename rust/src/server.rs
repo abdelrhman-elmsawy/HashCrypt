@@ -953,6 +953,62 @@ fn candidate_fingerprint(candidates: &[String]) -> Result<String, String> {
 
 const JOB_CHECKPOINT_VERSION: u8 = 1;
 
+fn validate_hashlist_checkpoint(
+    checkpoint: &JobCheckpoint,
+    candidates: &[String],
+) -> Result<(), (StatusCode, String)> {
+    if checkpoint.salt.is_some() || checkpoint.matched.is_some() {
+        return Err((StatusCode::BAD_REQUEST,
+            "hashlist checkpoints cannot contain a single-target salt or match".to_string()));
+    }
+    let data: HashlistCheckpointData = serde_json::from_str(&checkpoint.target)
+        .map_err(|_| (StatusCode::BAD_REQUEST, "hashlist checkpoint target metadata is invalid".to_string()))?;
+    verify_hashlist_targets(&data.targets, candidates.len())?;
+    let encoded_targets = data.targets.iter()
+        .map(|item| format!("{}:{}", item.algorithm, item.target))
+        .collect::<Vec<_>>().join("\n");
+    let parsed_targets = hashcrypt_rs::parse_hashlist(&encoded_targets, None)
+        .map_err(|_| (StatusCode::BAD_REQUEST, "hashlist checkpoint contains an invalid target".to_string()))?;
+    if parsed_targets != data.targets {
+        return Err((StatusCode::BAD_REQUEST,
+            "hashlist checkpoint targets are not canonical or contain duplicates".to_string()));
+    }
+    if checkpoint.found {
+        if data.matches.len() != data.targets.len() {
+            return Err((StatusCode::BAD_REQUEST,
+                "hashlist checkpoint match flag is inconsistent".to_string()));
+        }
+        return Err((StatusCode::CONFLICT,
+            "all hashlist targets were already matched; inspect the completed job instead of resuming it".to_string()));
+    }
+    if data.matches.len() >= data.targets.len() {
+        return Err((StatusCode::BAD_REQUEST,
+            "hashlist checkpoint match count is inconsistent".to_string()));
+    }
+    let mut matched_keys = std::collections::HashSet::new();
+    for item in &data.matches {
+        if item.candidate_index >= checkpoint.next_index
+            || item.candidate_index >= candidates.len()
+            || !data.targets.iter().any(|target|
+                target.algorithm == item.algorithm && target.target == item.target)
+            || !matched_keys.insert((item.algorithm.clone(), item.target.clone())) {
+            return Err((StatusCode::BAD_REQUEST,
+                "hashlist checkpoint match metadata is inconsistent".to_string()));
+        }
+        let target = hashcrypt_rs::HashTarget {
+            algorithm: item.algorithm.clone(), target: item.target.clone(),
+        };
+        let candidate = candidates[item.candidate_index].clone();
+        let verified = hashcrypt_rs::search_hashlist(&[target], &[candidate])
+            .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+        if verified.matches.is_empty() {
+            return Err((StatusCode::BAD_REQUEST,
+                "hashlist checkpoint contains a match that does not verify".to_string()));
+        }
+    }
+    Ok(())
+}
+
 fn validate_checkpoint(
     checkpoint: &JobCheckpoint,
     candidates: &[String],
@@ -970,6 +1026,9 @@ fn validate_checkpoint(
     if checkpoint.candidate_fingerprint != supplied_fingerprint {
         return Err((StatusCode::BAD_REQUEST,
             "checkpoint does not match the supplied ordered candidate list".to_string()));
+    }
+    if checkpoint.algorithm == "hashlist" {
+        return validate_hashlist_checkpoint(checkpoint, candidates);
     }
     if checkpoint.found && checkpoint.matched.is_none() {
         return Err((StatusCode::CONFLICT,
