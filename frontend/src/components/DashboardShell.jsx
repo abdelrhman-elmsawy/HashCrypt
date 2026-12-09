@@ -3,8 +3,9 @@ import AuditJobs from "./AuditJobs.jsx";
 import AuditHistory from "./AuditHistory.jsx";
 import Wordlists from "./Wordlists.jsx";
 import MutationWorkspace from "./MutationWorkspace.jsx";
-import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2, Sparkles } from "lucide-react";
-const navigation = [{ label: "Overview", icon: Gauge, active: true, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Mutation", icon: Sparkles, href: "#mutation" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }, { label: "Changelog", icon: History, href: "/changelog" }];
+import Analytics from "./Analytics.jsx";
+import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2, Sparkles, BarChart3 } from "lucide-react";
+const navigation = [{ label: "Overview", icon: Gauge, active: true, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Mutation", icon: Sparkles, href: "#mutation" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }, { label: "Analytics", icon: BarChart3, href: "#analytics" }, { label: "Changelog", icon: History, href: "/changelog" }];
 export default function DashboardShell() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const mobileNavTriggerRef = useRef(null);
@@ -81,6 +82,7 @@ export default function DashboardShell() {
           {data.loading ? <p className="empty-state">Reading backend capabilities…</p> : data.error || !data.capabilities ? <p className="empty-state">Capabilities will appear when the API is connected.</p> : <div className="capability-list">{Object.entries(data.capabilities).map(([name, enabled]) => <div className="capability-row" key={name}><span>{name.replaceAll("_", " ")}</span>{enabled ? <CheckCircle2 size={16} className="capability-on" /> : <span className="capability-off">Not supported</span>}</div>)}</div>}
           <div className="quick-card"><h3>Read-only integration</h3><p>This milestone reads the server-authoritative format catalog and job snapshots. No job actions are triggered from this screen.</p></div>
         </div></section></div>
+        <Analytics adapter={adapter} backend={data.backend} connectionLoading={data.loading} />
         <AuditJobs adapter={adapter} jobs={data.jobs} capabilities={data.capabilities} loading={data.loading} error={data.error} onRefresh={load} wordlist={wordlist} candidateTransfer={candidateTransfer} />
         <section className="analysis-section" id="hash-analysis" aria-labelledby="analysis-heading">
           <div className="section-heading"><div><div className="eyebrow">TOOLS</div><h2 id="analysis-heading">Hash analysis</h2><p>Identify a digest format or calculate a digest using the connected backend.</p></div></div>
