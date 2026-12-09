@@ -337,6 +337,8 @@ struct JobCreatedResponse {
     id: String,
     status: JobStatus,
     total_candidates: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target_count: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1435,6 +1437,7 @@ async fn insert_job(
     let sequence = NEXT_JOB_ID.fetch_add(1, Ordering::Relaxed);
     let id = format!("hc-{epoch_nanos}-{sequence}");
     let total_candidates = candidates.len();
+    let target_count = if targets.is_empty() { None } else { Some(targets.len()) };
     let all_hashlist_targets_matched = !targets.is_empty() && matches.len() == targets.len();
     let status = if matched.is_some() || all_hashlist_targets_matched || next_index >= total_candidates {
         JobStatus::Completed
@@ -1471,7 +1474,7 @@ async fn insert_job(
     if status == JobStatus::Queued {
         tokio::spawn(run_job(id.clone()));
     }
-    Ok(JobCreatedResponse { id, status, total_candidates })
+    Ok(JobCreatedResponse { id, status, total_candidates, target_count })
 }
 
 async fn create_job(
