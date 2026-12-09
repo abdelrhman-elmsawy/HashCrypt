@@ -119,6 +119,7 @@
             ...item,
             label: typeof item.label === "string" && item.label ? item.label : item.name,
             supports_hashing: item.supports_hashing === true,
+            identifiable: item.identifiable === true,
             candidate_search: item.candidate_search === true,
             supports_hashlist: item.supports_hashlist === true,
             hashlist_target_limit: Number.isInteger(item.hashlist_target_limit) && item.hashlist_target_limit > 0
