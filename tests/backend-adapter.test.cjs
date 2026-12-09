@@ -396,6 +396,40 @@ test("history unlock tokens stay in memory and gate plaintext reads and exports"
   assert.equal(calls[3].init.headers["X-HashCrypt-Unlock-Token"], "a".repeat(64));
 });
 
+test("loads validated versioned audit reports for the selected backend", async () => {
+  const calls = [];
+  const adapter = createBackendAdapter({
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          api_version: 1, backend: "rust",
+          report: {
+            days: 7, from: "2026-12-03", to: "2026-12-09",
+            algorithms: [{
+              algorithm: "sha256", passes: 2, recovered: 1, failed: 1,
+              attempts: 12, success_rate: 50, average_elapsed: 0.5,
+              average_rate: 12, peak_rate: 20
+            }],
+            daily: Array.from({ length: 7 }, (_, index) => ({
+              day: "2026-12-0" + (3 + index), passes: index === 6 ? 2 : 0,
+              recovered: index === 6 ? 1 : 0, failed: index === 6 ? 1 : 0,
+              attempts: index === 6 ? 12 : 0
+            }))
+          }
+        })
+      };
+    }
+  });
+  const result = await adapter.getReports(7, "rust");
+  assert.equal(calls[0], "/api/v1/reports?days=7");
+  assert.equal(result.backend, "rust");
+  assert.equal(result.report.algorithms[0].success_rate, 50);
+  assert.equal(result.report.daily.length, 7);
+  await assert.rejects(() => adapter.getReports(14, "rust"), /7, 30, or 90/);
+});
+
 test("exports bounded versioned audit history without sensitive columns", async () => {
   const calls = [];
   const adapter = createBackendAdapter({
