@@ -117,3 +117,14 @@ All P0 engineering gates are verified for the published Python-led portable rele
 - Added Rust audit-history assertions for aggregate stats, safe default JSON export fields, redaction of private metadata, and plaintext inclusion only after a valid unlock.
 - CI run [48227509174](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48227509174) passed all 11/11 jobs, including Rust tests on Ubuntu and Windows, Python 3.9–3.13, Windows compatibility, Astro desktop/mobile browser tests, and source/wheel distribution builds.
 - The API contract now documents live job metrics and the distinction between current-process jobs and persisted interrupted snapshots. Remote Rust hosting remains **NOT READY**; preserve loopback-only binding until the documented TLS/proxy trust, identity/authorization, rate-limit, and operational gates are implemented and tested.
+
+## Integration continuation — 2026-12-09 (accessibility, validation, and CI 1720)
+
+- Mobile navigation now restores keyboard focus to its menu trigger when dismissed with Escape; the browser test verifies the Escape behavior and correctly leaves focus on the destination after normal in-page navigation.
+- Backend connection-state changes are announced through a polite, atomic live region. Regression coverage checks the announcement attributes.
+- Responsive browser coverage now checks for horizontal overflow at 320, 390, and 640 CSS-pixel viewport widths.
+- Wordlist upload tests cover the 10 MiB file limit, 4 KiB entry limit, and malformed UTF-8. Invalid UTF-8 now produces a readable validation message rather than a raw decoder exception.
+- Audit JSON/CSV download cleanup now delays Blob URL revocation to avoid interrupting downloads on mobile browsers.
+- CI run [48230458009](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48230458009) passed all 11/11 jobs on the current main integration state: Rust tests on Ubuntu and Windows, Python 3.9–3.13, Windows compatibility, Astro build and desktop/mobile Playwright tests, and source/wheel distribution builds. No new release was published by this run.
+- Remaining frontend work is broader full-workflow accessibility and responsive/error-path coverage, including theme persistence and backend adapter fallbacks. Flask remains the default full-featured dashboard; the Astro migration is not complete.
+- Rust remote hosting remains **NOT READY**. Keep the API loopback-only until the separately documented TLS/reverse-proxy trust, identity/authorization, rate-limit, and operational gates are reviewed and tested.
