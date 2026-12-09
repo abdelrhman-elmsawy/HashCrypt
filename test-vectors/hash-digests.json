@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Shared known-answer vectors for raw UTF-8 digests, explicit pass/salt concatenation, adaptive hashes, and Passlib PBKDF2 MCF. Passwords and salts are synthetic test values.",
+  "description": "Shared known-answer vectors for raw UTF-8 digests, explicit pass/salt concatenation, adaptive hashes, and encoded candidate-search formats supported by both Python and Rust. Passwords and salts are synthetic test values.",
   "raw": [
     {
       "algorithm": "md4",
@@ -175,6 +175,46 @@
       "algorithm": "pbkdf2_sha512",
       "password": "hashcrypt-format-test",
       "target": "$pbkdf2-sha512$1000$c2FsdDEyMzQ$NaPv1mfBEhpHBaX/hzwk59nkKoI/AONGLMRWDKohJZ4NOecxqitMcf3dH.nXCro2JIbteA7N/tWRDlkwJxLV7Q"
+    },
+    {
+      "algorithm": "joomla_md5",
+      "password": "hashcrypt-format-test",
+      "target": "36a89990d69a74f4014f4a66aef98db1:Salt1234"
+    },
+    {
+      "algorithm": "django_sha1",
+      "password": "hashcrypt-format-test",
+      "target": "sha1$Salt1234$73155427a3aa9572fc2557047de91a20893cbbc8"
+    },
+    {
+      "algorithm": "django_pbkdf2_sha256",
+      "password": "hashcrypt-format-test",
+      "target": "pbkdf2_sha256$1000$Salt1234$ftibmkXM6CP30py1wXIyMB/oTjiskH2NMMZn6UxhxPU="
+    },
+    {
+      "algorithm": "django_pbkdf2_sha1",
+      "password": "hashcrypt-format-test",
+      "target": "pbkdf2_sha1$1000$Salt1234$uWVbLQ093BOuYOCbh+30ihI9IzQ="
+    },
+    {
+      "algorithm": "drupal7",
+      "password": "hashcrypt-format-test",
+      "target": "$S$5salt12341zDM9SJXzT3my1FDohdKj5WkfpDpl0yrQ96sinG0B3T"
+    },
+    {
+      "algorithm": "aspnet_identity_v3",
+      "password": "hashcrypt-format-test",
+      "target": "AQAAAAEAAAPoAAAAEEhhc2hDcnlwdFNhbHQxMjO6y5SEl23lKdA1frSVGXJmz5pbvzTJYWxwkZB4AnbUWg=="
+    },
+    {
+      "algorithm": "netntlmv2",
+      "password": "Password",
+      "target": "User::Domain:0123456789abcdef:68cd0ab851e51c96aabc927bebef6a1c:01010000000000000000000000000000aaaaaaaaaaaaaaaa0000000002000c0044006f006d00610069006e0001000c005300650072007600650072000000000000000000"
+    },
+    {
+      "algorithm": "wpa_pmkid",
+      "password": "hashcrypt-wifi-pass",
+      "target": "WPA*01*2b46bb847fd1e6e36097230ca2e81c30*001122334455*66778899aabb*486173684372797074***"
     }
   ]
 }
