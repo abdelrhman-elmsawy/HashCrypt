@@ -3587,6 +3587,20 @@ def t_history_unlock_api():
             )
             check("revoked Python history sessions cannot retrieve plaintext",
                   after_lock.status_code == 401)
+
+            re_unlocked = client.post("/api/v1/history/unlock", json={
+                "passphrase": passphrase,
+            }, headers=origin)
+            expiring_token = (re_unlocked.get_json() or {}).get("session_token")
+            if expiring_token:
+                with webapp._history_unlock_lock:
+                    webapp._history_unlock_sessions[expiring_token]["expires_at"] = time.monotonic() - 1
+            expired = client.get(
+                "/api/v1/history?include_plaintext=true",
+                headers={"X-HashCrypt-Unlock-Token": expiring_token or ""},
+            )
+            check("expired Python history sessions cannot retrieve plaintext",
+                  re_unlocked.status_code == 200 and expired.status_code == 401)
         finally:
             if token:
                 webapp._revoke_history_unlock_session(token)
