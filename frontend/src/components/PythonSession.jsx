@@ -240,7 +240,7 @@ export default function PythonSession({ adapter, backend }) {
             <div className="python-keyspace-fields">
               <div><label htmlFor="python-session-min-length">Minimum length</label><input id="python-session-min-length" type="number" min="1" max="8" value={startMinLength} onChange={(event) => setStartMinLength(Number(event.target.value))} /></div>
               <div><label htmlFor="python-session-max-length">Maximum length</label><input id="python-session-max-length" type="number" min="1" max="8" value={startMaxLength} onChange={(event) => setStartMaxLength(Number(event.target.value))} /></div>
-              <div><label htmlFor="python-session-candidate-budget">Candidate budget</label><input id="python-session-candidate-budget" type="number" min="1" max="10000000" step="100000" value={startCandidateBudget} onChange={(event) => setStartCandidateBudget(Number(event.target.value))} /></div>
+              <div><label htmlFor="python-session-candidate-budget">Candidate budget</label><input id="python-session-candidate-budget" type="number" min="1" max="10000000" step="1" value={startCandidateBudget} onChange={(event) => setStartCandidateBudget(Number(event.target.value))} /></div>
             </div>
             <div className="python-keyspace-preview" role="status" aria-live="polite" aria-atomic="true">
               <div><strong>{bruteForceEstimate.state}</strong><span>{bruteForceEstimate.total === null ? "—" : bruteForceEstimate.total.toLocaleString() + " candidates"}</span></div>
