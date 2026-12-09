@@ -682,18 +682,44 @@ fn no_store_headers() -> HeaderMap {
 }
 
 
+fn job_target_count(job: &JobRecord) -> usize {
+    if job.targets.is_empty() { 1 } else { job.targets.len() }
+}
+
+fn job_match_count(job: &JobRecord) -> usize {
+    if job.targets.is_empty() {
+        usize::from(job.matched.is_some())
+    } else {
+        job.matches.len()
+    }
+}
+
 fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
+    let (target, found, matched) = if job.targets.is_empty() {
+        (job.target.clone(), job.matched.is_some(), job.matched.clone())
+    } else {
+        let data = HashlistCheckpointData {
+            targets: job.targets.clone(),
+            matches: job.matches.iter().map(|item| HashlistCheckpointMatch {
+                algorithm: item.algorithm.clone(),
+                target: item.target.clone(),
+                candidate_index: item.candidate_index,
+            }).collect(),
+        };
+        (serde_json::to_string(&data).map_err(|error| error.to_string())?,
+         job.matches.len() == job.targets.len(), None)
+    };
     Ok(JobCheckpoint {
         version: JOB_CHECKPOINT_VERSION,
         algorithm: job.algorithm.clone(),
-        target: job.target.clone(),
+        target,
         salt: job.salt.clone(),
         next_index: job.next_index,
         total_candidates: job.candidates.len(),
         attempts: job.attempts,
         candidate_fingerprint: candidate_fingerprint(&job.candidates)?,
-        found: job.matched.is_some(),
-        matched: job.matched.clone(),
+        found,
+        matched,
     })
 }
 
@@ -716,7 +742,8 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
         crate::db::save_job_snapshot_with_audit(
             &connection, &id, status, &job.algorithm, &job.target,
-            job.candidates.len(), job.next_index, job.attempts, job.matched.is_some(),
+            job.candidates.len(), job.next_index, job.attempts,
+            job.matched.is_some() || !job.matches.is_empty(),
             &checkpoint_json, job.error.as_deref(), job.elapsed_sec,
         ).map_err(|error| error.to_string())
     }).await.map_err(|error| error.to_string())?
