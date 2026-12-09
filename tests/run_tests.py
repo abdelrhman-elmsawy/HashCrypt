@@ -3560,6 +3560,7 @@ def t_history_unlock_api():
             check("Python history unlock returns a short-lived memory session",
                   unlocked.status_code == 200
                   and unlocked.headers.get("Cache-Control", "").find("no-store") >= 0
+                  and unlocked.headers.get("X-Content-Type-Options") == "nosniff"
                   and unlock_payload.get("unlocked") is True
                   and unlock_payload.get("expires_in_seconds") == 900
                   and isinstance(token, str) and len(token) >= 32)
@@ -3572,6 +3573,7 @@ def t_history_unlock_api():
             check("Python v1 history decrypts plaintext only with explicit opt-in",
                   history.status_code == 200
                   and history.headers.get("Cache-Control", "").find("no-store") >= 0
+                  and history.headers.get("X-Content-Type-Options") == "nosniff"
                   and history_row.get("plaintext") == "session-unlocked-value")
 
             exported = client.get(
@@ -3580,6 +3582,8 @@ def t_history_unlock_api():
             export_row = (exported.get_json() or {}).get("history", [{}])[0]
             check("Python v1 export shares the unlock session and explicit plaintext opt-in",
                   exported.status_code == 200
+                  and exported.headers.get("Cache-Control", "").find("no-store") >= 0
+                  and exported.headers.get("X-Content-Type-Options") == "nosniff"
                   and export_row.get("plaintext") == "session-unlocked-value")
 
             locked_again = client.post(
@@ -3587,6 +3591,8 @@ def t_history_unlock_api():
             )
             check("Python history lock revokes the in-memory session",
                   locked_again.status_code == 200
+                  and locked_again.headers.get("Cache-Control", "").find("no-store") >= 0
+                  and locked_again.headers.get("X-Content-Type-Options") == "nosniff"
                   and locked_again.get_json().get("locked") is True)
             after_lock = client.get(
                 "/api/v1/history?include_plaintext=true", headers=headers,

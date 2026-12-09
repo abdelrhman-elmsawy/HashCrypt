@@ -681,6 +681,7 @@ async fn history_passphrase_for_request(
 fn no_store_headers() -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    headers.insert("x-content-type-options", axum::http::HeaderValue::from_static("nosniff"));
     headers
 }
 
@@ -3250,6 +3251,7 @@ mod tests {
         ).await.unwrap();
         assert_eq!(unlocked.status(), StatusCode::OK);
         assert_eq!(unlocked.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        assert_eq!(unlocked.headers().get("x-content-type-options").unwrap(), "nosniff");
         let body = to_bytes(unlocked.into_body(), usize::MAX).await.unwrap();
         let unlocked_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(unlocked_json["unlocked"], true);
@@ -3263,6 +3265,7 @@ mod tests {
         ).await.unwrap();
         assert_eq!(history.status(), StatusCode::OK);
         assert_eq!(history.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        assert_eq!(history.headers().get("x-content-type-options").unwrap(), "nosniff");
         let body = to_bytes(history.into_body(), usize::MAX).await.unwrap();
         let history_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(history_json["history"][0]["plaintext"], "secret-recovered-value");
@@ -3274,6 +3277,8 @@ mod tests {
                 .body(Body::empty()).unwrap()
         ).await.unwrap();
         assert_eq!(exported.status(), StatusCode::OK);
+        assert_eq!(exported.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        assert_eq!(exported.headers().get("x-content-type-options").unwrap(), "nosniff");
         let body = to_bytes(exported.into_body(), usize::MAX).await.unwrap();
         let export_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(export_json["api_version"], 1);
@@ -3289,6 +3294,8 @@ mod tests {
                 .body(Body::empty()).unwrap()
         ).await.unwrap();
         assert_eq!(locked_again.status(), StatusCode::OK);
+        assert_eq!(locked_again.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        assert_eq!(locked_again.headers().get("x-content-type-options").unwrap(), "nosniff");
         let after_lock = router().oneshot(
             Request::builder()
                 .uri("/api/v1/history?include_plaintext=true")
