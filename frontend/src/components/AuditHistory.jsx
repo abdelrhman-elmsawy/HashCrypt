@@ -116,10 +116,10 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
         if (/^[\t\r\n ]*[=+\-@]/.test(text)) text = "'" + text;
         return '"' + text.replaceAll('"', '""') + '"';
       };
-      const csv = "\\uFEFF" + [
+      const csv = "\uFEFF" + [
         columns.map(cell).join(","),
         ...payload.history.map((row) => columns.map((column) => cell(row[column])).join(","))
-      ].join("\\r\\n");
+      ].join("\r\n");
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
