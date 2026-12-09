@@ -184,7 +184,8 @@ export default function PythonSession({ adapter, backend }) {
           max_candidates: startCandidateBudget,
           threads: startThreads,
           rules: startRules,
-          salt: startSalt || undefined
+          salt: startSalt || undefined,
+          salt_pos: startSaltPosition
         });
         setNotice("Python audit session started.");
       }
@@ -298,7 +299,7 @@ export default function PythonSession({ adapter, backend }) {
           </select>
                     <label htmlFor="python-session-salt">External salt <span className="optional-label">Only for a supported single salted format</span></label>
           <input id="python-session-salt" value={startSalt} onChange={(event) => setStartSalt(event.target.value)} maxLength={256} placeholder="Optional salt" />
-          {startMode === "hashlist" && <><label htmlFor="python-session-salt-position">Salt position</label><select id="python-session-salt-position" value={startSaltPosition} onChange={(event) => setStartSaltPosition(event.target.value)}><option value="append">Append to candidate</option><option value="prepend">Prepend to candidate</option></select></>}
+          <label htmlFor="python-session-salt-position">Salt position</label><select id="python-session-salt-position" value={startSaltPosition} onChange={(event) => setStartSaltPosition(event.target.value)}><option value="append">Append to candidate</option><option value="prepend">Prepend to candidate</option></select>
           <p className="tool-disclaimer">Only start audits for hashes and candidate lists you own or are explicitly authorized to test. Inputs must be saved in the backend library. Hashlist mode supports mixed formats; salted hashlist mode requires one selected compatible format.</p>
           <button className="refresh-button" type="submit" disabled={!!busy || (startMode === "single" ? (!startHash.trim() || (!selectedWordlistId && !startCharset) ||
             !Number.isInteger(startMinLength) || !Number.isInteger(startMaxLength) ||

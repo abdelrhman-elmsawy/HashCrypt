@@ -462,6 +462,7 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
   await panel.getByLabel("Maximum length").fill("3");
   await panel.getByLabel("Candidate budget").fill("6");
   await panel.getByLabel("Worker limit").fill("2");
+  await panel.getByLabel("Salt position").selectOption("prepend");
   await panel.getByLabel("Dictionary mutation rules").selectOption(["capitalize", "append-digits"]);
   await panel.getByRole("button", { name: "Auto-fit lengths" }).click();
   await expect(panel.getByLabel("Maximum length")).toHaveValue("2");
@@ -471,6 +472,7 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
     hash: "a".repeat(32), algorithm: "sha256", charset: "ab",
     threads: 2, min_length: 1, max_length: 2,
     max_candidates: 6, rules: ["capitalize", "append-digits"],
+    salt_pos: "prepend",
     wordlist_id: "0123456789abcdef0123456789abcdef"
   });
   await expect(panel.getByText("Python audit session started.")).toBeVisible();

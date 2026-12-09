@@ -393,6 +393,9 @@
             (typeof options.algorithm !== "string" || options.algorithm.length > 64)) {
           throw new TypeError("algorithm must be a string of at most 64 characters");
         }
+        if (options.salt_pos !== undefined && !["append", "prepend"].includes(options.salt_pos)) {
+          throw new TypeError("salt_pos must be append or prepend");
+        }
         if (options.wordlist_id !== undefined &&
             (typeof options.wordlist_id !== "string" || !/^[a-f0-9]{32}$/i.test(options.wordlist_id))) {
           throw new TypeError("wordlist_id must be a saved wordlist identifier");
@@ -429,7 +432,8 @@
           min_length: minLength,
           max_length: maxLength,
           max_candidates: integerOptions.max_candidates[0],
-          rules: options.rules ?? []
+          rules: options.rules ?? [],
+          salt_pos: options.salt_pos ?? "append"
         };
         if (options.wordlist_id) body.wordlist_id = options.wordlist_id;
         if (options.salt) body.salt = options.salt;
