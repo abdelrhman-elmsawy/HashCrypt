@@ -136,7 +136,9 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
     let body = { api_version: 1, backend: "rust", capabilities, jobs: [] };
-    if (url.endsWith("/api/v1/jobs") && init.method === "POST") {
+    if (url.endsWith("/api/v1/jobs/hashlist") && init.method === "POST") {
+      body = { id: "job-hashlist", status: "queued", total_candidates: 3, target_count: 2 };
+    } else if (url.endsWith("/api/v1/jobs") && init.method === "POST") {
       body = { id: "job-1", status: "queued", total_candidates: 2 };
     } else if (url.endsWith("/api/v1/jobs/job-1")) {
       body = { id: "job-1", status: "running", algorithm: "sha256", next_index: 1, total_candidates: 2 };
@@ -165,6 +167,25 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
   assert.equal(created.id, "job-1");
   assert.deepEqual(created.progress, { completed: 0, total: 2, percent: 0 });
   assert.equal(created.backend, "rust");
+  const hashlistJob = await adapter.createHashlistJob({
+    hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    default_algorithm: "sha256"
+  });
+  assert.equal(hashlistJob.id, "job-hashlist");
+  assert.equal(hashlistJob.algorithm, "hashlist");
+  assert.equal(hashlistJob.target_count, 2);
+  assert.equal(hashlistJob.matched_count, 0);
+  const hashlistCall = calls.find((call) => call.url.endsWith("/api/v1/jobs/hashlist"));
+  assert.deepEqual(JSON.parse(hashlistCall.init.body), {
+    hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    default_algorithm: "sha256"
+  });
+  await assert.rejects(adapter.createHashlistJob({
+    hashlist_wordlist_id: "../../outside",
+    wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }), /saved wordlist identifiers/);
   const detail = await adapter.getJob("job-1");
   assert.equal(detail.status, "running");
   assert.deepEqual(detail.progress, { completed: 1, total: 2, percent: 50 });
@@ -184,6 +205,10 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
   await assert.rejects(pythonAdapter.createJob({
     algorithm: "sha256", target: "abc", candidates: ["one"]
   }), /does not support v1 job creation/);
+  await assert.rejects(pythonAdapter.createHashlistJob({
+    hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }), /does not support Rust hashlist job creation/);
   await assert.rejects(pythonAdapter.controlJob("job-1", "pause"), /does not support v1 job pause/);
   await assert.rejects(pythonAdapter.getJob("job-1"), /does not support v1 individual job reads/);
 });
