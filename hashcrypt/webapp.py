@@ -2113,6 +2113,7 @@ else:
                 "supports_hashing": (
                     name not in cracker.ADAPTIVE_ALGOS and name != "lm"
                 ),
+                "identifiable": name not in cracker.SALTED_ALGORITHMS,
                 "candidate_search": True,
                 "supports_hashlist": name not in cracker.ADAPTIVE_ALGOS,
                 "hashlist_target_limit": (
@@ -2128,6 +2129,31 @@ else:
                 item["base_algorithm"] = base_algorithm
                 item["salt_position"] = position
             formats.append(item)
+        # Recognition-only signatures are listed explicitly so clients can
+        # distinguish identification from candidate verification or hashing.
+        identification_only = (
+            ("yescrypt", "yescrypt", "encoded"),
+            ("kerberos5_tgs_rep", "Kerberos 5 TGS-REP", "kerberos"),
+            ("kerberos5_as_rep", "Kerberos 5 AS-REP", "kerberos"),
+            ("apr1", "Apache APR1", "encoded"),
+            ("scram_sha256", "SCRAM-SHA-256", "encoded"),
+            ("ms_cache2", "MS Cache 2 (DCC2)", "windows"),
+            ("mysql41", "MySQL 4.1+", "mysql"),
+            ("ntlm_hash_pair", "NTLM hash pair", "windows"),
+        )
+        for name, label, family in identification_only:
+            formats.append({
+                "name": name,
+                "label": label,
+                "family": family,
+                "mode": "identify",
+                "supports_hashing": False,
+                "identifiable": True,
+                "candidate_search": False,
+                "supports_hashlist": False,
+                "hashlist_target_limit": None,
+                "candidate_limit": None,
+            })
         return jsonify(
             version=__version__,
             backend="python",
