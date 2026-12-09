@@ -91,7 +91,8 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      // Give mobile browsers time to begin consuming the Blob before revoking it.
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Audit history export failed.");
       if (cause?.status === 401) {
@@ -128,7 +129,8 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      // Give mobile browsers time to begin consuming the Blob before revoking it.
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Audit history CSV export failed.");
       if (cause?.status === 401) {
