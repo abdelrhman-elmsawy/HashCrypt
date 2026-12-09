@@ -2726,6 +2726,29 @@ mod tests {
         ).await.unwrap();
         assert_eq!(after_lock.status(), StatusCode::UNAUTHORIZED);
 
+        let re_unlocked = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/history/unlock")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({"passphrase":passphrase}).to_string()))
+                .unwrap()
+        ).await.unwrap();
+        assert_eq!(re_unlocked.status(), StatusCode::OK);
+        let body = to_bytes(re_unlocked.into_body(), usize::MAX).await.unwrap();
+        let re_unlocked_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let expiring_token = re_unlocked_json["session_token"].as_str().unwrap().to_string();
+        {
+            let mut sessions = history_unlock_sessions().lock().await;
+            let session = sessions.get_mut(&expiring_token).expect("new unlock session is registered");
+            session.expires_at = Instant::now() - Duration::from_secs(1);
+        }
+        let expired = router().oneshot(
+            Request::builder()
+                .uri("/api/v1/history?include_plaintext=true")
+                .header("x-hashcrypt-unlock-token", &expiring_token)
+                .body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(expired.status(), StatusCode::UNAUTHORIZED);
+
         if let Some(value) = previous {
             std::env::set_var("HASHCRYPT_DATA_DIR", value);
         } else {
