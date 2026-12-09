@@ -602,7 +602,7 @@ test("opens the canonical project changelog from the Astro dashboard", async ({ 
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Changelog" })).toBeVisible();
   await page.getByRole("link", { name: "Changelog" }).click();
-  await expect(page).toHaveURL(/\\/changelog\\/$|\\/changelog$/);
+  await expect(page).toHaveURL(/\/changelog\/?$/);
   await expect(page).toHaveTitle(/Changelog/);
   await expect(page.getByRole("heading", { name: "Changelog" })).toBeVisible();
   await expect(page.locator(".changelog-content")).toContainText("2.4.0");
