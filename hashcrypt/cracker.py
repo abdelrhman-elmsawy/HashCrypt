@@ -90,7 +90,7 @@ EXTENDED_ALGOS = {
     "md5crypt", "sha256crypt", "pbkdf2_sha1", "pbkdf2_sha256",
     "pbkdf2_sha512", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
     "django_sha1", "joomla_md5", "scrypt", "argon2", "drupal7",
-    "aspnet_identity_v3", "netntlmv2", "netntlmv1", "wpa_pmkid",
+    "aspnet_identity_v3", "netntlmv2", "netntlmv1", "wpa_pmkid", "wpa_eapol",
 }
 ADAPTIVE_ALGOS = {"bcrypt", "sha512crypt", "phpass"} | EXTENDED_ALGOS
 SLOW_ALGOS = ADAPTIVE_ALGOS | {"lm"}
@@ -144,6 +144,7 @@ FRIENDLY_NAMES: dict[str, str] = {
     "netntlmv2": "NetNTLMv2",
     "netntlmv1": "NetNTLMv1",
     "wpa_pmkid": "WPA/WPA2 PMKID (22000)",
+    "wpa_eapol": "WPA EAPOL handshake (22000)",
     "crc32": "CRC32",
 }
 
@@ -221,6 +222,8 @@ def resolve_algorithm(name: str) -> str:
         "wpapmkid22000": "wpa_pmkid",
         "wpawpapmkid22000": "wpa_pmkid",
         "wpa": "wpa_pmkid",
+        "wpaeapol": "wpa_eapol",
+        "wpaeapol22000": "wpa_eapol",
     }
 
     key = aliases.get(compact)
@@ -681,6 +684,100 @@ def _verify_wpa_pmkid_candidate(candidate: str, target_hash: str) -> bool:
     return hmac.compare_digest(actual, expected_pmkid)
 
 
+def _wpa_eapol_target_parameters(target_hash: str):
+    """Parse a bounded Hashcat 22000 WPA*02 EAPOL record.
+
+    Candidate verification currently supports message-pair variants 0 and 2,
+    where the EAPOL frame carries the client SNonce.
+    """
+    if not isinstance(target_hash, str) or len(target_hash) > 16_384:
+        return None
+    parts = target_hash.split("*")
+    if len(parts) != 9 or parts[0] != "WPA" or parts[1] != "02":
+        return None
+    _, _, mic_hex, ap_hex, client_hex, ssid_hex, anonce_hex, eapol_hex, pair_hex = parts
+    if (len(mic_hex) != 32 or len(ap_hex) != 12 or len(client_hex) != 12
+            or not 2 <= len(ssid_hex) <= 64 or len(ssid_hex) % 2
+            or len(anonce_hex) != 64 or len(eapol_hex) < 198
+            or len(eapol_hex) > 8192 or len(eapol_hex) % 2
+            or len(pair_hex) != 2):
+        return None
+    if any(ch not in "0123456789abcdefABCDEF"
+           for ch in mic_hex + ap_hex + client_hex + ssid_hex
+           + anonce_hex + eapol_hex + pair_hex):
+        return None
+    try:
+        expected_mic = bytes.fromhex(mic_hex)
+        ap_mac = bytes.fromhex(ap_hex)
+        client_mac = bytes.fromhex(client_hex)
+        ssid = bytes.fromhex(ssid_hex)
+        anonce = bytes.fromhex(anonce_hex)
+        eapol = bytes.fromhex(eapol_hex)
+        message_pair = int(pair_hex, 16)
+    except ValueError:
+        return None
+
+    pair_type = message_pair & 0x07
+    if pair_type not in (0, 2):
+        return None
+    if (len(eapol) < 99 or eapol[0] not in (1, 2, 3) or eapol[1] != 3
+            or int.from_bytes(eapol[2:4], "big") != len(eapol) - 4
+            or eapol[4] not in (1, 2, 254)
+            or int.from_bytes(eapol[97:99], "big") != len(eapol) - 99):
+        return None
+    key_info = int.from_bytes(eapol[5:7], "big")
+    key_version = key_info & 0x07
+    if key_version not in (1, 2, 3) or not (key_info & 0x0008) or not (key_info & 0x0100):
+        return None
+    snonce = eapol[17:49]
+    if len(snonce) != 32 or not any(anonce) or not any(snonce):
+        return None
+    return expected_mic, ap_mac, client_mac, ssid, anonce, eapol, key_version
+
+
+def _verify_wpa_eapol_candidate(candidate: str, target_hash: str) -> bool:
+    parameters = _wpa_eapol_target_parameters(target_hash)
+    if parameters is None:
+        return False
+    expected_mic, ap_mac, client_mac, ssid, anonce, eapol, key_version = parameters
+    password = candidate.encode("utf-8", "surrogatepass")
+    if len(candidate) == 64 and re.fullmatch(r"[0-9a-fA-F]{64}", candidate):
+        pmk = bytes.fromhex(candidate)
+    elif 8 <= len(password) <= 63:
+        pmk = hashlib.pbkdf2_hmac("sha1", password, ssid, 4096, dklen=32)
+    else:
+        return False
+
+    snonce = eapol[17:49]
+    context = (
+        b"Pairwise key expansion\x00"
+        + min(ap_mac, client_mac) + max(ap_mac, client_mac)
+        + min(anonce, snonce) + max(anonce, snonce)
+    )
+    prf = hashlib.sha256 if key_version == 3 else hashlib.sha1
+    ptk = b"".join(
+        hmac.new(pmk, context + bytes((counter,)), prf).digest()
+        for counter in range(4)
+    )[:64]
+    kck = ptk[:16]
+    mic_input = bytearray(eapol)
+    mic_input[81:97] = bytes(16)
+    if key_version == 1:
+        actual_mic = hmac.new(kck, mic_input, hashlib.md5).digest()[:16]
+    elif key_version == 2:
+        actual_mic = hmac.new(kck, mic_input, hashlib.sha1).digest()[:16]
+    else:
+        try:
+            from cryptography.hazmat.primitives.cmac import CMAC
+            from cryptography.hazmat.primitives.ciphers import algorithms
+            cmac = CMAC(algorithms.AES(kck))
+            cmac.update(bytes(mic_input))
+            actual_mic = cmac.finalize()
+        except ImportError:
+            return False
+    return hmac.compare_digest(actual_mic, expected_mic)
+
+
 def _adaptive_handler(algorithm: str):
     """Load optional Passlib verifiers only when encoded formats are selected."""
     if algorithm not in _ADAPTIVE_HANDLERS:
@@ -761,6 +858,8 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
                 return _netntlmv1_target_parameters(target_hash) is not None
             if algorithm == "wpa_pmkid":
                 return _wpa_pmkid_target_parameters(target_hash) is not None
+            if algorithm == "wpa_eapol":
+                return _wpa_eapol_target_parameters(target_hash) is not None
             handler = _adaptive_handler(algorithm)
             try:
                 if not handler.identify(target_hash):
@@ -822,6 +921,8 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
         return _verify_netntlmv1_candidate(candidate, target_hash)
     if algorithm == "wpa_pmkid":
         return _verify_wpa_pmkid_candidate(candidate, target_hash)
+    if algorithm == "wpa_eapol":
+        return _verify_wpa_eapol_candidate(candidate, target_hash)
     if algorithm in ADAPTIVE_ALGOS:
         handler = _adaptive_handler(algorithm)
         try:
