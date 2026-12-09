@@ -366,7 +366,11 @@
               Number.isFinite(session.progress[key])) ||
             !["attempts", "elapsed_seconds", "rate_per_second"].every((key) =>
               Number.isFinite(session[key])) ||
-            (session.eta_seconds !== null && !Number.isFinite(session.eta_seconds))) {
+            (session.eta_seconds !== null && !Number.isFinite(session.eta_seconds)) ||
+            (session.target_count !== undefined &&
+              (!Number.isInteger(session.target_count) || session.target_count < 0)) ||
+            (session.match_count !== undefined &&
+              (!Number.isInteger(session.match_count) || session.match_count < 0))) {
           throw new Error("HashCrypt Python session response has an invalid shape");
         }
         return Object.freeze({
