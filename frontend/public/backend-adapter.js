@@ -335,6 +335,48 @@
         return historyUnlockTokens.has(backend);
       },
 
+      async getReports(days, backend) {
+        const selectedBackend = backend || (await readCapabilities()).backend;
+        if (selectedBackend !== "rust" && selectedBackend !== "python") {
+          throw new Error("Unsupported HashCrypt reports backend");
+        }
+        const period = days === undefined ? 30 : days;
+        if (![7, 30, 90].includes(period)) {
+          throw new TypeError("report period must be 7, 30, or 90 days");
+        }
+        const payload = await request("/api/v1/reports?days=" + period);
+        const report = payload && payload.report;
+        if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
+            !report || report.days !== period || typeof report.from !== "string" ||
+            typeof report.to !== "string" || !Array.isArray(report.algorithms) ||
+            !Array.isArray(report.daily) || report.daily.length !== period) {
+          throw new Error("HashCrypt audit reports response has an invalid shape");
+        }
+        const algorithms = report.algorithms.map((row) => {
+          if (!row || typeof row.algorithm !== "string" ||
+              !["passes", "recovered", "failed", "attempts"].every((key) => Number.isInteger(row[key])) ||
+              !["success_rate", "average_elapsed", "average_rate", "peak_rate"].every((key) =>
+                typeof row[key] === "number" && Number.isFinite(row[key]))) {
+            throw new Error("HashCrypt audit reports contain an invalid algorithm aggregate");
+          }
+          return Object.freeze({ ...row });
+        });
+        const daily = report.daily.map((row) => {
+          if (!row || typeof row.day !== "string" ||
+              !["passes", "recovered", "failed", "attempts"].every((key) => Number.isInteger(row[key]))) {
+            throw new Error("HashCrypt audit reports contain an invalid daily aggregate");
+          }
+          return Object.freeze({ ...row });
+        });
+        return Object.freeze({
+          backend: selectedBackend,
+          report: Object.freeze({
+            days: period, from: report.from, to: report.to,
+            algorithms: Object.freeze(algorithms), daily: Object.freeze(daily)
+          })
+        });
+      },
+
       async getHistory(filters, backend, includePlaintext) {
         const selectedBackend = backend || (await readCapabilities()).backend;
         if (selectedBackend !== "rust" && selectedBackend !== "python") {
