@@ -300,6 +300,15 @@ test("keeps the dashboard usable on a mobile viewport", async ({ page }) => {
   await expect(page.locator(".mobile-brand")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Backend capabilities" })).toBeVisible();
+
+  for (const width of [320, 390, 640]) {
+    await page.setViewportSize({ width, height: 844 });
+    const overflow = await page.evaluate(() => ({
+      document: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      body: document.body.scrollWidth > document.body.clientWidth
+    }));
+    expect(overflow, `unexpected horizontal page overflow at ${width}px`).toEqual({ document: false, body: false });
+  }
 });
 
 test("supports keyboard-operable mobile navigation and Escape dismissal", async ({ page }) => {
