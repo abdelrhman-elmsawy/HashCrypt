@@ -2623,11 +2623,39 @@ mod tests {
             Request::builder().uri("/api/v1/history").body(Body::empty()).unwrap()
         ).await.unwrap();
         assert_eq!(locked.status(), StatusCode::OK);
+        assert_eq!(locked.headers().get(CACHE_CONTROL).unwrap(), "no-store");
         let body = to_bytes(locked.into_body(), usize::MAX).await.unwrap();
         let locked_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let locked_row = &locked_json["history"][0];
         assert_eq!(locked_row["plaintext_encrypted"], true);
         assert!(locked_row.get("plaintext").is_none());
+        let stats = &locked_json["stats"];
+        assert_eq!(stats["sessions"], 1);
+        assert_eq!(stats["recovered"], 1);
+        assert_eq!(stats["attempts"], 1);
+        assert!((stats["average_elapsed"].as_f64().unwrap() - 0.01).abs() < 0.001);
+        assert_eq!(stats["best_rate"], 100.0);
+        assert_eq!(stats["wordlists_tracked"], 0);
+
+        let safe_export = router().oneshot(
+            Request::builder().uri("/api/v1/history/export").body(Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(safe_export.status(), StatusCode::OK);
+        assert_eq!(safe_export.headers().get(CACHE_CONTROL).unwrap(), "no-store");
+        let body = to_bytes(safe_export.into_body(), usize::MAX).await.unwrap();
+        let safe_export_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(safe_export_json["api_version"], 1);
+        assert_eq!(safe_export_json["backend"], "rust");
+        assert_eq!(safe_export_json["count"], 1);
+        assert!(safe_export_json["exported_at"].as_str().is_some_and(|value| !value.is_empty()));
+        assert_eq!(safe_export_json["filters"]["status"], "all");
+        assert_eq!(safe_export_json["history"].as_array().unwrap().len(), 1);
+        let safe_export_row = &safe_export_json["history"][0];
+        assert_eq!(safe_export_row["plaintext_encrypted"], true);
+        assert!(safe_export_row.get("plaintext").is_none());
+        assert!(safe_export_row.get("wordlist").is_none());
+        assert!(safe_export_row.get("salt_used").is_none());
+        assert!(safe_export_row.get("user_note").is_none());
 
         let no_session = router().oneshot(
             Request::builder().uri("/api/v1/history?include_plaintext=true")
@@ -2677,6 +2705,11 @@ mod tests {
         assert_eq!(exported.status(), StatusCode::OK);
         let body = to_bytes(exported.into_body(), usize::MAX).await.unwrap();
         let export_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(export_json["api_version"], 1);
+        assert_eq!(export_json["backend"], "rust");
+        assert_eq!(export_json["count"], 1);
+        assert_eq!(export_json["filters"]["status"], "all");
+        assert!(export_json["exported_at"].as_str().is_some_and(|value| !value.is_empty()));
         assert_eq!(export_json["history"][0]["plaintext"], "secret-recovered-value");
 
         let locked_again = router().oneshot(
