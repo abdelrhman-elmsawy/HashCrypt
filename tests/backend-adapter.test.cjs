@@ -546,7 +546,7 @@ test("exports bounded versioned audit history without sensitive columns", async 
       };
     }
   });
-  const result = await adapter.exportHistory({ algorithm: "sha256", status: "recovered" }, "rust");
+  const result = await adapter.exportHistory({ algorithm: "sha256", status: "recovered", limit: "25" }, "rust");
   assert.equal(calls[0], "/api/v1/history/export?algo=sha256&status=recovered&limit=1000");
   assert.equal(result.count, 1);
   assert.equal(result.history[0].target_hash, "abc");
