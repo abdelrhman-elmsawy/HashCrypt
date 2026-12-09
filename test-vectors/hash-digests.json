@@ -255,6 +255,11 @@
       "algorithm": "argon2",
       "password": "hashcrypt-argon2-vector",
       "target": "$argon2d$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$F0XtUF62sB3qUiYJ0W2vTJO4aUNykOzAQg8+TX4cvxk"
+    },
+    {
+      "algorithm": "wpa_eapol",
+      "password": "aaaaaaaa",
+      "target": "WPA*02*e2e6bc0df052a10c1bc08437b574e422*001122334455*66778899aabb*486173684372797074*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*0203005f02010a00000000000000000000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0000000000000000000000000000000000000000000000000000000000000000e2e6bc0df052a10c1bc08437b574e4220000*00"
     }
   ]
 }
