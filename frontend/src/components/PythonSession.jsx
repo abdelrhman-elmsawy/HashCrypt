@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 const ACTIVE = ["queued", "running", "paused", "cancelling"];
 
@@ -17,6 +17,7 @@ export default function PythonSession({ adapter, backend }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const lastCheckpointRead = useRef(0);
 
   const refresh = useCallback(async () => {
     if (!adapter || backend !== "python") return;
@@ -27,6 +28,7 @@ export default function PythonSession({ adapter, backend }) {
       ]);
       setSession(nextSession);
       setCheckpoint(nextCheckpoint);
+      lastCheckpointRead.current = Date.now();
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
@@ -48,8 +50,12 @@ export default function PythonSession({ adapter, backend }) {
           setSession(nextSession);
           setError("");
         }
-        const nextCheckpoint = await adapter.getPythonSessionCheckpoint();
-        if (active) setCheckpoint(nextCheckpoint);
+        const now = Date.now();
+        if (now - lastCheckpointRead.current >= 10000) {
+          const nextCheckpoint = await adapter.getPythonSessionCheckpoint();
+          lastCheckpointRead.current = now;
+          if (active) setCheckpoint(nextCheckpoint);
+        }
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
       } finally {
