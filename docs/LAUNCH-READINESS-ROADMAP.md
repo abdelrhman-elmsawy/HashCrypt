@@ -10,7 +10,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- The latest direct-to-main integration commit is `706ee5dc180de112c0ca3843902491f0fab6e84b`. Its CI run [48423165620](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48423165620) completed successfully with 11/11 jobs, including desktop/mobile Astro browser tests, Python 3.9–3.13, Rust on Windows/Ubuntu, and source/wheel builds. The CodeQL workflow [48414728591](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48414728591) also completed successfully. A successful CodeQL workflow run is not, by itself, a claim that the repository has zero code-scanning alerts.
+- The latest direct-to-main integration commit is `1cfa7c180c83471ed71f2b063c63221feac55c4c`. CI run [48425722910](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48425722910) completed successfully across all 11 jobs: Astro desktop/mobile browser tests, Python 3.9–3.13, Windows compatibility on Python 3.9/3.13, Rust on Windows/Ubuntu, and source/wheel builds. This verifies the Python/Rust data-directory alignment and the Windows path regression fix.
 - No pull requests are currently open. Continue to integrate verified changes directly to `main`; do not force-update the branch or bypass failed checks.
 - Astro is now the production dashboard shell staged and served by Flask, with the legacy Flask template retained only as a fallback when Astro assets are unavailable. This runtime migration does not mean every legacy workflow or backend/storage operation has reached full parity.
 - The v2.4.0 release-source CI run `47984275863` passed all 11 jobs on commit `2f05d7be73ccd977d26035394d0d8ead54013966`: Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile Playwright tests, legacy-crypto boundary validation, source/wheel builds, and release metadata checks. This CI guard is not a CodeQL scan and does not establish that any CodeQL alerts were closed or resolved.
@@ -237,3 +237,14 @@ Before reconsidering remote hosting, produce and independently review a deployme
 - Rust also detects the existing source-checkout `data/audit_log.db` fallback used by Python when no explicit override is configured.
 - Added Rust regression tests for both legacy DB path detection and the application-data wordlist root.
 - Backend selection remains hidden until broader workflow and checkpoint parity is verified; Rust remote hosting remains loopback-only.
+
+
+## Storage-directory parity verification — 2026-12-10
+
+- The Python and Rust backends now use the same per-user application-data directory convention for dashboard wordlists and related mutable application data: explicit `HASHCRYPT_DATA_DIR`, Windows Local/AppData, macOS Application Support, XDG, then the home-directory fallback.
+- Rust saved-wordlist storage is no longer derived from the audit database's parent directory. This prevents a legacy source-checkout `data/audit_log.db` from splitting the Python and Rust wordlist libraries.
+- Rust preserves the same existing checkout-level legacy audit database fallback as Python when no explicit data-directory override is set. No existing database is moved, copied, or deleted.
+- Regression tests cover legacy database detection and the application-data wordlist root. The first Windows run exposed a test-only comparison against a non-canonical temporary path; the assertion was corrected to compare canonical paths.
+- CI run [48425722910](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48425722910) passed all 11/11 jobs, including Rust tests on Windows and Ubuntu, Python 3.9–3.13, Windows compatibility, Astro desktop/mobile browser tests, and source/wheel distribution builds.
+- Portable workflow [48425165842](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48425165842) passed Windows/Linux portable builds and clean-runner verification. Its release-publication job was not run for this non-release commit; no new release was created.
+- This closes the identified default data-directory mismatch. It does not complete backend-selection parity or shared checkpoint semantics; keep the backend switch unavailable until those are verified. Rust remote hosting remains loopback-only.
