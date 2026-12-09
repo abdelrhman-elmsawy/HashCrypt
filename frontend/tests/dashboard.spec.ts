@@ -296,6 +296,29 @@ test("loads a job detail and pauses it only when the backend allows it", async (
   await expect(page.getByRole("status")).toContainText("Job pause request completed: paused.");
 });
 
+test("automatically refreshes selected live job progress and estimates speed and ETA", async ({ page }) => {
+  await mockApi(page);
+  let detailReads = 0;
+  await page.route("**/api/v1/jobs/job-demo-001", async (route) => {
+    detailReads += 1;
+    const nextIndex = detailReads < 3 ? 25 : 45;
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        id: "job-demo-001", status: "running", algorithm: "sha256",
+        next_index: nextIndex, total_candidates: 100, attempts: nextIndex,
+        matched: false, matched_candidate: null, error: null
+      })
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: /sha256.*job-demo-001/ }).click();
+  await expect(page.getByText("45 / 100", { exact: true })).toBeVisible({ timeout: 6000 });
+  await expect(page.getByText("Speed", { exact: true })).toBeVisible();
+  await expect(page.getByText("ETA", { exact: true })).toBeVisible();
+  expect(detailReads).toBeGreaterThanOrEqual(3);
+});
+
 test("shows Python job capabilities without exposing create controls", async ({ page }) => {
   await page.route("**/api/v1/formats", (route) => route.fulfill({
     status: 200, contentType: "application/json",
