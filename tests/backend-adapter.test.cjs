@@ -313,12 +313,15 @@ test("Python session start uses the versioned route and validates its response",
   assert.deepEqual(JSON.parse(calls[0].body), {
     hash: "a".repeat(32), algorithm: "md5", charset: "",
     threads: 2, min_length: 1, max_length: 6,
-    max_candidates: 1000000, rules: [],
+    max_candidates: 1000000, rules: [], salt_pos: "append",
     wordlist_id: "0123456789abcdef0123456789abcdef", salt: "pepper"
   });
   await assert.rejects(adapter.startPythonSession({
     hash: "abc", charset: "", wordlist_id: "../../outside"
   }), /saved wordlist identifier/);
+  await assert.rejects(adapter.startPythonSession({
+    hash: "abc", charset: "ab", salt_pos: "sideways"
+  }), /salt_pos must be append or prepend/);
   await assert.rejects(adapter.startPythonSession({ hash: "abc" }),
     /saved wordlist or provide/);
   await assert.rejects(adapter.startPythonSession({
