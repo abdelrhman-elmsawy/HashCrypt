@@ -1423,35 +1423,17 @@ async fn api_v1_history(
     if !(1..=100).contains(&limit) {
         return Err(api_v1_error(StatusCode::BAD_REQUEST, "history limit must be between 1 and 100"));
     }
-    if query.q.as_ref().is_some_and(|value| value.len() > 128) {
-        return Err(api_v1_error(StatusCode::BAD_REQUEST, "hash search must be 128 characters or fewer"));
-    }
-    if query.algo.as_ref().is_some_and(|value| value.len() > 64) {
-        return Err(api_v1_error(StatusCode::BAD_REQUEST, "algorithm filter is too long"));
-    }
-    if query.status.as_deref().is_some_and(|value| !matches!(value, "all" | "recovered" | "failed")) {
-        return Err(api_v1_error(StatusCode::BAD_REQUEST, "status must be all, recovered, or failed"));
-    }
-    for (label, value) in [("from", query.from.as_deref()), ("to", query.to.as_deref())] {
-        if value.is_some_and(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err()) {
-            return Err(api_v1_error(StatusCode::BAD_REQUEST, format!("{label} date must use YYYY-MM-DD")));
-        }
-    }
-    if let (Some(from), Some(to)) = (query.from.as_deref(), query.to.as_deref()) {
-        if from > to {
-            return Err(api_v1_error(StatusCode::BAD_REQUEST, "from date must not be later than to date"));
-        }
-    }
+    let normalized_filters = normalize_v1_history_filters(&query)?;
     let include_plaintext = parse_include_plaintext(query.include_plaintext.as_deref())?;
     let passphrase = history_passphrase_for_request(&headers, include_plaintext).await?;
     let result = tokio::task::spawn_blocking(move || {
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
         let filters = crate::db::HistoryFilters {
-            algorithm: query.algo.as_deref().filter(|value| !value.eq_ignore_ascii_case("all")),
-            status: query.status.as_deref(),
-            query: query.q.as_deref(),
-            date_from: query.from.as_deref(),
-            date_to: query.to.as_deref(),
+            algorithm: normalized_filters.algorithm,
+            status: normalized_filters.status,
+            query: normalized_filters.query.as_deref(),
+            date_from: normalized_filters.from.as_deref(),
+            date_to: normalized_filters.to.as_deref(),
         };
         let rows = if let Some(passphrase) = passphrase.as_deref() {
             crate::db::history_decrypted_filtered(&connection, Some(limit), filters, passphrase)
@@ -1517,22 +1499,22 @@ async fn api_v1_export_history(
     let include_plaintext = parse_include_plaintext(query.include_plaintext.as_deref())?;
     let passphrase = history_passphrase_for_request(&headers, include_plaintext).await?;
     let filters = V1HistoryExportFilters {
-        algorithm: query.algo.clone().filter(|value| !value.eq_ignore_ascii_case("all")),
-        status: query.status.clone().unwrap_or_else(|| "all".into()),
-        query: query.q.clone(),
-        from: query.from.clone(),
-        to: query.to.clone(),
+        algorithm: normalized_filters.algorithm.map(str::to_string),
+        status: normalized_filters.status.unwrap_or("all").to_string(),
+        query: normalized_filters.query.clone(),
+        from: normalized_filters.from.clone(),
+        to: normalized_filters.to.clone(),
     };
     let result = tokio::task::spawn_blocking(move || {
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
         let rows = if let Some(passphrase) = passphrase.as_deref() {
             crate::db::history_decrypted_filtered(
                 &connection, Some(limit), crate::db::HistoryFilters {
-                    algorithm: query.algo.as_deref().filter(|value| !value.eq_ignore_ascii_case("all")),
-                    status: query.status.as_deref(),
-                    query: query.q.as_deref(),
-                    date_from: query.from.as_deref(),
-                    date_to: query.to.as_deref(),
+                    algorithm: normalized_filters.algorithm,
+                    status: normalized_filters.status,
+                    query: normalized_filters.query.as_deref(),
+                    date_from: normalized_filters.from.as_deref(),
+                    date_to: normalized_filters.to.as_deref(),
                 }, passphrase,
             )
         } else {
