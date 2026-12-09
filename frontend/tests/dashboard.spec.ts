@@ -785,9 +785,16 @@ test("opens the canonical project changelog from the Astro dashboard", async ({ 
   await mockApi(page);
   await page.goto("/");
   const mobileMenu = page.getByRole("button", { name: "Toggle navigation" });
-  if (await mobileMenu.isVisible()) await mobileMenu.click();
-  await expect(page.getByRole("link", { name: "Changelog" })).toBeVisible();
-  await page.getByRole("link", { name: "Changelog" }).click();
+  if (await mobileMenu.isVisible()) {
+    await expect(mobileMenu).toHaveAttribute("aria-expanded", "false");
+    await mobileMenu.click();
+    await expect(mobileMenu).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#primary-sidebar")).toBeVisible();
+  }
+  const changelogLink = page.getByRole("link", { name: "Changelog", exact: true });
+  await expect(changelogLink).toBeVisible();
+  await expect(changelogLink).toBeEnabled();
+  await changelogLink.click();
   await expect(page).toHaveURL(/\/changelog\/?$/);
   await expect(page).toHaveTitle(/Changelog/);
   await expect(page.getByRole("heading", { name: "Changelog" })).toBeVisible();
