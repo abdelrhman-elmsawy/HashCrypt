@@ -1884,7 +1884,7 @@ mod tests {
         }
 
         let encoded = fixture["encoded"].as_array().expect("encoded MCF vectors array");
-        assert_eq!(encoded.len(), 17, "all shared Rust encoded candidate-search vectors must be covered");
+        assert_eq!(encoded.len(), 18, "all shared Rust encoded candidate-search vectors must be covered");
         for vector in encoded {
             let algorithm = vector["algorithm"].as_str().expect("algorithm");
             let password = vector["password"].as_str().expect("password");
