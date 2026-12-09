@@ -56,3 +56,9 @@ Do not reinterpret one backend's checkpoint as the other's. Do not delete, rewri
 The versioned and legacy Rust job-list APIs now apply the same persisted-state normalization: a stored `queued`, `running`, or `paused` job without a live in-process worker is reported as `interrupted`. This avoids presenting a job paused before a server restart as if it were still controllable by the new process. The saved checkpoint remains available for explicit same-backend resume with the exact original ordered candidate list. Terminal states remain unchanged. A focused Rust unit test covers all process-local and terminal states.
 
 This is a lifecycle consistency fix, not a cross-backend checkpoint migration. Python and Rust checkpoint payloads remain backend-specific, and backend selection stays disabled until the remaining parity gates are implemented and tested.
+
+## Python checkpoint lifecycle serialization increment
+
+Checkpoint resume and both legacy/versioned discard endpoints now share a lifecycle lock. Resume holds it from reading and validating the saved checkpoint through registering the replacement job, while discard holds it through the idle-state check and file removal. This closes the race where a resume request could retain an in-memory copy of a checkpoint after a concurrent discard had already reported success. The existing job lock still serializes checkpoint writes with pause/terminal transitions. A regression assertion verifies the resume launcher is called while the lifecycle lock remains held.
+
+This is same-backend lifecycle hardening only. It does not make Python and Rust checkpoint payloads interchangeable, and it does not authorize remote Rust hosting.

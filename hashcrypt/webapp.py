@@ -52,6 +52,8 @@ else:
 
     # ---- in-memory job state (single job at a time keeps the demo simple) ----
     _job_lock = threading.Lock()
+    # Serialize resume with both legacy and versioned checkpoint discard routes.
+    _checkpoint_lifecycle_lock = threading.RLock()
     _job: dict[str, Any] = {"state": "idle"}
 
     _HISTORY_UNLOCK_TTL_SECONDS = 15 * 60
@@ -2020,29 +2022,33 @@ else:
 
     @app.route("/resume-checkpoint", methods=["POST"])
     def resume_checkpoint():
-        try:
-            payload = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
-        except checkpoint.CheckpointError:
-            app.logger.exception("Unable to load dashboard checkpoint for resume")
-            return jsonify(error="saved checkpoint could not be loaded"), 503
-        if payload is None:
-            return jsonify(error="no saved checkpoint is available"), 404
-        if payload.get("mode") == "hashlist":
-            valid, reason = _valid_dashboard_hashlist_checkpoint(payload)
+        # A concurrent discard must not remove a checkpoint after this request
+        # has read it but before the corresponding job has been registered.
+        with _checkpoint_lifecycle_lock:
+            try:
+                payload = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
+            except checkpoint.CheckpointError:
+                app.logger.exception("Unable to load dashboard checkpoint for resume")
+                return jsonify(error="saved checkpoint could not be loaded"), 503
+            if payload is None:
+                return jsonify(error="no saved checkpoint is available"), 404
+            if payload.get("mode") == "hashlist":
+                valid, reason = _valid_dashboard_hashlist_checkpoint(payload)
+                if not valid:
+                    return jsonify(error=reason), 409
+                return _start_hashlist_job(payload["config"], payload)
+            valid, reason = _valid_dashboard_checkpoint(payload)
             if not valid:
                 return jsonify(error=reason), 409
-            return _start_hashlist_job(payload["config"], payload)
-        valid, reason = _valid_dashboard_checkpoint(payload)
-        if not valid:
-            return jsonify(error=reason), 409
-        return _start_crack(payload["config"], payload)
+            return _start_crack(payload["config"], payload)
 
     @app.route("/discard-checkpoint", methods=["POST"])
     def discard_checkpoint():
-        with _job_lock:
-            if _job.get("state") in ("starting", "running", "stopping", "paused"):
-                return jsonify(error="cannot discard a checkpoint while an audit is active"), 409
-            checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
+        with _checkpoint_lifecycle_lock:
+            with _job_lock:
+                if _job.get("state") in ("starting", "running", "stopping", "paused"):
+                    return jsonify(error="cannot discard a checkpoint while an audit is active"), 409
+                checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
         return jsonify(ok=True)
 
     @app.route("/pause", methods=["POST"])
@@ -2375,20 +2381,21 @@ else:
     @app.route("/api/v1/session/checkpoint/discard", methods=["POST"])
     def api_v1_session_checkpoint_discard():
         """Discard a saved Python checkpoint only while the session is idle."""
-        with _job_lock:
-            if _job.get("state") in ("starting", "running", "stopping", "paused"):
-                return jsonify(
-                    api_version=1, backend="python",
-                    error="cannot discard a checkpoint while an audit is active",
-                ), 409
-            try:
-                discarded = checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
-            except (checkpoint.CheckpointError, OSError):
-                app.logger.exception("Unable to discard Python session checkpoint")
-                return jsonify(
-                    api_version=1, backend="python",
-                    error="saved checkpoint could not be discarded",
-                ), 503
+        with _checkpoint_lifecycle_lock:
+            with _job_lock:
+                if _job.get("state") in ("starting", "running", "stopping", "paused"):
+                    return jsonify(
+                        api_version=1, backend="python",
+                        error="cannot discard a checkpoint while an audit is active",
+                    ), 409
+                try:
+                    discarded = checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
+                except (checkpoint.CheckpointError, OSError):
+                    app.logger.exception("Unable to discard Python session checkpoint")
+                    return jsonify(
+                        api_version=1, backend="python",
+                        error="saved checkpoint could not be discarded",
+                    ), 503
         response = jsonify(api_version=1, backend="python", discarded=bool(discarded))
         response.cache_control.no_store = True
         response.headers["X-Content-Type-Options"] = "nosniff"

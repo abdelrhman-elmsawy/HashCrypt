@@ -4086,12 +4086,20 @@ def t_webapp_checkpoint_api():
                   and rejected.get_json().get("available") is False)
 
         checkpoint_store.save_checkpoint(webapp._CHECKPOINT_PATH, payload)
-        webapp._start_crack = lambda config, resume=None: webapp.jsonify(
-            resumed=True, target=config.get("hash"))
+        lifecycle_lock_observations = []
+        def observe_resume_start(config, resume=None):
+            acquired = webapp._checkpoint_lifecycle_lock.acquire(blocking=False)
+            lifecycle_lock_observations.append(acquired)
+            if acquired:
+                webapp._checkpoint_lifecycle_lock.release()
+            return webapp.jsonify(resumed=True, target=config.get("hash"))
+        webapp._start_crack = observe_resume_start
         resumed = client.post("/resume-checkpoint")
         check("resume endpoint passes saved configuration to job launcher",
               resumed.status_code == 200
               and resumed.get_json().get("resumed") is True)
+        check("resume holds the lifecycle lock until the job launcher accepts the checkpoint",
+              lifecycle_lock_observations == [False])
         with open(wordlist, "a", encoding="utf-8") as stream:
             stream.write("changed\\n")
         changed = client.get("/checkpoint")
