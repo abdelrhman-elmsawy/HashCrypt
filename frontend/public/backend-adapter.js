@@ -270,6 +270,49 @@
         return normalizeJob({ ...payload, next_index: checkpoint.next_index, attempts: checkpoint.attempts, algorithm: checkpoint.algorithm }, jobs.backend);
       },
 
+      async startPythonSession(options) {
+        if (!options || typeof options !== "object" || Array.isArray(options)) {
+          throw new TypeError("Python session start requires an options object");
+        }
+        if (typeof options.hash !== "string" || !options.hash.trim() || options.hash.length > 512) {
+          throw new TypeError("target hash must contain 1 to 512 characters");
+        }
+        if (options.algorithm !== undefined &&
+            (typeof options.algorithm !== "string" || options.algorithm.length > 64)) {
+          throw new TypeError("algorithm must be a string of at most 64 characters");
+        }
+        if (options.wordlist_id !== undefined &&
+            (typeof options.wordlist_id !== "string" || !/^[a-f0-9]{32}$/i.test(options.wordlist_id))) {
+          throw new TypeError("wordlist_id must be a saved wordlist identifier");
+        }
+        if (options.charset !== undefined &&
+            (typeof options.charset !== "string" || options.charset.length > 32 ||
+             new Set(options.charset).size !== options.charset.length)) {
+          throw new TypeError("charset must contain at most 32 unique characters");
+        }
+        if (!options.wordlist_id && !options.charset) {
+          throw new TypeError("select a saved wordlist or provide a brute-force character set");
+        }
+        const body = {
+          hash: options.hash.trim(),
+          algorithm: options.algorithm || "",
+          charset: options.charset || "",
+          threads: options.threads ?? 4,
+          min_length: options.min_length ?? 1,
+          max_length: options.max_length ?? 6,
+          max_candidates: options.max_candidates ?? 1000000,
+          rules: options.rules ?? []
+        };
+        if (options.wordlist_id) body.wordlist_id = options.wordlist_id;
+        if (options.salt) body.salt = options.salt;
+        const payload = await request("/api/v1/session/start", "POST", body);
+        if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
+            payload.started !== true || !["queued", "running"].includes(payload.state)) {
+          throw new Error("HashCrypt Python session start response has an invalid shape");
+        }
+        return Object.freeze({ ...payload });
+      },
+
       async getPythonSession() {
         const payload = await request("/api/v1/session");
         const session = payload && payload.session;
