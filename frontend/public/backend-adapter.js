@@ -88,6 +88,8 @@
         eta_seconds: Number.isInteger(job.eta_seconds) && job.eta_seconds >= 0
           ? job.eta_seconds : null,
         matched: typeof job.matched === "boolean" ? job.matched : null,
+        target_count: Number.isInteger(job.target_count) && job.target_count >= 0 ? job.target_count : null,
+        matched_count: Number.isInteger(job.matched_count) && job.matched_count >= 0 ? job.matched_count : null,
         matched_candidate: typeof job.matched_candidate === "string" ? job.matched_candidate : null,
         error: typeof job.error === "string" ? job.error : null
       });
@@ -215,6 +217,43 @@
           throw new Error("HashCrypt create-job response has an invalid shape");
         }
         return normalizeJob({ ...payload, algorithm: job.algorithm, next_index: 0 }, jobs.backend);
+      },
+
+      async createHashlistJob(options) {
+        const jobs = await readCapabilities();
+        if (jobs.backend !== "rust" || !jobs.capabilities.create) {
+          throw new Error("This backend does not support Rust hashlist job creation");
+        }
+        if (!options || typeof options !== "object" || Array.isArray(options)) {
+          throw new TypeError("hashlist job requires an options object");
+        }
+        const validId = (value) => typeof value === "string" && /^[a-f0-9]{32}$/i.test(value);
+        if (!validId(options.hashlist_wordlist_id) || !validId(options.wordlist_id)) {
+          throw new TypeError("hashlist and candidate inputs must be saved wordlist identifiers");
+        }
+        if (options.hashlist_wordlist_id.toLowerCase() === options.wordlist_id.toLowerCase()) {
+          throw new TypeError("hashlist and candidate wordlist must be different saved files");
+        }
+        const payloadBody = {
+          hashlist_wordlist_id: options.hashlist_wordlist_id,
+          wordlist_id: options.wordlist_id
+        };
+        if (options.default_algorithm !== undefined) {
+          if (typeof options.default_algorithm !== "string" || options.default_algorithm.length > 64) {
+            throw new TypeError("default algorithm must be a string of at most 64 characters");
+          }
+          payloadBody.default_algorithm = options.default_algorithm;
+        }
+        const payload = await request("/api/v1/jobs/hashlist", "POST", payloadBody);
+        if (typeof payload.id !== "string" || typeof payload.status !== "string" ||
+            !Number.isInteger(payload.total_candidates) || !Number.isInteger(payload.target_count) ||
+            payload.target_count < 1 || payload.total_candidates < 1) {
+          throw new Error("HashCrypt create-hashlist response has an invalid shape");
+        }
+        return normalizeJob({
+          ...payload, algorithm: "hashlist", next_index: 0,
+          matched: false, matched_count: 0
+        }, jobs.backend);
       },
 
       async getJob(id) {
