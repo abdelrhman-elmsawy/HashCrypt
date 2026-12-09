@@ -55,6 +55,8 @@ export default function PythonSession({ adapter, backend }) {
   const [startMinLength, setStartMinLength] = useState(1);
   const [startMaxLength, setStartMaxLength] = useState(6);
   const [startCandidateBudget, setStartCandidateBudget] = useState(1000000);
+  const [startThreads, setStartThreads] = useState(4);
+  const [startRules, setStartRules] = useState([]);
   const [startSalt, setStartSalt] = useState("");
   const [startSaltPosition, setStartSaltPosition] = useState("append");
   const lastCheckpointRead = useRef(0);
@@ -149,7 +151,8 @@ export default function PythonSession({ adapter, backend }) {
           wordlist_id: selectedHashlistWordlistId,
           algorithm: startAlgorithm,
           salt: startSalt,
-          salt_pos: startSaltPosition
+          salt_pos: startSaltPosition,
+          rules: startRules
         });
         setNotice("Python hashlist audit started for " + result.target_count.toLocaleString() + " targets.");
       } else {
@@ -161,6 +164,8 @@ export default function PythonSession({ adapter, backend }) {
           min_length: startMinLength,
           max_length: startMaxLength,
           max_candidates: startCandidateBudget,
+          threads: startThreads,
+          rules: startRules,
           salt: startSalt || undefined
         });
         setNotice("Python audit session started.");
@@ -247,6 +252,9 @@ export default function PythonSession({ adapter, backend }) {
               <p>{bruteForceEstimate.note}</p>
               <button className="secondary-button" type="button" onClick={autoFit}>Auto-fit lengths</button>
             </div>
+            <label htmlFor="python-session-threads">Worker limit</label>
+            <input id="python-session-threads" type="number" min="1" max="16" value={startThreads} onChange={(event) => setStartThreads(Number(event.target.value))} />
+
           </> : <>
             <label htmlFor="python-session-hashlist">Saved hashlist file</label>
             <select id="python-session-hashlist" value={selectedHashlistId} onChange={(event) => setSelectedHashlistId(event.target.value)}>
@@ -261,7 +269,16 @@ export default function PythonSession({ adapter, backend }) {
             <label htmlFor="python-session-algorithm">Default hash format <span className="optional-label">Optional; use when hashlist lines omit a format prefix</span></label>
             <input id="python-session-algorithm" value={startAlgorithm} onChange={(event) => setStartAlgorithm(event.target.value)} maxLength={64} placeholder="Auto-detect mixed formats" />
           </>}
-          <label htmlFor="python-session-salt">External salt <span className="optional-label">Only for a supported single salted format</span></label>
+          <label htmlFor="python-session-rules">Dictionary mutation rules <span className="optional-label">Optional</span></label>
+          <select id="python-session-rules" multiple size="4" value={startRules} onChange={(event) => setStartRules(Array.from(event.target.selectedOptions).map((option) => option.value))}>
+            <option value="capitalize">Capitalize</option>
+            <option value="upper">Uppercase</option>
+            <option value="lower">Lowercase</option>
+            <option value="leetspeak">Leetspeak</option>
+            <option value="append-digits">Append 00–99</option>
+            <option value="append-years">Append 2000–2030</option>
+          </select>
+                    <label htmlFor="python-session-salt">External salt <span className="optional-label">Only for a supported single salted format</span></label>
           <input id="python-session-salt" value={startSalt} onChange={(event) => setStartSalt(event.target.value)} maxLength={256} placeholder="Optional salt" />
           {startMode === "hashlist" && <><label htmlFor="python-session-salt-position">Salt position</label><select id="python-session-salt-position" value={startSaltPosition} onChange={(event) => setStartSaltPosition(event.target.value)}><option value="append">Append to candidate</option><option value="prepend">Prepend to candidate</option></select></>}
           <p className="tool-disclaimer">Only start audits for hashes and candidate lists you own or are explicitly authorized to test. Inputs must be saved in the backend library. Hashlist mode supports mixed formats; salted hashlist mode requires one selected compatible format.</p>
@@ -269,6 +286,7 @@ export default function PythonSession({ adapter, backend }) {
             !Number.isInteger(startMinLength) || !Number.isInteger(startMaxLength) ||
             startMinLength < 1 || startMaxLength > 8 || startMinLength > startMaxLength ||
             !Number.isInteger(startCandidateBudget) || startCandidateBudget < 1 || startCandidateBudget > 10000000 ||
+            !Number.isInteger(startThreads) || startThreads < 1 || startThreads > 16 ||
             (startCharset && (Array.from(startCharset).length > 32 || new Set(Array.from(startCharset)).size !== Array.from(startCharset).length))) : (!selectedHashlistId || !selectedHashlistWordlistId || selectedHashlistId === selectedHashlistWordlistId))}>{busy === "start" ? "Starting…" : startMode === "hashlist" ? "Start Python hashlist audit" : "Start Python audit"}</button>
         </form>}
         <div className="python-session-progress">

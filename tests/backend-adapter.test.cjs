@@ -330,6 +330,9 @@ test("Python session start uses the versioned route and validates its response",
   await assert.rejects(adapter.startPythonSession({
     hash: "abc", charset: "ab", max_candidates: 10000001
   }), /max_candidates must be an integer between 1 and 10000000/);
+  await assert.rejects(adapter.startPythonSession({
+    hash: "abc", charset: "ab", threads: 17
+  }), /threads must be an integer between 1 and 16/);
 
   const malformed = createBackendAdapter({
     fetchImpl: fakeFetch({ api_version: 1, backend: "python", started: false, state: "idle" }, 202)
