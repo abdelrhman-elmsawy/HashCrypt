@@ -22,6 +22,25 @@ button, a { font: inherit; }
 a { color: inherit; text-decoration: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
+.skip-link {
+  position: fixed;
+  z-index: 100;
+  top: 10px;
+  left: 10px;
+  transform: translateY(-160%);
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: #10251f;
+  color: #e8fff3;
+  padding: 10px 14px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.skip-link:focus { transform: translateY(0); }
+.security-panel { margin-top: 32px; scroll-margin-top: 24px; }
+.security-intro { margin: 0 0 12px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+.security-list { display: grid; gap: 10px; margin: 0; padding-left: 20px; color: #c1cfda; font-size: 12px; line-height: 1.7; }
+
 .app-shell { min-height: 100vh; display: grid; grid-template-columns: 248px minmax(0, 1fr); }
 .sidebar { background: #0c151e; border-right: 1px solid var(--line); padding: 28px 18px; display: flex; flex-direction: column; gap: 34px; }
 .brand { display: flex; align-items: center; gap: 11px; padding: 0 10px; font-weight: 750; letter-spacing: -.04em; font-size: 19px; }
