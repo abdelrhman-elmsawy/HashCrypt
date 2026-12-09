@@ -4802,11 +4802,11 @@ def t_shared_digest_parity_vectors():
             valid_target = cracker.validate_hash_target(vector["target"], algorithm)
             actual = valid_target and cracker.verify_candidate(
                 vector["password"], vector["target"], algorithm)
-            check(f"shared encoded PBKDF2 MCF vector: {algorithm}",
+            check(f"shared encoded candidate-search vector: {algorithm}",
                   actual, f"target={vector['target']}")
         check("shared digest fixture schema and vector coverage",
               valid and len(raw_vectors) >= 16 and len(salted_vectors) == 8
-              and len(adaptive_vectors) == 4 and len(encoded_vectors) == 3)
+              and len(adaptive_vectors) == 4 and len(encoded_vectors) == 11)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         check("shared digest fixture loads and validates", False, repr(exc))
 
