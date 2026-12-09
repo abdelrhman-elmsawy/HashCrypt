@@ -664,7 +664,7 @@ test("dashboard has keyboard skip navigation, named controls, and valid landmark
 test("opens the canonical project changelog from the Astro dashboard", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
-  const mobileMenu = page.getByRole("button", { name: "Menu" });
+  const mobileMenu = page.getByRole("button", { name: "Toggle navigation" });
   if (await mobileMenu.isVisible()) await mobileMenu.click();
   await expect(page.getByRole("link", { name: "Changelog" })).toBeVisible();
   await page.getByRole("link", { name: "Changelog" }).click();
