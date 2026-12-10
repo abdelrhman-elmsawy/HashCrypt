@@ -979,6 +979,35 @@ test("calculates a known salted digest and requires salt for salted formats", as
   await expect(page.getByText("b5545f27f02c5b79782fe062970d457b", { exact: true })).toBeVisible();
 });
 
+test("recovers the dashboard connection after a temporary backend outage", async ({ page }) => {
+  await mockApi(page);
+  let backendAvailable = false;
+  const unavailable = {
+    status: 503, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, error: "The backend is temporarily unavailable." })
+  };
+  await page.route("**/api/v1/formats", async (route) => {
+    if (!backendAvailable) return route.fulfill(unavailable);
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(formats) });
+  });
+  await page.route("**/api/v1/jobs", async (route) => {
+    if (!backendAvailable) return route.fulfill(unavailable);
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(jobs) });
+  });
+
+  await page.goto("/");
+  await expect(page.getByText("Connection issue")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("The backend is temporarily unavailable.");
+  const retry = page.getByRole("button", { name: "Retry connection" });
+  await expect(retry).toBeEnabled();
+
+  backendAvailable = true;
+  await retry.click();
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Backend capabilities" })).toBeVisible();
+});
+
 test("surfaces API validation errors in hash analysis", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/identify", (route) => route.fulfill({
