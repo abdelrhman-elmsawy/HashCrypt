@@ -285,6 +285,13 @@ test("keeps Python session controls unavailable during queued and cancelling tra
   await expect(panel.getByRole("button", { name: "Start Python audit" })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Discard checkpoint" })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Resume from checkpoint" })).toHaveCount(0);
+
+  sessionStatus = "cancelled";
+  await page.reload();
+  await expect(panel.getByText("cancelled", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Start Python audit" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Resume from checkpoint" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Discard checkpoint" })).toBeVisible();
 });
 
 test("discards a saved Python checkpoint only after confirmation in Astro", async ({ page }) => {
