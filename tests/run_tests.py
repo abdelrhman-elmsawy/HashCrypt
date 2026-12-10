@@ -442,29 +442,12 @@ def t_engines():
               "aspnet_identity_v3",
           ))
 
-    netntlm_username = "hashcrypt-user"
-    netntlm_domain = "HASHCRYPT"
     netntlm_password = "hashcrypt-format-test"
-    netntlm_challenge = bytes.fromhex("0123456789abcdef")
-    netntlm_blob = bytes.fromhex(
-        "01010000" + "00000000" + "0102030405060708"
-        + "1112131415161718" + "00000000" + "00000000"
-    )
-    netntlm_nt_hash = bytes.fromhex(
-        cracker.compute_digest(netntlm_password, "ntlm")
-    )
-    netntlm_identity = (
-        netntlm_username.upper() + netntlm_domain
-    ).encode("utf-16-le")
-    netntlm_response_key = hmac.new(
-        netntlm_nt_hash, netntlm_identity, hashlib.md5,
-    ).digest()
-    netntlm_proof = hmac.new(
-        netntlm_response_key, netntlm_challenge + netntlm_blob, hashlib.md5,
-    ).digest()
+    # Precomputed legacy protocol vector; tests do not generate HMAC-MD5 responses.
     netntlm_target = (
-        f"{netntlm_username}::{netntlm_domain}:"
-        f"{netntlm_challenge.hex()}:{netntlm_proof.hex()}:{netntlm_blob.hex()}"
+        "hashcrypt-user::HASHCRYPT:0123456789abcdef:"
+        "ec214047ffced2db04cd758150d52f5d:"
+        "0101000000000000010203040506070811121314151617180000000000000000"
     )
     check("NetNTLMv2 validates a complete challenge-response record",
           cracker.validate_hash_target(netntlm_target, "netntlmv2"))
