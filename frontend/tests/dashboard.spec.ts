@@ -1048,7 +1048,7 @@ test("uses the versioned Python history endpoint with the same filter contract",
 });
 
 
-test("imports a local wordlist, previews entries and uses it to populate a job", async ({ page }) => {
+test("imports, replaces and clears a local wordlist in the audit job form", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
@@ -1059,8 +1059,15 @@ test("imports a local wordlist, previews entries and uses it to populate a job",
   });
   await expect(page.locator(".wordlist-loaded").getByText("team-audit.txt", { exact: true })).toBeVisible();
   await expect(page.locator(".wordlist-preview").getByText("alpha", { exact: true })).toBeVisible();
+  await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta");
   await page.getByRole("button", { name: "Use imported wordlist" }).click();
   await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta");
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name: "replacement.txt", mimeType: "text/plain", buffer: Buffer.from("gamma\nomega\n")
+  });
+  await expect(page.locator("#job-candidates")).toHaveValue("gamma\nomega");
+  await page.getByRole("button", { name: "Remove from form" }).click();
+  await expect(page.locator("#job-candidates")).toHaveValue("");
 });
 
 test("saves, lists, loads and deletes a persistent server wordlist", async ({ page }) => {

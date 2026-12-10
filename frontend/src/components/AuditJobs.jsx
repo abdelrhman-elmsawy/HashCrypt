@@ -31,6 +31,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const [formError, setFormError] = useState("");
   const [liveMetrics, setLiveMetrics] = useState({ rate: null, eta: null });
   const lastProgressRef = useRef(null);
+  const importedCandidatesRef = useRef(null);
 
   useEffect(() => {
     if (!adapter || !capabilities?.create) return undefined;
@@ -48,9 +49,15 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
 
   useEffect(() => {
     if (wordlist && Array.isArray(wordlist.entries)) {
-      setJobCandidates(wordlist.entries.join("\n"));
+      const importedCandidates = wordlist.entries.join("\n");
+      importedCandidatesRef.current = importedCandidates;
+      setJobCandidates(importedCandidates);
       setMessage("Loaded " + wordlist.name + " into the audit form.");
       setFormError("");
+    } else if (importedCandidatesRef.current !== null) {
+      const previousImport = importedCandidatesRef.current;
+      importedCandidatesRef.current = null;
+      setJobCandidates((current) => current === previousImport ? "" : current);
     }
   }, [wordlist]);
 
