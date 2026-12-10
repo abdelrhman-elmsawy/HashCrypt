@@ -78,3 +78,10 @@ This ordering guarantee applies to Rust job snapshots within one live server pro
 The normalized API reserves `cancelled` for an explicit stop/cancel action and `interrupted` for a persisted Rust job whose process-local worker was lost during server restart. Python's internal `aborted` worker state is translated to `cancelled` in both the normalized jobs response and the Python session response. The intermediate Python `cancelling` state remains visible while stop is in progress.
 
 Checkpoint availability is independent of the Python session status: after a session becomes cancelled and inactive, its validated checkpoint remains eligible for explicit resume or discard. No cancellation path silently removes checkpoint data. Regression coverage verifies the API mapping, adapter validation, and Astro recovery controls. CI [48443518338](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48443518338) passed 11/11 jobs; portable verification [48443518391](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48443518391) passed Windows/Linux builds and clean-runner checks.
+
+
+## Rust versioned checkpoint-read envelope
+
+The versioned Rust job-checkpoint read route now wraps the payload with `api_version: 1` and `backend: "rust"`. The legacy non-versioned route remains unchanged. The frontend adapter validates both envelope fields before validating the inner checkpoint schema, preventing a valid-looking checkpoint payload from an unsupported API version or the wrong backend from being accepted.
+
+The Rust route tests, adapter tests, and desktop/mobile browser fixtures exercise this contract. CI run [48444556808](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48444556808) passed 11/11 jobs; portable verification [48444556922](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48444556922) passed Windows/Linux build and clean-runner checks; CodeQL [48444556866](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48444556866) passed all four analysis jobs.
