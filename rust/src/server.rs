@@ -106,7 +106,7 @@ struct ApiV1Error {
 }
 
 fn api_v1_error(status: StatusCode, message: impl Into<String>) -> (StatusCode, Json<ApiV1Error>) {
-    (status, Json(ApiV1Error { api_version: 1, error: message.into() }))
+    (status, Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: message.into() }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -686,23 +686,23 @@ async fn history_passphrase_for_request(
     if let Some(value) = headers.get("x-hashcrypt-unlock-token") {
         let token = value.to_str().map_err(|_| (
             StatusCode::UNAUTHORIZED,
-            Json(ApiV1Error { api_version: 1, error: "history unlock token is invalid".to_string() }),
+            Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: "history unlock token is invalid".to_string() }),
         ))?;
         return get_history_unlock_passphrase(token).await.map(Some).ok_or_else(|| (
             StatusCode::UNAUTHORIZED,
-            Json(ApiV1Error { api_version: 1, error: "history unlock session is missing or expired".to_string() }),
+            Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: "history unlock session is missing or expired".to_string() }),
         ));
     }
     if let Ok(passphrase) = std::env::var("HASHCRYPT_ENCRYPTION_PASSPHRASE") {
         hashcrypt_rs::crypto::validate_passphrase(&passphrase).map_err(|_| (
             StatusCode::UNAUTHORIZED,
-            Json(ApiV1Error { api_version: 1, error: "configured history encryption passphrase is invalid".to_string() }),
+            Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: "configured history encryption passphrase is invalid".to_string() }),
         ))?;
         return Ok(Some(passphrase));
     }
     Err((
         StatusCode::UNAUTHORIZED,
-        Json(ApiV1Error { api_version: 1, error: "unlock history before requesting plaintext".to_string() }),
+        Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: "unlock history before requesting plaintext".to_string() }),
     ))
 }
 
@@ -751,7 +751,8 @@ fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
                 candidate_index: item.candidate_index,
             }).collect(),
         };
-        (String::new(), Some(data), job.matches.len() == job.targets.len(), None)
+        let serialized = serde_json::to_string(&data).map_err(|error| error.to_string())?;
+        (serialized, Some(data), job.matches.len() == job.targets.len(), None)
     };
     Ok(JobCheckpoint {
         version: JOB_CHECKPOINT_VERSION,
@@ -864,7 +865,7 @@ async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, S
         }
     }).collect();
     Ok(Json(V1JobsResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         backend: "rust",
         capabilities: V1JobCapabilities {
             read: true, read_detail: true, create: true, pause: true, resume: true,
@@ -1000,7 +1001,7 @@ fn validate_hashlist_checkpoint(
     checkpoint: &JobCheckpoint,
     candidates: &[String],
 ) -> Result<HashlistCheckpointData, (StatusCode, String)> {
-    if checkpoint.salt.is_some() || checkpoint.matched.is_some() || !checkpoint.target.is_empty() {
+    if checkpoint.salt.is_some() || checkpoint.matched.is_some() {
         return Err((StatusCode::BAD_REQUEST,
             "hashlist checkpoints cannot contain a single-target salt or match".to_string()));
     }
@@ -1712,7 +1713,7 @@ async fn resume_job(
             candidate_index: item.candidate_index,
         }).collect::<Vec<_>>();
         let response = insert_job(
-            "hashlist".to_string(), String::new(), None, request.candidates,
+            "hashlist".to_string(), checkpoint.target, None, request.candidates,
             checkpoint.next_index, checkpoint.attempts, None, data.targets, matches,
         ).await?;
         return Ok(Json(response));
@@ -1749,7 +1750,7 @@ async fn resume_job(
 }
 
 fn versioned_job_error(error: (StatusCode, String)) -> (StatusCode, Json<ApiV1Error>) {
-    (error.0, Json(ApiV1Error { api_version: 1, error: error.1 }))
+    (error.0, Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: error.1 }))
 }
 
 async fn api_v1_list_jobs() -> Result<Json<V1JobsResponse>, (StatusCode, Json<ApiV1Error>)> {
@@ -1786,7 +1787,7 @@ async fn api_v1_history_unlock(
     let session_token = create_history_unlock_session(passphrase)
         .await.map_err(versioned_job_error)?;
     Ok((no_store_headers(), Json(HistoryUnlockResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         backend: "rust",
         unlocked: true,
         session_token,
@@ -1804,7 +1805,7 @@ async fn api_v1_history_lock(
         return Err(api_v1_error(StatusCode::UNAUTHORIZED, "history unlock session is missing or expired"));
     }
     Ok((no_store_headers(), Json(HistoryLockResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         backend: "rust",
         locked: true,
     })))
@@ -1830,7 +1831,7 @@ async fn api_v1_clear_history(
       .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
 
     Ok((no_store_headers(), Json(V1HistoryClearResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         backend: "rust",
         sessions_deleted,
         wordlists_deleted,
@@ -1850,7 +1851,7 @@ async fn api_v1_reports(
     }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
       .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
     Ok((no_store_headers(), Json(V1ReportsResponse {
-        api_version: 1, backend: "rust", report,
+        api_version: JOB_CHECKPOINT_VERSION, backend: "rust", report,
     })))
 }
 
@@ -1950,7 +1951,7 @@ async fn api_v1_history(
     }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     let (history, stats) = result.map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
     Ok((no_store_headers(), Json(V1HistoryResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         backend: "rust",
         limit,
         stats,
@@ -2018,7 +2019,7 @@ async fn api_v1_export_history(
     }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     let history = result.map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
     Ok((no_store_headers(), Json(V1HistoryExportResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         backend: "rust",
         exported_at: chrono::Utc::now().to_rfc3339(),
         count: history.len(),
@@ -2062,7 +2063,7 @@ async fn api_v1_create_hashlist_job(
         targets, Vec::new(),
     ).await.map_err(versioned_job_error)?;
     Ok(Json(V1JobCreatedResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         backend: "rust",
         job,
     }))
@@ -2073,7 +2074,7 @@ async fn api_v1_create_job(
 ) -> Result<Json<V1JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
     let job = create_job(Json(request)).await.map_err(versioned_job_error)?.0;
     Ok(Json(V1JobCreatedResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         backend: "rust",
         job,
     }))
@@ -2096,7 +2097,7 @@ async fn api_v1_job_checkpoint(
 ) -> Result<Json<V1JobCheckpointResponse>, (StatusCode, Json<ApiV1Error>)> {
     let checkpoint = job_checkpoint(Path(id)).await.map_err(versioned_job_error)?.0;
     Ok(Json(V1JobCheckpointResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         backend: "rust",
         checkpoint,
     }))
@@ -2107,7 +2108,7 @@ async fn api_v1_resume_job(
 ) -> Result<Json<V1JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
     let job = resume_job(Json(request)).await.map_err(versioned_job_error)?.0;
     Ok(Json(V1JobCreatedResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         backend: "rust",
         job,
     }))
@@ -2234,7 +2235,7 @@ async fn formats() -> Json<FormatResponse> {
             candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
         });
     }
-    Json(FormatResponse { api_version: 1, backend: "rust", formats: entries })
+    Json(FormatResponse { api_version: JOB_CHECKPOINT_VERSION, backend: "rust", formats: entries })
 }
 
 async fn hash(
@@ -2439,7 +2440,7 @@ async fn api_v1_benchmark(
 
     let count = results.len();
     let mut response = Json(ApiV1BenchmarkResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         backend: "rust",
         results,
         count,
@@ -2473,7 +2474,7 @@ async fn api_v1_hash(
         digest_hex(algorithm, request.value.as_bytes())
     }.map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
     Ok(Json(ApiV1HashResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         algorithm: algorithm.to_string(),
         digest,
     }))
@@ -2515,7 +2516,7 @@ async fn api_v1_mutate(
             format!("expanded candidates exceed the {API_V1_MUTATION_MAX_OUTPUT_BYTES}-byte response limit; select fewer rules or a smaller input")));
     }
     Ok(Json(ApiV1MutationResponse {
-        api_version: 1,
+        api_version: JOB_CHECKPOINT_VERSION,
         rules: request.rules,
         candidate_count: candidates.len(),
         candidates,
@@ -2678,7 +2679,7 @@ fn store_wordlist(root: &FsPath, name: &str, content: &str) -> Result<V1Wordlist
         let _ = fs::remove_file(&path);
         return Err((StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be stored".into()));
     }
-    Ok(V1WordlistRecord { api_version: 1, id, name: safe_name, bytes, entries })
+    Ok(V1WordlistRecord { api_version: JOB_CHECKPOINT_VERSION, id, name: safe_name, bytes, entries })
 }
 
 fn python_wordlist_metadata_name(root: &FsPath, id: &str) -> Result<Option<String>, String> {
@@ -2722,7 +2723,7 @@ fn list_wordlists(root: &FsPath) -> Result<Vec<V1WordlistRecord>, String> {
         };
         let content = match fs::read_to_string(&path) { Ok(value) => value, Err(_) => continue };
         let count = match wordlist_entries(&content) { Ok(value) => value, Err(_) => continue };
-        records.push(V1WordlistRecord { api_version: 1, id: id.to_string(), name, bytes: metadata.len(), entries: count });
+        records.push(V1WordlistRecord { api_version: JOB_CHECKPOINT_VERSION, id: id.to_string(), name, bytes: metadata.len(), entries: count });
     }
     records.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(records)
@@ -2774,7 +2775,7 @@ async fn api_v1_list_wordlists() -> Result<Json<V1WordlistsResponse>, (StatusCod
     let root = wordlist_root().map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
     let wordlists = list_wordlists(&root)
         .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
-    Ok(Json(V1WordlistsResponse { api_version: 1, backend: "rust", wordlists }))
+    Ok(Json(V1WordlistsResponse { api_version: JOB_CHECKPOINT_VERSION, backend: "rust", wordlists }))
 }
 
 async fn api_v1_upload_wordlist(
@@ -2824,7 +2825,7 @@ async fn api_v1_get_wordlist(
             safe_wordlist_name(&filename[prefix.len()..])
         };
         return Ok(Json(V1WordlistDetail {
-            api_version: 1,
+            api_version: JOB_CHECKPOINT_VERSION,
             id: normalized_id,
             name,
             bytes: metadata.len(),
@@ -3730,7 +3731,7 @@ mod tests {
     #[test]
     fn v1_job_capabilities_serialize_every_lifecycle_flag_explicitly() {
         let response = V1JobsResponse {
-            api_version: 1,
+            api_version: JOB_CHECKPOINT_VERSION,
             backend: "rust",
             capabilities: V1JobCapabilities {
                 read: true, read_detail: true, create: true, pause: true, resume: true,
@@ -4477,7 +4478,7 @@ mod tests {
         let target = hashcrypt_rs::digest_hex("sha256", b"password").unwrap();
         let candidates = vec!["wrong".to_string(), "password".to_string()];
         let checkpoint = JobCheckpoint {
-            version: 1,
+            version: JOB_CHECKPOINT_VERSION,
             algorithm: "sha256".to_string(),
             target,
             hashlist: None,
@@ -4527,7 +4528,7 @@ mod tests {
     async fn job_resume_rejects_persisted_match_without_candidate_plaintext() {
         let candidates = vec!["password".to_string()];
         let checkpoint = JobCheckpoint {
-            version: 1,
+            version: JOB_CHECKPOINT_VERSION,
             algorithm: "sha256".to_string(),
             target: hashcrypt_rs::digest_hex("sha256", b"password").unwrap(),
             hashlist: None,
