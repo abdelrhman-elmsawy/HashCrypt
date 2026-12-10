@@ -2,6 +2,24 @@
 
 All notable HashCrypt changes are documented here.
 
+## 2.5.2 — 2026-12-10
+
+### Security
+- Hardened Astro asset serving against path traversal and added a regression test with a real outside-root file.
+- Added strict checkpoint metadata and candidate-list bounds; hashlist checkpoint validation and resume now reuse one parsed DTO.
+- Removed request-sized preallocation from the Rust benchmark endpoint.
+
+### Tests and compatibility
+- Moved Rust known-answer protocol data into fixtures.
+- Removed test-only DES response generation and replaced Joomla MD5 and NetNTLMv2 HMAC-MD5 test generation with precomputed vectors.
+- Retained legacy verification algorithms only for compatibility with existing Joomla, Drupal 7, NetNTLMv1, and NetNTLMv2 records.
+
+### Verification
+- CI passed across Python 3.9–3.13, Windows compatibility, Rust on Windows and Ubuntu, Astro browser tests, and distribution builds.
+- Portable Windows/Linux builds and clean-runner smoke verification passed.
+- CodeQL analysis completed for Python, JavaScript/TypeScript, Rust, and GitHub Actions.
+
+
 ## 2.5.1 — 2026-12-10
 
 ### Fixed
