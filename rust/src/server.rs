@@ -318,6 +318,8 @@ struct JobCheckpoint {
     version: u8,
     algorithm: String,
     target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hashlist: Option<HashlistCheckpointData>,
     salt: Option<String>,
     next_index: usize,
     total_candidates: usize,
@@ -727,7 +729,7 @@ fn job_match_count(job: &JobRecord) -> usize {
 fn persisted_job_target_counts(algorithm: &str, checkpoint_json: &str, matched: bool) -> (usize, usize) {
     if algorithm == "hashlist" {
         if let Ok(checkpoint) = serde_json::from_str::<JobCheckpoint>(checkpoint_json) {
-            if let Ok(data) = serde_json::from_str::<HashlistCheckpointData>(&checkpoint.target) {
+            if let Some(data) = checkpoint.hashlist {
                 return (data.targets.len(), data.matches.len());
             }
         }
@@ -738,8 +740,8 @@ fn persisted_job_target_counts(algorithm: &str, checkpoint_json: &str, matched: 
 }
 
 fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
-    let (target, found, matched) = if job.targets.is_empty() {
-        (job.target.clone(), job.matched.is_some(), job.matched.clone())
+    let (target, hashlist, found, matched) = if job.targets.is_empty() {
+        (job.target.clone(), None, job.matched.is_some(), job.matched.clone())
     } else {
         let data = HashlistCheckpointData {
             targets: job.targets.clone(),
@@ -749,13 +751,13 @@ fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
                 candidate_index: item.candidate_index,
             }).collect(),
         };
-        (serde_json::to_string(&data).map_err(|error| error.to_string())?,
-         job.matches.len() == job.targets.len(), None)
+        (String::new(), Some(data), job.matches.len() == job.targets.len(), None)
     };
     Ok(JobCheckpoint {
         version: JOB_CHECKPOINT_VERSION,
         algorithm: job.algorithm.clone(),
         target,
+        hashlist,
         salt: job.salt.clone(),
         next_index: job.next_index,
         total_candidates: job.candidates.len(),
@@ -990,7 +992,7 @@ fn candidate_fingerprint(candidates: &[String]) -> Result<String, String> {
     hashcrypt_rs::digest_hex("sha256", &framed).map_err(|error| error.to_string())
 }
 
-const JOB_CHECKPOINT_VERSION: u8 = 1;
+const JOB_CHECKPOINT_VERSION: u8 = 2;
 const MAX_HASHLIST_CHECKPOINT_TARGET_BYTES: usize = 10 * 1024 * 1024;
 const MAX_CHECKPOINT_CANDIDATE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -998,7 +1000,7 @@ fn validate_hashlist_checkpoint(
     checkpoint: &JobCheckpoint,
     candidates: &[String],
 ) -> Result<HashlistCheckpointData, (StatusCode, String)> {
-    if checkpoint.salt.is_some() || checkpoint.matched.is_some() {
+    if checkpoint.salt.is_some() || checkpoint.matched.is_some() || !checkpoint.target.is_empty() {
         return Err((StatusCode::BAD_REQUEST,
             "hashlist checkpoints cannot contain a single-target salt or match".to_string()));
     }
@@ -1006,9 +1008,11 @@ fn validate_hashlist_checkpoint(
         return Err((StatusCode::PAYLOAD_TOO_LARGE,
             "hashlist checkpoint metadata exceeds the 10 MiB limit".to_string()));
     }
-    // Bounded JSON decoded into a closed, non-polymorphic DTO; it cannot instantiate arbitrary Rust types.
-    let data: HashlistCheckpointData = serde_json::from_str(&checkpoint.target)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "hashlist checkpoint target metadata is invalid".to_string()))?;
+    // Hashlist checkpoint data is part of the typed outer request; do not deserialize
+    // a second user-controlled JSON document from the target string.
+    let data = checkpoint.hashlist.clone().ok_or_else(|| (
+        StatusCode::BAD_REQUEST, "hashlist checkpoint metadata is missing".to_string(),
+    ))?;
     // Keep the accepted checkpoint schema narrow even when the JSON document is within
     // the overall byte limit. These limits bound downstream validation and cloning work.
     if data.targets.iter().any(|item| item.algorithm.is_empty()
@@ -1103,6 +1107,10 @@ fn validate_checkpoint(
     }
     if checkpoint.algorithm == "hashlist" {
         return validate_hashlist_checkpoint(checkpoint, candidates).map(Some);
+    }
+    if checkpoint.hashlist.is_some() {
+        return Err((StatusCode::BAD_REQUEST,
+            "non-hashlist checkpoint cannot contain hashlist metadata".to_string()));
     }
     if checkpoint.found && checkpoint.matched.is_none() {
         return Err((StatusCode::CONFLICT,
@@ -1704,7 +1712,7 @@ async fn resume_job(
             candidate_index: item.candidate_index,
         }).collect::<Vec<_>>();
         let response = insert_job(
-            "hashlist".to_string(), checkpoint.target, None, request.candidates,
+            "hashlist".to_string(), String::new(), None, request.candidates,
             checkpoint.next_index, checkpoint.attempts, None, data.targets, matches,
         ).await?;
         return Ok(Json(response));
@@ -3165,7 +3173,8 @@ mod tests {
         let checkpoint = JobCheckpoint {
             version: JOB_CHECKPOINT_VERSION,
             algorithm: "hashlist".to_string(),
-            target: serde_json::to_string(&checkpoint_data).unwrap(),
+            target: String::new(),
+            hashlist: Some(checkpoint_data),
             salt: None,
             next_index: 1,
             total_candidates: candidates.len(),
@@ -4860,6 +4869,7 @@ mod tests {
             version: JOB_CHECKPOINT_VERSION,
             algorithm: "sha256".to_string(),
             target: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".to_string(),
+            hashlist: None,
             salt: None,
             next_index: 1,
             total_candidates: candidates.len(),
