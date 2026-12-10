@@ -891,6 +891,51 @@ test("identifies a supplied digest through the v1 adapter", async ({ page }) => 
   await expect(page.locator(".result-card li").getByText("md5", { exact: true })).toBeVisible();
 });
 
+test("labels recognition-only formats using backend capabilities", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/identify", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ input: "abc123", candidates: ["yescrypt"], ambiguous: false })
+  }));
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  await page.getByLabel("Hash value").fill("abc123");
+  await page.getByRole("button", { name: "Identify format" }).click();
+  const result = page.locator(".result-card");
+  await expect(result.getByText("yescrypt", { exact: true })).toBeVisible();
+  await expect(result.getByText("Identification only")).toBeVisible();
+  await expect(result).toContainText("cannot run candidate search for it");
+});
+
+test("announces ambiguous hash identification candidates", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/identify", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ input: "abc123", candidates: ["md5", "sha256"], ambiguous: true })
+  }));
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  await page.getByLabel("Hash value").fill("abc123");
+  await page.getByRole("button", { name: "Identify format" }).click();
+  const result = page.locator(".result-card");
+  await expect(result.getByText("Ambiguous")).toBeVisible();
+  await expect(result.locator("li").getByText("md5", { exact: true })).toBeVisible();
+  await expect(result.locator("li").getByText("sha256", { exact: true })).toBeVisible();
+});
+
+test("shows an explicit no-match state when identification returns no candidates", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/identify", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ input: "abc123", candidates: [], ambiguous: false })
+  }));
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  await page.getByLabel("Hash value").fill("abc123");
+  await page.getByRole("button", { name: "Identify format" }).click();
+  await expect(page.locator(".result-card")).toContainText("No matching format found");
+});
+
 test("calculates a digest with the selected backend algorithm", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/hash", async (route) => {
