@@ -378,12 +378,14 @@
             !candidates.every((item) => typeof item === "string")) {
           throw new TypeError("resume requires a checkpoint and a string candidate array");
         }
-        const payload = await request("/api/v1/jobs/resume", "POST", { checkpoint, candidates });
-        if (typeof payload.id !== "string" || typeof payload.status !== "string" ||
-            !Number.isInteger(payload.total_candidates)) {
+        const envelope = validateEnvelope(
+          await request("/api/v1/jobs/resume", "POST", { checkpoint, candidates })
+        );
+        if (envelope.backend !== jobs.backend || typeof envelope.id !== "string" ||
+            typeof envelope.status !== "string" || !Number.isInteger(envelope.total_candidates)) {
           throw new Error("HashCrypt resume-job response has an invalid shape");
         }
-        return normalizeJob({ ...payload, next_index: checkpoint.next_index, attempts: checkpoint.attempts, algorithm: checkpoint.algorithm }, jobs.backend);
+        return normalizeJob({ ...envelope, next_index: checkpoint.next_index, attempts: checkpoint.attempts, algorithm: checkpoint.algorithm }, jobs.backend);
       },
 
       async startPythonSession(options) {

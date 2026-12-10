@@ -481,6 +481,14 @@ struct V1JobCheckpointResponse {
     checkpoint: JobCheckpoint,
 }
 
+#[derive(Debug, Serialize)]
+struct V1JobCreatedResponse {
+    api_version: u8,
+    backend: &'static str,
+    #[serde(flatten)]
+    job: JobCreatedResponse,
+}
+
 #[derive(Debug, Deserialize, Default)]
 struct V1ReportsQuery {
     days: Option<usize>,
@@ -2044,8 +2052,13 @@ async fn api_v1_job_checkpoint(
 
 async fn api_v1_resume_job(
     Json(request): Json<ResumeJobRequest>,
-) -> Result<Json<JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
-    resume_job(Json(request)).await.map_err(versioned_job_error)
+) -> Result<Json<V1JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
+    let job = resume_job(Json(request)).await.map_err(versioned_job_error)?.0;
+    Ok(Json(V1JobCreatedResponse {
+        api_version: 1,
+        backend: "rust",
+        job,
+    }))
 }
 
 async fn health() -> Json<serde_json::Value> {
@@ -3127,6 +3140,8 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(created["api_version"], 1);
+        assert_eq!(created["backend"], "rust");
         let id = created["id"].as_str().unwrap().to_string();
 
         let mut final_state = serde_json::Value::Null;
@@ -4929,6 +4944,8 @@ mod tests {
         assert_eq!(resumed.status(), StatusCode::OK);
         let resumed_body = to_bytes(resumed.into_body(), usize::MAX).await.unwrap();
         let resumed_json: serde_json::Value = serde_json::from_slice(&resumed_body).unwrap();
+        assert_eq!(resumed_json["api_version"], 1);
+        assert_eq!(resumed_json["backend"], "rust");
         let resumed_id = resumed_json["id"].as_str().expect("resumed job id").to_string();
         assert_eq!(resumed_json["total_candidates"], 2);
 

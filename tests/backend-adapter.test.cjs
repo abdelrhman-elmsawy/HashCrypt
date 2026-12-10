@@ -150,7 +150,7 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
         total_candidates: 2, candidate_fingerprint: "fingerprint"
       } };
     } else if (url.endsWith("/api/v1/jobs/resume")) {
-      body = { id: "job-2", status: "queued", total_candidates: 2 };
+      body = { api_version: 1, backend: "rust", id: "job-2", status: "queued", total_candidates: 2 };
     }
     return { ok: true, status: 200, json: async () => body };
   };
@@ -210,6 +210,19 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
   assert.equal(resumed.id, "job-2");
   assert.deepEqual(resumed.progress, { completed: 1, total: 2, percent: 50 });
   assert.equal(resumed.attempts, 1);
+  for (const invalidEnvelope of [
+    { api_version: 2, backend: "rust", id: "bad-version", status: "queued", total_candidates: 2 },
+    { api_version: 1, backend: "python", id: "bad-backend", status: "queued", total_candidates: 2 }
+  ]) {
+    const invalidResumeAdapter = createBackendAdapter({
+      fetchImpl: async (url) => url.endsWith("/api/v1/jobs")
+        ? { ok: true, status: 200, json: async () => ({ api_version: 1, backend: "rust", capabilities, jobs: [] }) }
+        : { ok: true, status: 200, json: async () => invalidEnvelope }
+    });
+    await assert.rejects(invalidResumeAdapter.resumeJob(
+      { version: 1, next_index: 1, attempts: 1, algorithm: "sha256" }, ["one", "two"]
+    ), /resume-job response has an invalid shape|Unsupported HashCrypt API version/);
+  }
   assert.ok(calls.some((call) => call.url.endsWith("/api/v1/jobs/job-1/pause")));
 
   const pythonAdapter = createBackendAdapter({

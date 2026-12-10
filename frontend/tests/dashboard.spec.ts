@@ -928,7 +928,7 @@ test("resumes an interrupted job only after the exact candidate list is re-suppl
     expect(payload.candidates).toEqual(["one", "two", "three", "four", "five", "six", "seven", "eight"]);
     expect(payload.checkpoint.candidate_fingerprint).toBe("fingerprint");
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-      id: "job-resumed", status: "queued", total_candidates: 8
+      api_version: 1, backend: "rust", id: "job-resumed", status: "queued", total_candidates: 8
     }) });
   });
   await page.goto("/");
