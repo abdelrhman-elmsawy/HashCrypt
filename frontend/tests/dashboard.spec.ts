@@ -1886,6 +1886,60 @@ test("exports filtered audit history as spreadsheet-safe CSV", async ({ page }) 
 });
 
 
+test("exports empty audit history as valid JSON and header-only CSV", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/history/export**", async (route) => {
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        api_version: 1, backend: "rust", exported_at: "2026-12-10T00:00:00Z",
+        count: 0, filters: {}, history: []
+      })
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const jsonDownloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export JSON" }).click();
+  const jsonDownload = await jsonDownloadPromise;
+  const jsonStream = await jsonDownload.createReadStream();
+  let jsonText = "";
+  for await (const chunk of jsonStream) jsonText += chunk.toString("utf8");
+  const jsonPayload = JSON.parse(jsonText);
+  expect(jsonPayload.count).toBe(0);
+  expect(jsonPayload.history).toEqual([]);
+
+  const csvDownloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const csvDownload = await csvDownloadPromise;
+  const csvStream = await csvDownload.createReadStream();
+  let csvText = "";
+  for await (const chunk of csvStream) csvText += chunk.toString("utf8");
+  expect(csvText.charCodeAt(0)).toBe(0xFEFF);
+  expect(csvText.split("\r\n")).toHaveLength(1);
+  expect(csvText).toContain('"id","ts_utc","hash_algo","target_hash"');
+});
+
+test("surfaces backend export errors for both JSON and CSV without pretending a download succeeded", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/history/export**", async (route) => {
+    await route.fulfill({
+      status: 503, contentType: "application/json",
+      body: JSON.stringify({
+        api_version: 1, error: "Audit export service is temporarily unavailable."
+      })
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  await page.getByRole("button", { name: "Export JSON" }).click();
+  await expect(page.getByRole("alert")).toContainText("Audit export service is temporarily unavailable.");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  await expect(page.getByRole("alert")).toContainText("Audit export service is temporarily unavailable.");
+});
+
 test("rejects oversized wordlists and oversized individual candidates accessibly", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
