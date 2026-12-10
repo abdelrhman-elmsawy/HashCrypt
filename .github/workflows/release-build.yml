@@ -161,7 +161,7 @@ jobs:
           if (-not $exe) { throw "hashcrypt.exe is missing from the portable archive" }
           "BUNDLE_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
       - name: Install only the smoke-test verifier dependency
-        run: python -m pip install "passlib[bcrypt]>=1.9.6,<2"
+        run: python -m pip install "passlib[bcrypt]>=1.9.6,<2" "cryptography>=42"
       - name: Verify extracted Windows archive on a fresh runner
         run: python packaging/smoke_test_bundle.py "$env:BUNDLE_EXE"
 
@@ -194,7 +194,7 @@ jobs:
           test -x "$executable"
           echo "BUNDLE_EXE=$executable" >> "$GITHUB_ENV"
       - name: Install only the smoke-test verifier dependency
-        run: python -m pip install "passlib[bcrypt]>=1.9.6,<2"
+        run: python -m pip install "passlib[bcrypt]>=1.9.6,<2" "cryptography>=42"
       - name: Verify extracted Linux archive on a fresh runner
         run: python packaging/smoke_test_bundle.py "$BUNDLE_EXE"
 
