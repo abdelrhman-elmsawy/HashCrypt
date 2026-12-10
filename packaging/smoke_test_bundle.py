@@ -310,6 +310,39 @@ def main() -> int:
                 + audit_run.stdout + audit_run.stderr
             )
 
+        # Seed one encrypted audit value so the packaged API's unlock/lock
+        # lifecycle can be exercised after a full process restart.
+        repo_root = Path(__file__).resolve().parents[1]
+        if str(repo_root) not in sys.path:
+            sys.path.insert(0, str(repo_root))
+        from hashcrypt import storage
+
+        history_passphrase = "portable-smoke-passphrase-2026"
+        encrypted_plaintext = "portable-encrypted-secret"
+        encrypted_target = hashlib.md5(b"portable-encrypted-target").hexdigest()
+        encrypted_db = storage.AuditDB(
+            str(audit_db),
+            encryption_passphrase=history_passphrase,
+            use_env_passphrase=False,
+        )
+        try:
+            encrypted_db.log_session(storage.AuditRecord(
+                algorithm="md5",
+                target_hash=encrypted_target,
+                method="dictionary",
+                found=True,
+                plaintext=encrypted_plaintext,
+                attempts=1,
+                total_candidates=1,
+                elapsed_sec=0.01,
+                rate_hps=100.0,
+                workers=1,
+                engine="sequential",
+                user_note="portable-encrypted-smoke",
+            ))
+        finally:
+            encrypted_db.close()
+
         # Restart the packaged application against the same external data directory
         # and verify both wordlist and audit-history continuity.
         if saved_wordlist_id is None:
@@ -359,6 +392,75 @@ def main() -> int:
                     fail("successful CLI audit record did not survive or appear after restart", restarted)
                 if any("plaintext" in row for row in history_rows):
                     fail("packaged audit history exposed plaintext without explicit unlock", restarted)
+                if not any(
+                    row.get("target_hash") == encrypted_target
+                    and row.get("plaintext_encrypted") is True
+                    for row in history_rows
+                ):
+                    fail("encrypted audit record did not survive the packaged restart", restarted)
+
+            wrong_unlock = urllib.request.Request(
+                url + "api/v1/history/unlock",
+                data=json.dumps({"passphrase": "incorrect-portable-passphrase"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                urllib.request.urlopen(wrong_unlock, timeout=10)
+            except urllib.error.HTTPError as error:
+                if error.code != 401:
+                    fail(f"wrong history passphrase returned HTTP {error.code}, expected 401", restarted)
+            else:
+                fail("packaged history API accepted an incorrect encryption passphrase", restarted)
+
+            unlock_request = urllib.request.Request(
+                url + "api/v1/history/unlock",
+                data=json.dumps({"passphrase": history_passphrase}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(unlock_request, timeout=20) as response:
+                unlock_payload = json.loads(response.read().decode("utf-8"))
+                if response.status != 200 or unlock_payload.get("unlocked") is not True:
+                    fail("packaged encrypted-history unlock returned an unexpected response", restarted)
+            unlock_token = unlock_payload.get("session_token")
+            if not isinstance(unlock_token, str) or not unlock_token:
+                fail("packaged history unlock did not return a session token", restarted)
+
+            reveal_request = urllib.request.Request(
+                url + "api/v1/history?limit=10&include_plaintext=true",
+                headers={"X-HashCrypt-Unlock-Token": unlock_token},
+            )
+            with urllib.request.urlopen(reveal_request, timeout=20) as response:
+                revealed = json.loads(response.read().decode("utf-8"))
+                encrypted_row = next(
+                    (row for row in revealed.get("history", [])
+                     if row.get("target_hash") == encrypted_target),
+                    None,
+                )
+                if response.status != 200 or encrypted_row is None:
+                    fail("unlocked packaged history did not return the encrypted audit record", restarted)
+                if encrypted_row.get("plaintext") != encrypted_plaintext:
+                    fail("packaged history unlock did not decrypt the expected plaintext", restarted)
+
+            lock_request = urllib.request.Request(
+                url + "api/v1/history/lock",
+                data=b"",
+                headers={"X-HashCrypt-Unlock-Token": unlock_token},
+                method="POST",
+            )
+            with urllib.request.urlopen(lock_request, timeout=10) as response:
+                locked = json.loads(response.read().decode("utf-8"))
+                if response.status != 200 or locked.get("locked") is not True:
+                    fail("packaged history lock returned an unexpected response", restarted)
+
+            try:
+                urllib.request.urlopen(reveal_request, timeout=10)
+            except urllib.error.HTTPError as error:
+                if error.code != 401:
+                    fail(f"locked history returned HTTP {error.code}, expected 401", restarted)
+            else:
+                fail("packaged history continued revealing plaintext after lock", restarted)
 
             delete_request = urllib.request.Request(
                 url + f"api/v1/wordlists/{saved_wordlist_id}", method="DELETE"
@@ -397,9 +499,9 @@ def main() -> int:
             session_count = connection.execute(
                 "SELECT COUNT(*) FROM crack_sessions"
             ).fetchone()[0]
-            if session_count != 1:
+            if session_count != 2:
                 raise SystemExit(
-                    f"portable audit database should retain exactly one smoke record, found {session_count}"
+                    f"portable audit database should retain exactly two smoke records, found {session_count}"
                 )
             stored = connection.execute(
                 "SELECT found, plaintext, user_note FROM crack_sessions WHERE target_hash = ?",
@@ -407,8 +509,17 @@ def main() -> int:
             ).fetchone()
             if stored is None or stored[0] != 1 or stored[1] is not None or stored[2] != "portable-smoke":
                 raise SystemExit("portable audit record persistence or default plaintext redaction failed")
+            encrypted_stored = connection.execute(
+                "SELECT found, plaintext, plaintext_encrypted, user_note "
+                "FROM crack_sessions WHERE target_hash = ?",
+                (encrypted_target,),
+            ).fetchone()
+            if (encrypted_stored is None or encrypted_stored[0] != 1
+                    or encrypted_stored[1] is not None or not encrypted_stored[2]
+                    or encrypted_stored[3] != "portable-encrypted-smoke"):
+                raise SystemExit("encrypted portable audit record was not safely retained")
 
-    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, Astro dashboard/assets/changelog, persistent wordlists and audit history across restarts, and safe default plaintext redaction.")
+    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, Astro dashboard/assets/changelog, persistent wordlists and audit history, encrypted-history unlock/lock after restart, and safe default plaintext redaction.")
     return 0
 
 
