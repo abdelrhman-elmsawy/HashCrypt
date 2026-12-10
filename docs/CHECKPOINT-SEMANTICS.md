@@ -85,3 +85,10 @@ Checkpoint availability is independent of the Python session status: after a ses
 The versioned Rust job-checkpoint read route now wraps the payload with `api_version: 1` and `backend: "rust"`. The legacy non-versioned route remains unchanged. The frontend adapter validates both envelope fields before validating the inner checkpoint schema, preventing a valid-looking checkpoint payload from an unsupported API version or the wrong backend from being accepted.
 
 The Rust route tests, adapter tests, and desktop/mobile browser fixtures exercise this contract. CI run [48444556808](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48444556808) passed 11/11 jobs; portable verification [48444556922](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48444556922) passed Windows/Linux build and clean-runner checks; CodeQL [48444556866](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48444556866) passed all four analysis jobs.
+
+
+## Rust versioned checkpoint-resume response
+
+The Rust `POST /api/v1/jobs/resume` response is versioned with `api_version: 1` and `backend: "rust"`; job fields remain flattened for the current client contract. The legacy non-versioned resume route remains unchanged. The frontend adapter validates the version and selected backend before accepting the new job ID/status. Resume still requires the same Rust backend and the exact original ordered candidate list; this is not cross-backend checkpoint portability.
+
+CI [48446674651](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48446674651) passed 11/11 jobs. Portable verification [48446674595](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48446674595) passed Windows/Linux builds and clean-runner checks (4/4).
