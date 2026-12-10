@@ -293,7 +293,7 @@ def main() -> int:
         # Write one real audit record through the packaged CLI into the same
         # external database, then verify the dashboard can read it after restart.
         audit_wordlist = Path(data_dir) / "portable-audit-wordlist.txt"
-        audit_wordlist.write_text(known_plaintext + "\\n", encoding="utf-8")
+        audit_wordlist.write_text(known_plaintext + "\n", encoding="utf-8")
         audit_run = subprocess.run(
             [
                 str(executable), "--no-color", "crack", target,
@@ -353,7 +353,7 @@ def main() -> int:
                 if not any(
                     row.get("target_hash") == target
                     and row.get("hash_algo") == "md5"
-                    and row.get("found") is True
+                    and bool(row.get("found"))
                     for row in history_rows
                 ):
                     fail("successful CLI audit record did not survive or appear after restart", restarted)
