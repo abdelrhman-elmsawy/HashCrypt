@@ -453,6 +453,10 @@ test("Python live session adapter validates metrics, checkpoints and lifecycle c
   const paused = await adapter.controlPythonSession("pause");
   assert.equal(paused.status, "paused");
   assert.ok(calls.some((call) => call.url === "/pause" && call.method === "POST"));
+  status = "cancelled";
+  assert.equal((await adapter.getPythonSession()).status, "cancelled");
+  status = "aborted";
+  await assert.rejects(adapter.getPythonSession(), /invalid shape/);
   await assert.rejects(adapter.controlPythonSession("delete"), /unsupported Python session action/);
 
   const malformed = createBackendAdapter({
