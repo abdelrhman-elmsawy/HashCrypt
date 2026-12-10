@@ -917,8 +917,10 @@ test("resumes an interrupted job only after the exact candidate list is re-suppl
   });
   await page.route("**/api/v1/jobs/job-interrupted/checkpoint", (route) => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify({
-      version: 1, algorithm: "sha256", target: "abc", salt: null, next_index: 4,
-      total_candidates: 8, attempts: 4, candidate_fingerprint: "fingerprint", found: false, matched: null
+      api_version: 1, backend: "rust", checkpoint: {
+        version: 1, algorithm: "sha256", target: "abc", salt: null, next_index: 4,
+        total_candidates: 8, attempts: 4, candidate_fingerprint: "fingerprint", found: false, matched: null
+      }
     })
   }));
   await page.route("**/api/v1/jobs/resume", async (route) => {
@@ -951,8 +953,10 @@ test("reuses an imported wordlist to prepare an interrupted-job resume", async (
   }));
   await page.route("**/api/v1/jobs/job-interrupted/checkpoint", (route) => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify({
-      version: 1, algorithm: "sha256", target: "abc", salt: null, next_index: 2,
-      total_candidates: 3, attempts: 2, candidate_fingerprint: "ordered-list-fingerprint", found: false, matched: null
+      api_version: 1, backend: "rust", checkpoint: {
+        version: 1, algorithm: "sha256", target: "abc", salt: null, next_index: 2,
+        total_candidates: 3, attempts: 2, candidate_fingerprint: "ordered-list-fingerprint", found: false, matched: null
+      }
     })
   }));
   await page.goto("/");
