@@ -1067,6 +1067,11 @@ pub fn identify_hash(input: &str) -> Identification {
 mod tests {
     use super::*;
 
+    fn legacy_protocol_vectors() -> serde_json::Value {
+        serde_json::from_str(include_str!("../tests/fixtures/legacy-protocol-vectors.json"))
+            .expect("legacy protocol vectors must be valid JSON")
+    }
+
     #[test]
     fn salted_formats_use_explicit_salt_and_expected_order() {
         #[derive(serde::Deserialize)]
@@ -1123,8 +1128,9 @@ mod tests {
 
     #[test]
     fn salted_targets_work_in_hashlist_and_bruteforce_search() {
-        let salt = "pepper";
-        let candidate = "ab";
+        let vectors = legacy_protocol_vectors();
+        let salt = vectors["salted"]["salt"].as_str().unwrap();
+        let candidate = vectors["salted"]["candidate"].as_str().unwrap();
         let digest = salted_digest_hex("sha256_pass_salt", candidate, salt).unwrap();
         let input = format!("sha256_pass_salt:{salt}:{digest}");
         let targets = parse_hashlist(&input, None).unwrap();
@@ -1137,7 +1143,7 @@ mod tests {
         assert_eq!(list_result.matches[0].candidate, candidate);
 
         let brute_result = search_bruteforce(
-            "sha256_pass_salt", &format!("{salt}:{digest}"), "ab", 1, 2, 6,
+            "sha256_pass_salt", &format!("{salt}:{digest}"), candidate, 1, 2, 6,
         ).unwrap();
         assert_eq!(brute_result.matches.len(), 1);
         assert_eq!(brute_result.matches[0].candidate, candidate);
@@ -1172,9 +1178,12 @@ mod tests {
 
     #[test]
     fn candidate_verification_normalizes_target_case_and_algorithm_aliases() {
-        let target = digest_hex("sha512_224", b"hashcrypt-vector").unwrap().to_ascii_uppercase();
-        assert!(verify_candidate("SHA-512/224", "hashcrypt-vector", &target).unwrap());
-        assert!(!verify_candidate("SHA-512/224", "different", &target).unwrap());
+        let vectors = legacy_protocol_vectors();
+        let candidate = vectors["sha512_224"]["candidate"].as_str().unwrap();
+        let wrong_candidate = vectors["sha512_224"]["wrong_candidate"].as_str().unwrap();
+        let target = digest_hex("sha512_224", candidate.as_bytes()).unwrap().to_ascii_uppercase();
+        assert!(verify_candidate("SHA-512/224", candidate, &target).unwrap());
+        assert!(!verify_candidate("SHA-512/224", wrong_candidate, &target).unwrap());
     }
 
     #[test]
@@ -1534,19 +1543,16 @@ mod tests {
 
     #[test]
     fn netntlmv1_supports_standard_ess_and_bounded_bruteforce() {
-        let standard = concat!(
-            "User::Domain:0123456789abcdef:",
-            "67c43011f30298a2ad35ece64f16331c44bdbed927841f94"
-        );
-        let ess = concat!(
-            "User::Domain:0123456789abcdefaaaaaaaaaaaaaaaa:",
-            "7537f803ae367128ca458204bde7caf81e97ed2683267232"
-        );
+        let vectors = legacy_protocol_vectors();
+        let standard = vectors["netntlmv1"]["standard"].as_str().unwrap();
+        let ess = vectors["netntlmv1"]["ess"].as_str().unwrap();
+        let password = vectors["netntlmv1"]["password"].as_str().unwrap();
+        let wrong_candidate = vectors["netntlmv1"]["wrong_candidate"].as_str().unwrap();
         assert_eq!(normalize_algorithm("NetNTLMv1").unwrap(), "netntlmv1");
         assert!(validate_encoded_target("netntlmv1", standard).is_ok());
-        assert!(verify_candidate("netntlmv1", "Password", standard).unwrap());
-        assert!(verify_candidate("netntlmv1", "Password", ess).unwrap());
-        assert!(!verify_candidate("netntlmv1", "definitely-wrong", standard).unwrap());
+        assert!(verify_candidate("netntlmv1", password, standard).unwrap());
+        assert!(verify_candidate("netntlmv1", password, ess).unwrap());
+        assert!(!verify_candidate("netntlmv1", wrong_candidate, standard).unwrap());
 
         for malformed in [
             "not-a-netntlmv1-capture",
@@ -1573,11 +1579,14 @@ mod tests {
 
     #[test]
     fn scrypt_phc_validation_and_bounded_search_work() {
-        let target = "$scrypt$ln=10,r=1,p=1$aGFzaGNyeXB0LXNhbHQ$73Vh6VE3gNmIsj5NFQ9DzhDZ3bONlq8Ahf2V0Y7HC8I";
+        let vectors = legacy_protocol_vectors();
+        let target = vectors["scrypt"]["target"].as_str().unwrap();
+        let password = vectors["scrypt"]["password"].as_str().unwrap();
+        let wrong_candidate = vectors["scrypt"]["wrong_candidate"].as_str().unwrap();
         assert_eq!(normalize_algorithm("scrypt").unwrap(), "scrypt");
         assert!(validate_encoded_target("scrypt", target).is_ok());
-        assert!(verify_candidate("scrypt", "hashcrypt-scrypt-vector", target).unwrap());
-        assert!(!verify_candidate("scrypt", "definitely-wrong", target).unwrap());
+        assert!(verify_candidate("scrypt", password, target).unwrap());
+        assert!(!verify_candidate("scrypt", wrong_candidate, target).unwrap());
         assert!(!verify_candidate("scrypt", &"x".repeat(513), target).unwrap());
 
         let over_log_n = target.replace("ln=10", "ln=17");
@@ -1594,12 +1603,12 @@ mod tests {
         }
 
         let targets = parse_hashlist(&format!("scrypt:{target}"), None).unwrap();
-        let words = vec!["wrong".to_string(), "hashcrypt-scrypt-vector".to_string()];
+        let words = vec!["wrong".to_string(), password.to_string()];
         let list = search_hashlist(&targets, &words).unwrap();
         assert_eq!(list.matches.len(), 1);
-        assert_eq!(list.matches[0].candidate, "hashcrypt-scrypt-vector");
+        assert_eq!(list.matches[0].candidate, password);
 
-        let brute_target = "$scrypt$ln=10,r=1,p=1$aGFzaGNyeXB0LXNhbHQ$haOQM6DPHAfTvI4M9b57/5E3n/+hPPXCFmH+ZYyaO1U";
+        let brute_target = vectors["scrypt"]["brute_target"].as_str().unwrap();
         let brute = search_bruteforce("scrypt", brute_target, "ab", 1, 1, 2).unwrap();
         assert_eq!(brute.matches.len(), 1);
         assert_eq!(brute.matches[0].candidate, "a");
@@ -1607,19 +1616,17 @@ mod tests {
 
     #[test]
     fn argon2_variants_validate_and_support_bounded_search() {
-        let password = "hashcrypt-argon2-vector";
-        let targets = [
-            "$argon2id$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$UvhyaeHg1YCkzlD3WQMbmS2owOsbG5T1QZJc4RF613E",
-            "$argon2i$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$bnxPUbVsuWpJlW48X5Nosp14HiyvECJSjdcuPXaT29U",
-            "$argon2d$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$F0XtUF62sB3qUiYJ0W2vTJO4aUNykOzAQg8+TX4cvxk",
-        ];
+        let vectors = legacy_protocol_vectors();
+        let password = vectors["argon2"]["password"].as_str().unwrap();
+        let wrong_candidate = vectors["argon2"]["wrong_candidate"].as_str().unwrap();
+        let targets: Vec<String> = serde_json::from_value(vectors["argon2"]["targets"].clone()).unwrap();
         assert_eq!(normalize_algorithm("argon2id").unwrap(), "argon2");
         assert_eq!(normalize_algorithm("argon2i").unwrap(), "argon2");
         assert_eq!(normalize_algorithm("argon2d").unwrap(), "argon2");
-        for target in targets {
+        for target in &targets {
             assert!(validate_encoded_target("argon2", target).is_ok());
             assert!(verify_candidate("argon2", password, target).unwrap());
-            assert!(!verify_candidate("argon2", "definitely-wrong", target).unwrap());
+            assert!(!verify_candidate("argon2", wrong_candidate, target).unwrap());
             assert!(!verify_candidate("argon2", &"x".repeat(513), target).unwrap());
         }
 
@@ -1647,7 +1654,7 @@ mod tests {
         let list = search_hashlist(&parsed, &candidates).unwrap();
         assert_eq!(list.matches.len(), 3);
 
-        let brute_target = "$argon2id$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$qsiJg97mFCKKKxSAhWQyspylZBgb8V9VrRq2zimoUH4";
+        let brute_target = vectors["argon2"]["brute_target"].as_str().unwrap();
         let brute = search_bruteforce("argon2", brute_target, "ab", 1, 1, 2).unwrap();
         assert_eq!(brute.matches.len(), 1);
         assert_eq!(brute.matches[0].candidate, "a");
@@ -1655,11 +1662,14 @@ mod tests {
 
     #[test]
     fn wpa_eapol_known_answer_validation_and_bounded_search_work() {
-        let target = "WPA*02*e2e6bc0df052a10c1bc08437b574e422*001122334455*66778899aabb*486173684372797074*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*0203005f02010a00000000000000000000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0000000000000000000000000000000000000000000000000000000000000000e2e6bc0df052a10c1bc08437b574e4220000*00";
+        let vectors = legacy_protocol_vectors();
+        let target = vectors["wpa_eapol"]["target"].as_str().unwrap();
+        let password = vectors["wpa_eapol"]["password"].as_str().unwrap();
+        let wrong_candidate = vectors["wpa_eapol"]["wrong_candidate"].as_str().unwrap();
         assert_eq!(normalize_algorithm("wpa-eapol-22000").unwrap(), "wpa_eapol");
         assert!(validate_encoded_target("wpa_eapol", target).is_ok());
-        assert!(verify_candidate("wpa_eapol", "aaaaaaaa", target).unwrap());
-        assert!(!verify_candidate("wpa_eapol", "definitely-wrong", target).unwrap());
+        assert!(verify_candidate("wpa_eapol", password, target).unwrap());
+        assert!(!verify_candidate("wpa_eapol", wrong_candidate, target).unwrap());
         assert!(!verify_candidate("wpa_eapol", &"x".repeat(513), target).unwrap());
 
         let wrong_pair = target.strip_suffix("*00").unwrap().to_string() + "*01";
@@ -1674,14 +1684,14 @@ mod tests {
         }
 
         let parsed = parse_hashlist(&format!("wpa_eapol:{target}"), None).unwrap();
-        let candidates = vec!["wrong".to_string(), "aaaaaaaa".to_string()];
+        let candidates = vec!["wrong".to_string(), password.to_string()];
         let list = search_hashlist(&parsed, &candidates).unwrap();
         assert_eq!(list.matches.len(), 1);
-        assert_eq!(list.matches[0].candidate, "aaaaaaaa");
+        assert_eq!(list.matches[0].candidate, password);
 
         let brute = search_bruteforce("wpa_eapol", target, "a", 8, 8, 1).unwrap();
         assert_eq!(brute.matches.len(), 1);
-        assert_eq!(brute.matches[0].candidate, "aaaaaaaa");
+        assert_eq!(brute.matches[0].candidate, password);
     }
 
     #[test]
@@ -1693,7 +1703,8 @@ mod tests {
         assert_eq!(vectors.len(), 20);
 
         let mut lines = Vec::new();
-        let mut candidates = vec!["definitely-wrong".to_string()];
+        let wrong_candidate = legacy_protocol_vectors()["wrong_candidate"].as_str().unwrap().to_string();
+        let mut candidates = vec![wrong_candidate.clone()];
         for vector in vectors {
             let algorithm = vector["algorithm"].as_str().unwrap();
             let candidate = vector["password"].as_str().unwrap();
@@ -1701,7 +1712,7 @@ mod tests {
             validate_encoded_target(algorithm, target).unwrap();
             assert!(verify_candidate(algorithm, candidate, target).unwrap(),
                 "known-answer candidate failed for {algorithm}");
-            assert!(!verify_candidate(algorithm, "definitely-wrong", target).unwrap(),
+            assert!(!verify_candidate(algorithm, &wrong_candidate, target).unwrap(),
                 "negative candidate unexpectedly matched for {algorithm}");
             lines.push(format!("{algorithm}:{target}"));
             if !candidates.iter().any(|existing| existing == candidate) {
@@ -1775,22 +1786,25 @@ mod tests {
     }
     #[test]
     fn md5crypt_known_answer_validation_and_bounded_search_work() {
-        let target = "$1$salt$qJH7.N4xYta3aEG/dfqo/0";
+        let vectors = legacy_protocol_vectors();
+        let target = vectors["md5crypt"]["target"].as_str().unwrap();
+        let password = vectors["md5crypt"]["password"].as_str().unwrap();
+        let wrong_candidate = vectors["md5crypt"]["wrong_candidate"].as_str().unwrap();
         assert_eq!(normalize_algorithm("MD5-crypt").unwrap(), "md5crypt");
         validate_md5crypt_target(target).unwrap();
-        assert!(verify_md5crypt_candidate("password", target).unwrap());
-        assert!(!verify_md5crypt_candidate("wrong", target).unwrap());
+        assert!(verify_md5crypt_candidate(password, target).unwrap());
+        assert!(!verify_md5crypt_candidate(wrong_candidate, target).unwrap());
         assert!(!verify_md5crypt_candidate(&"x".repeat(513), target).unwrap());
 
-        let words = vec!["wrong".to_string(), "password".to_string(), "later".to_string()];
+        let words = vec![wrong_candidate.to_string(), password.to_string(), "later".to_string()];
         let result = search_md5crypt_wordlist(target, &words).unwrap();
         assert_eq!(result.attempts, 2);
-        assert_eq!(result.matches[0].candidate, "password");
+        assert_eq!(result.matches[0].candidate, password);
         assert_eq!(result.matches[0].candidate_index, 1);
 
         let parsed = parse_hashlist(&format!("md5crypt:{target}"), None).unwrap();
         let mixed = search_hashlist(&parsed, &words).unwrap();
-        assert_eq!(mixed.matches[0].candidate, "password");
+        assert_eq!(mixed.matches[0].candidate, password);
 
         for malformed in [
             "$6$salt$qJH7.N4xYta3aEG/dfqo/0",
@@ -1802,24 +1816,27 @@ mod tests {
             assert!(validate_md5crypt_target(malformed).is_err(),
                 "malformed MD5-crypt target unexpectedly validated: {malformed}");
         }
-        let oversized = vec!["password".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
+        let oversized = vec![password.to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
         assert!(search_md5crypt_wordlist(target, &oversized).is_err());
     }
 
     #[test]
     fn sha256crypt_validates_bounds_and_supports_mixed_hashlist() {
-        let target = "$5$saltstring$5B8vYYiY.CVt1RlTTf8KbXBH3hsxY/GNooZaBBGWEc5";
+        let vectors = legacy_protocol_vectors();
+        let target = vectors["sha256crypt"]["target"].as_str().unwrap();
+        let password = vectors["sha256crypt"]["password"].as_str().unwrap();
+        let wrong_candidate = vectors["sha256crypt"]["wrong_candidate"].as_str().unwrap();
         assert_eq!(normalize_algorithm("SHA-256-crypt").unwrap(), "sha256crypt");
         assert_eq!(validate_sha256crypt_target(target).unwrap(), 5_000);
-        assert!(verify_candidate("sha256crypt", "Hello world!", target).unwrap());
-        assert!(!verify_candidate("sha256crypt", "wrong candidate", target).unwrap());
+        assert!(verify_candidate("sha256crypt", password, target).unwrap());
+        assert!(!verify_candidate("sha256crypt", wrong_candidate, target).unwrap());
         assert!(!verify_candidate("sha256crypt", &"x".repeat(513), target).unwrap());
 
         let parsed = parse_hashlist(&format!("sha256crypt:{target}"), None).unwrap();
-        let words = vec!["wrong candidate".to_string(), "Hello world!".to_string()];
+        let words = vec![wrong_candidate.to_string(), password.to_string()];
         let result = search_hashlist(&parsed, &words).unwrap();
         assert_eq!(result.matches.len(), 1);
-        assert_eq!(result.matches[0].candidate, "Hello world!");
+        assert_eq!(result.matches[0].candidate, password);
         assert_eq!(result.matches[0].candidate_index, 1);
 
         for malformed in [
@@ -1836,22 +1853,25 @@ mod tests {
 
     #[test]
     fn kerberos_etype23_known_answers_and_hashlist_search() {
-        let tgs = "$krb5tgs$23$*user$realm$test/spn*$b548e10f5694ae018d7ad63c257af7dc$35e8e45658860bc31a859b41a08989265f4ef8afd75652ab4d7a30ef151bf6350d879ae189a8cb769e01fa573c6315232b37e4bcad9105520640a781e5fd85c09615e78267e494f433f067cc6958200a82f70627ce0eebc2ac445729c2a8a0255dc3ede2c4973d2d93ac8c1a56b26444df300cb93045d05ff2326affaa3ae97f5cd866c14b78a459f0933a550e0b6507bf8af27c2391ef69fbdd649dd059a4b9ae2440edd96c82479645ccdb06bae0eead3b7f639178a90cf24d9a";
-        let asrep = "$krb5asrep$23$user@domain.com:3e156ada591263b8aab0965f5aebd837$007497cb51b6c8116d6407a782ea0e1c5402b17db7afa6b05a6d30ed164a9933c754d720e279c6c573679bd27128fe77e5fea1f72334c1193c8ff0b370fadc6368bf2d49bbfdba4c5dccab95e8c8ebfdc75f438a0797dbfb2f8a1a5f4c423f9bfc1fea483342a11bd56a216f4d5158ccc4b224b52894fadfba3957dfe4b6b8f5f9f9fe422811a314768673e0c924340b8ccb84775ce9defaa3baa0910b676ad0036d13032b0dd94e3b13903cc738a7b6d00b0b3c210d1f972a6c7cae9bd3c959acf7565be528fc179118f28c679f6deeee1456f0781eb8154e18e49cb27b64bf74cd7112a0ebae2102ac";
+        let vectors = legacy_protocol_vectors();
+        let tgs = vectors["kerberos"]["tgs"].as_str().unwrap();
+        let asrep = vectors["kerberos"]["asrep"].as_str().unwrap();
+        let password = vectors["kerberos"]["password"].as_str().unwrap();
+        let wrong_candidate = vectors["kerberos"]["wrong_candidate"].as_str().unwrap();
         assert_eq!(normalize_algorithm("Kerberos 5 TGS-REP").unwrap(), "krb5tgs");
         assert_eq!(normalize_algorithm("Kerberos 5 AS-REP").unwrap(), "krb5asrep");
         validate_encoded_target("krb5tgs", tgs).unwrap();
         validate_encoded_target("krb5asrep", asrep).unwrap();
-        assert!(verify_candidate("krb5tgs", "hashcat", tgs).unwrap());
-        assert!(verify_candidate("krb5asrep", "hashcat", asrep).unwrap());
-        assert!(!verify_candidate("krb5tgs", "wrong-candidate", tgs).unwrap());
-        assert!(!verify_candidate("krb5asrep", "wrong-candidate", asrep).unwrap());
+        assert!(verify_candidate("krb5tgs", password, tgs).unwrap());
+        assert!(verify_candidate("krb5asrep", password, asrep).unwrap());
+        assert!(!verify_candidate("krb5tgs", wrong_candidate, tgs).unwrap());
+        assert!(!verify_candidate("krb5asrep", wrong_candidate, asrep).unwrap());
         assert!(!verify_candidate("krb5tgs", &"x".repeat(513), tgs).unwrap());
 
         let targets = parse_hashlist(
             &format!("krb5tgs:{tgs}\nkrb5asrep:{asrep}"), None,
         ).unwrap();
-        let words = vec!["wrong-candidate".to_string(), "hashcat".to_string()];
+        let words = vec![wrong_candidate.to_string(), password.to_string()];
         let result = search_hashlist(&targets, &words).unwrap();
         assert_eq!(result.matches.len(), 2);
         assert!(result.unmatched.is_empty());

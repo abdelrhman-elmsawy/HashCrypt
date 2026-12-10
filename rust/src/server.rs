@@ -989,15 +989,22 @@ fn candidate_fingerprint(candidates: &[String]) -> Result<String, String> {
 }
 
 const JOB_CHECKPOINT_VERSION: u8 = 1;
+const MAX_HASHLIST_CHECKPOINT_TARGET_BYTES: usize = 10 * 1024 * 1024;
+const MAX_CHECKPOINT_CANDIDATE_BYTES: usize = 64 * 1024 * 1024;
 
 fn validate_hashlist_checkpoint(
     checkpoint: &JobCheckpoint,
     candidates: &[String],
-) -> Result<(), (StatusCode, String)> {
+) -> Result<HashlistCheckpointData, (StatusCode, String)> {
     if checkpoint.salt.is_some() || checkpoint.matched.is_some() {
         return Err((StatusCode::BAD_REQUEST,
             "hashlist checkpoints cannot contain a single-target salt or match".to_string()));
     }
+    if checkpoint.target.len() > MAX_HASHLIST_CHECKPOINT_TARGET_BYTES {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE,
+            "hashlist checkpoint metadata exceeds the 10 MiB limit".to_string()));
+    }
+    // Bounded JSON decoded into a closed, non-polymorphic DTO; it cannot instantiate arbitrary Rust types.
     let data: HashlistCheckpointData = serde_json::from_str(&checkpoint.target)
         .map_err(|_| (StatusCode::BAD_REQUEST, "hashlist checkpoint target metadata is invalid".to_string()))?;
     verify_hashlist_targets(&data.targets, candidates.len())?;
@@ -1043,13 +1050,30 @@ fn validate_hashlist_checkpoint(
                 "hashlist checkpoint contains a match that does not verify".to_string()));
         }
     }
-    Ok(())
+    Ok(data)
 }
 
 fn validate_checkpoint(
     checkpoint: &JobCheckpoint,
     candidates: &[String],
-) -> Result<(), (StatusCode, String)> {
+) -> Result<Option<HashlistCheckpointData>, (StatusCode, String)> {
+    if candidates.is_empty() || candidates.len() > WORDLIST_MAX_ENTRIES {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE,
+            "checkpoint candidate list must contain between 1 and 250,000 entries".to_string()));
+    }
+    let candidate_bytes = candidates.iter().try_fold(0usize, |total, candidate| {
+        if candidate.len() > WORDLIST_MAX_ENTRY_BYTES {
+            return Err((StatusCode::PAYLOAD_TOO_LARGE,
+                "checkpoint candidates must not exceed 4 KiB each".to_string()));
+        }
+        total.checked_add(candidate.len()).ok_or_else(|| (
+            StatusCode::PAYLOAD_TOO_LARGE, "checkpoint candidate size overflow".to_string(),
+        ))
+    })?;
+    if candidate_bytes > MAX_CHECKPOINT_CANDIDATE_BYTES {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE,
+            "checkpoint candidate data exceeds the 64 MiB limit".to_string()));
+    }
     if checkpoint.version != JOB_CHECKPOINT_VERSION
         || checkpoint.total_candidates != candidates.len()
         || checkpoint.next_index > checkpoint.total_candidates
@@ -1065,7 +1089,7 @@ fn validate_checkpoint(
             "checkpoint does not match the supplied ordered candidate list".to_string()));
     }
     if checkpoint.algorithm == "hashlist" {
-        return validate_hashlist_checkpoint(checkpoint, candidates);
+        return validate_hashlist_checkpoint(checkpoint, candidates).map(Some);
     }
     if checkpoint.found && checkpoint.matched.is_none() {
         return Err((StatusCode::CONFLICT,
@@ -1079,7 +1103,7 @@ fn validate_checkpoint(
         return Err((StatusCode::BAD_REQUEST,
             "a matched checkpoint must have completed at least one candidate".to_string()));
     }
-    Ok(())
+    Ok(None)
 }
 
 fn expand_job_candidates(
@@ -1658,10 +1682,8 @@ async fn resume_job(
     Json(request): Json<ResumeJobRequest>,
 ) -> Result<Json<JobCreatedResponse>, (StatusCode, String)> {
     let checkpoint = request.checkpoint;
-    validate_checkpoint(&checkpoint, &request.candidates)?;
-    if checkpoint.algorithm == "hashlist" {
-        let data: HashlistCheckpointData = serde_json::from_str(&checkpoint.target)
-            .map_err(|_| (StatusCode::BAD_REQUEST, "hashlist checkpoint target metadata is invalid".to_string()))?;
+    let hashlist_data = validate_checkpoint(&checkpoint, &request.candidates)?;
+    if let Some(data) = hashlist_data {
         let matches = data.matches.iter().map(|item| hashcrypt_rs::HashMatch {
             algorithm: item.algorithm.clone(),
             target: item.target.clone(),
@@ -2347,7 +2369,8 @@ async fn api_v1_benchmark(
             "benchmark duration must be between 0.05 and 2 seconds"));
     }
 
-    let mut algorithms = Vec::with_capacity(request.algorithms.len());
+    // The request is capped at eight algorithms above; grow only as validated entries are added.
+    let mut algorithms = Vec::new();
     for name in request.algorithms {
         let algorithm = normalize_algorithm(&name)
             .map_err(|_| api_v1_error(StatusCode::BAD_REQUEST, "unsupported benchmark algorithm"))?;

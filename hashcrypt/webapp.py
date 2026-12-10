@@ -25,7 +25,7 @@ from typing import Any
 
 try:
     from flask import Flask, jsonify, render_template, request, send_from_directory
-    from werkzeug.exceptions import RequestEntityTooLarge
+    from werkzeug.exceptions import NotFound, RequestEntityTooLarge
 except ImportError:  # Flask is optional — CLI works without it
     Flask = None
 
@@ -1168,9 +1168,11 @@ else:
         """Serve Astro files on reads without changing unknown-route error semantics."""
         if request.method not in {"GET", "HEAD"}:
             return jsonify(error="not found"), 404
-        if (_ASTRO_DIST_DIR / asset_path).is_file():
+        try:
+            # send_from_directory applies Werkzeug's safe_join before opening the asset.
             return send_from_directory(_ASTRO_DIST_DIR, asset_path)
-        return jsonify(error="not found"), 404
+        except NotFound:
+            return jsonify(error="not found"), 404
 
 
     def _algorithm_candidates(h: str, algo_input: str | None, analysis) -> list[str]:
