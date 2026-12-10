@@ -22,7 +22,7 @@ function inspectHashlist(source) {
     }
     const separator = value.indexOf(":");
     const digest = separator > 0 ? value.slice(separator + 1).trim() : value;
-    if (!digest || digest.length > 4096) {
+    if (!digest || digest.length > 4096 || (separator === 0) || (separator === value.length - 1)) {
       malformed += 1;
       rows.push({ line: index + 1, value, issue: "Expected a digest or algorithm:digest entry." });
       continue;
@@ -98,8 +98,8 @@ export default function HashlistImport({ adapter, onImported, onLibraryChange })
       <span className="tag">10 MiB · 100,000 targets</span>
     </div>
     <div className="panel-body">
-      <label className="wordlist-dropzone" htmlFor="hashlist-import-file">
-        <input id="hashlist-import-file" type="file" accept=".txt,text/plain" disabled={busy !== ""} onChange={(event) => { readFile(event.target.files?.[0]); event.target.value = ""; }} />
+      <label className="hashlist-dropzone" htmlFor="hashlist-import-file">
+        <input id="hashlist-import-file" type="file" accept=".txt,text/plain" disabled={busy !== ""} onChange={async (event) => { const input = event.currentTarget; await readFile(input.files?.[0]); input.value = ""; }} />
         <strong>{busy === "read" ? "Inspecting hashlist…" : "Choose a hashlist text file"}</strong>
         <span>UTF-8 text · one target per line · blank lines and # comments ignored</span>
       </label>
