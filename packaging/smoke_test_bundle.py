@@ -145,6 +145,7 @@ def main() -> int:
         port = listener.getsockname()[1]
 
     with tempfile.TemporaryDirectory(prefix="hashcrypt-bundle-smoke-") as data_dir:
+        saved_wordlist_id = None
         env = child_env.copy()
         env["HASHCRYPT_DATA_DIR"] = data_dir
         env["HASHCRYPT_PUBLIC_ACCESS"] = "0"
@@ -223,6 +224,46 @@ def main() -> int:
                 if response.status != 200 or history_payload.get("history") != []:
                     fail("first-run audit history did not return an empty history", process)
 
+            # Exercise the real persistent wordlist API, not only static assets.
+            wordlist_content = "portable-alpha\nportable-beta\n"
+            upload_request = urllib.request.Request(
+                url + "api/v1/wordlists",
+                data=json.dumps({
+                    "name": "portable-smoke.txt",
+                    "content": wordlist_content,
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(upload_request, timeout=5) as response:
+                uploaded = json.loads(response.read().decode("utf-8"))
+                if response.status != 201 or uploaded.get("api_version") != 1:
+                    fail("packaged wordlist upload returned an unexpected response", process)
+            saved_wordlist_id = uploaded.get("id")
+            if not isinstance(saved_wordlist_id, str) or not re.fullmatch(r"[0-9a-f]{32}", saved_wordlist_id):
+                fail("packaged wordlist upload did not return a valid opaque ID", process)
+            if uploaded.get("entries") != 2 or uploaded.get("name") != "portable-smoke.txt":
+                fail("packaged wordlist upload metadata is inconsistent", process)
+
+            with urllib.request.urlopen(url + "api/v1/wordlists", timeout=5) as response:
+                wordlists_payload = json.loads(response.read().decode("utf-8"))
+                records = wordlists_payload.get("wordlists", [])
+                if response.status != 200 or wordlists_payload.get("backend") != "python":
+                    fail("packaged wordlist listing returned an unexpected response", process)
+                if not any(item.get("id") == saved_wordlist_id for item in records):
+                    fail("uploaded wordlist is missing from the packaged library", process)
+
+            with urllib.request.urlopen(url + f"api/v1/wordlists/{saved_wordlist_id}", timeout=5) as response:
+                detail = json.loads(response.read().decode("utf-8"))
+                if response.status != 200 or detail.get("content") != wordlist_content:
+                    fail("packaged wordlist detail did not preserve the uploaded content", process)
+
+            wordlist_root = Path(data_dir) / "dashboard_uploads"
+            if not (wordlist_root / f"wordlist-{saved_wordlist_id}.txt").is_file():
+                fail("uploaded wordlist was not stored in the external data directory", process)
+            if not (wordlist_root / f"wordlist-{saved_wordlist_id}.json").is_file():
+                fail("uploaded wordlist metadata was not stored beside its content", process)
+
             audit_db = Path(data_dir) / "audit_log.db"
             if not audit_db.is_file() or audit_db.parent == executable.parent:
                 fail("first-run audit database was not created in the external data directory", process)
@@ -249,6 +290,70 @@ def main() -> int:
                     process.kill()
                     process.communicate(timeout=5)
 
+        # Restart the packaged application against the same external data directory
+        # and verify that the saved wordlist remains available and can be deleted.
+        if saved_wordlist_id is None:
+            raise SystemExit("portable wordlist persistence test did not create an ID")
+        restarted = subprocess.Popen(
+            [str(executable), "web", "--host", "127.0.0.1", "--port", str(port)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+        try:
+            deadline = time.monotonic() + 40
+            while time.monotonic() < deadline:
+                if restarted.poll() is not None:
+                    fail("packaged dashboard exited during persistence restart", restarted)
+                try:
+                    with urllib.request.urlopen(url + "healthz", timeout=2) as response:
+                        if response.status == 200:
+                            break
+                except (urllib.error.URLError, TimeoutError, ConnectionError):
+                    time.sleep(0.25)
+            else:
+                fail("packaged dashboard did not restart within 40 seconds", restarted)
+
+            with urllib.request.urlopen(url + "api/v1/wordlists", timeout=5) as response:
+                persisted = json.loads(response.read().decode("utf-8"))
+                if response.status != 200 or not any(
+                    item.get("id") == saved_wordlist_id
+                    for item in persisted.get("wordlists", [])
+                ):
+                    fail("saved wordlist did not survive a packaged application restart", restarted)
+
+            delete_request = urllib.request.Request(
+                url + f"api/v1/wordlists/{saved_wordlist_id}", method="DELETE"
+            )
+            with urllib.request.urlopen(delete_request, timeout=5) as response:
+                if response.status != 204:
+                    fail("packaged wordlist deletion returned an unexpected status", restarted)
+            with urllib.request.urlopen(url + "api/v1/wordlists", timeout=5) as response:
+                remaining = json.loads(response.read().decode("utf-8"))
+                if any(item.get("id") == saved_wordlist_id for item in remaining.get("wordlists", [])):
+                    fail("deleted wordlist remains visible in the packaged library", restarted)
+            if (Path(data_dir) / "dashboard_uploads" / f"wordlist-{saved_wordlist_id}.txt").exists():
+                fail("deleted wordlist content remains on disk", restarted)
+            if (Path(data_dir) / "dashboard_uploads" / f"wordlist-{saved_wordlist_id}.json").exists():
+                fail("deleted wordlist metadata remains on disk", restarted)
+        finally:
+            if restarted.poll() is None:
+                if os.name == "nt":
+                    subprocess.run(
+                        ["taskkill", "/PID", str(restarted.pid), "/T", "/F"],
+                        check=False, capture_output=True, text=True, timeout=10,
+                    )
+                else:
+                    restarted.terminate()
+                try:
+                    restarted.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    restarted.kill()
+                    restarted.communicate(timeout=5)
+
         # Stopping the portable server must not remove user data. The same
         # database remains readable after the application process exits.
         if not audit_db.is_file():
@@ -260,7 +365,7 @@ def main() -> int:
             if session_count != 0:
                 raise SystemExit("fresh-run audit database unexpectedly contains sessions")
 
-    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, Astro dashboard/assets/changelog, and first-run persistent audit storage.")
+    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, Astro dashboard/assets/changelog, persistent audit storage, and wordlist upload/read/restart/delete.")
     return 0
 
 
