@@ -1,4 +1,4 @@
-# HashCrypt 2.5.2 — Official Stable Portable Builds
+# HashCrypt 2.5.2 — Portable Builds
 
 HashCrypt 2.5.2 is an official stable patch release for Windows x64 and Linux x86_64. It includes security hardening for the local Astro asset route, bounded Rust checkpoint validation, safer benchmark allocation, and updated known-answer test fixtures.
 

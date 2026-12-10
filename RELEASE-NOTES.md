@@ -1,4 +1,4 @@
-# HashCrypt 2.5.2 — Official Stable Release
+# HashCrypt 2.5.2
 
 HashCrypt 2.5.2 is an official stable patch release for Windows x64 and Linux x86_64.
 
