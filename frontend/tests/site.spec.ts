@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 
 const siteRoot = new URL("../../docs/site/", import.meta.url);
-const releasesUrl = "https://github.com/abdelrhman-elmsawy/HashCrypt/releases";
+const releasesUrl = "https://github.com/abdelrhman-elmsawy/HashCrypt/releases/latest";
 
 test("public website keeps navigation and release links usable", async ({ page }) => {
   const [sourceHtml, css, js] = await Promise.all([
@@ -23,38 +23,38 @@ test("public website keeps navigation and release links usable", async ({ page }
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: js });
 
-  await expect(page.locator("#release-status")).toContainText(
-    "GitHub release lookup is unavailable",
+  await expect(page.locator("#release-meta")).toContainText(
+    "Release lookup unavailable",
   );
   for (const id of ["windows-download", "linux-download"]) {
     const link = page.locator(`#${id}`);
     await expect(link).toHaveAttribute("href", releasesUrl);
-    await expect(link).toContainText("View GitHub Releases");
+    await expect(link).toContainText("View latest release");
     await expect(link).not.toHaveAttribute("aria-disabled", "true");
   }
 
-  const menu = page.locator("#primary-navigation");
-  const toggle = page.locator("#mobile-menu-toggle");
+  const mobileNav = page.locator("#mobile-nav");
+  const toggle = page.locator(".menu-toggle");
   const width = page.viewportSize()?.width ?? 1280;
 
   if (width <= 700) {
-    await expect(menu).toBeHidden();
+    await expect(mobileNav).toBeHidden();
     await expect(toggle).toBeVisible();
     await toggle.click();
-    await expect(menu).toBeVisible();
+    await expect(mobileNav).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
     await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden();
+    await expect(mobileNav).toBeHidden();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(toggle).toBeFocused();
 
     await toggle.click();
-    await menu.locator('a[href="#about"]').click();
-    await expect(menu).toBeHidden();
+    await mobileNav.locator('a[href="#capabilities"]').click();
+    await expect(mobileNav).toBeHidden();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
   } else {
-    await expect(menu).toBeVisible();
+    await expect(page.locator(".main-nav")).toBeVisible();
     await expect(toggle).toBeHidden();
   }
 });
