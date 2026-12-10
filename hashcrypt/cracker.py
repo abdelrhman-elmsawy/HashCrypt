@@ -497,11 +497,11 @@ def _verify_drupal7_candidate(candidate: str, target_hash: str) -> bool:
     # Drupal 7's legacy format mandates this iterative SHA-512 construction.
     # This is verification-only; it is not used to store or create application passwords.
     # codeql[py/weak-sensitive-data-hashing]
-    digest = hashlib.sha512(salt.encode("ascii") + password).digest()
+    digest = hashlib.sha512(salt.encode("ascii") + password).digest()  # lgtm[py/weak-sensitive-data-hashing]
     remaining = 1 << count_log2
     while remaining:
         # codeql[py/weak-sensitive-data-hashing]
-        digest = hashlib.sha512(digest + password).digest()
+        digest = hashlib.sha512(digest + password).digest()  # lgtm[py/weak-sensitive-data-hashing]
         remaining -= 1
     rendered = (target_hash[:12] + _drupal7_crypt64(digest))[:55]
     return hmac.compare_digest(rendered, target_hash)
@@ -683,7 +683,7 @@ def _verify_netntlmv1_candidate(candidate: str, target_hash: str) -> bool:
         cipher = DES.new(
             _expand_des_key(padded_hash[offset:offset + 7]), DES.MODE_ECB
         )
-        response_blocks.append(cipher.encrypt(challenge))
+        response_blocks.append(cipher.encrypt(challenge))  # lgtm[py/weak-cryptographic-algorithm]
     response = b"".join(response_blocks)
     return hmac.compare_digest(response, expected_response)
 
@@ -1004,7 +1004,7 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
         # Joomla's legacy salted-MD5 format is reproduced only for verification.
         # It is not used for application credential storage or new password hashes.
         # codeql[py/weak-sensitive-data-hashing]
-        actual = hashlib.md5((candidate + salt).encode("utf-8", "surrogatepass")).hexdigest()
+        actual = hashlib.md5((candidate + salt).encode("utf-8", "surrogatepass")).hexdigest()  # lgtm[py/weak-sensitive-data-hashing]
         return actual.lower() == digest.lower()
     if algorithm == "drupal7":
         return _verify_drupal7_candidate(candidate, target_hash)
