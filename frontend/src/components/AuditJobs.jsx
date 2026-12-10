@@ -12,7 +12,7 @@ function formatEta(seconds) {
   return Math.floor(value / 3600) + "h " + Math.floor((value % 3600) / 60) + "m";
 }
 
-export default function AuditJobs({ adapter, jobs, capabilities, loading, error, onRefresh, wordlist, candidateTransfer }) {
+export default function AuditJobs({ adapter, jobs, capabilities, loading, error, onRefresh, wordlist, candidateTransfer, wordlistLibraryRevision = 0 }) {
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
@@ -22,6 +22,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const [salt, setSalt] = useState("");
   const [savedWordlists, setSavedWordlists] = useState([]);
   const [savedWordlistsLoading, setSavedWordlistsLoading] = useState(false);
+  const [savedWordlistsError, setSavedWordlistsError] = useState("");
   const [hashlistId, setHashlistId] = useState("");
   const [hashlistCandidatesId, setHashlistCandidatesId] = useState("");
   const [jobCandidates, setJobCandidates] = useState("");
@@ -32,20 +33,33 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const [liveMetrics, setLiveMetrics] = useState({ rate: null, eta: null });
   const lastProgressRef = useRef(null);
   const importedCandidatesRef = useRef(null);
+  const wordlistRequestRef = useRef(0);
 
   useEffect(() => {
     if (!adapter || !capabilities?.create) return undefined;
     let active = true;
+    const requestId = ++wordlistRequestRef.current;
     setSavedWordlistsLoading(true);
     adapter.getWordlists().then((result) => {
-      if (active) setSavedWordlists(result.wordlists);
-    }).catch(() => {
-      if (active) setSavedWordlists([]);
+      if (active && requestId === wordlistRequestRef.current) {
+        setSavedWordlists(result.wordlists);
+        setSavedWordlistsError("");
+      }
+    }).catch((cause) => {
+      if (active && requestId === wordlistRequestRef.current) {
+        setSavedWordlistsError(cause instanceof Error ? cause.message : "Unable to refresh saved wordlists.");
+      }
     }).finally(() => {
-      if (active) setSavedWordlistsLoading(false);
+      if (active && requestId === wordlistRequestRef.current) setSavedWordlistsLoading(false);
     });
-    return () => { active = false; };
-  }, [adapter, capabilities?.create]);
+    return () => { active = false; wordlistRequestRef.current += 1; };
+  }, [adapter, capabilities?.create, wordlistLibraryRevision]);
+
+  useEffect(() => {
+    const ids = new Set(savedWordlists.map((item) => item.id));
+    if (hashlistId && !ids.has(hashlistId)) setHashlistId("");
+    if (hashlistCandidatesId && !ids.has(hashlistCandidatesId)) setHashlistCandidatesId("");
+  }, [savedWordlists, hashlistId, hashlistCandidatesId]);
 
   useEffect(() => {
     if (wordlist && Array.isArray(wordlist.entries)) {
@@ -194,6 +208,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
 
   return <section className="jobs-workspace" id="audit-jobs" aria-labelledby="jobs-heading">
     <div className="section-heading"><div><div className="eyebrow">OPERATIONS</div><h2 id="jobs-heading">Audit Jobs</h2><p>Inspect job progress and use only the lifecycle operations supported by the connected backend.</p></div><button className="refresh-button" type="button" onClick={onRefresh} disabled={loading || !!busy}>Refresh jobs</button></div>
+    {savedWordlistsError && <p className="form-error" role="alert">Saved inputs could not be refreshed: {savedWordlistsError}. Current selections are retained.</p>}
     <div className="jobs-grid">
       <section className="panel" aria-labelledby="jobs-list-heading">
         <div className="panel-head"><h2 id="jobs-list-heading">Job queue & history</h2><span className="tag">{jobs.length} records</span></div>

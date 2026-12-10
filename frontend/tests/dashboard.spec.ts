@@ -1073,6 +1073,7 @@ test("imports, replaces and clears a local wordlist in the audit job form", asyn
 test("saves, lists, loads and deletes a persistent server wordlist", async ({ page }) => {
   let saved = null;
   const wordlistId = "0123456789abcdef0123456789abcdef";
+  let failLibraryRefresh = false;
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -1088,6 +1089,9 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
         body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: [] }) }); return;
     }
     if (path === "/api/v1/wordlists" && method === "GET") {
+      if (failLibraryRefresh) {
+        await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ api_version: 1, error: "Library temporarily unavailable" }) }); return;
+      }
       await route.fulfill({ status: 200, contentType: "application/json",
         body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: saved ? [saved] : [] }) }); return;
     }
@@ -1123,10 +1127,21 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
   await expect(page.getByRole("button", { name: "Use in audit" })).toBeVisible();
   await page.getByRole("button", { name: "Use in audit" }).click();
   await expect(page.locator("#job-candidates")).toHaveValue("alpha\nbeta");
+  await page.locator("#job-mode").selectOption("hashlist");
+  await expect(page.locator("#job-hashlist-file option", { hasText: "team-audit.txt" })).toHaveCount(1);
+  await page.locator("#job-hashlist-file").selectOption(wordlistId);
+  failLibraryRefresh = true;
+  await page.getByRole("button", { name: "Refresh library" }).click();
+  await expect(page.locator("#job-hashlist-file")).toHaveValue(wordlistId);
+  await expect(page.locator(".jobs-workspace")).toContainText("Current selections are retained");
+  failLibraryRefresh = false;
+  await page.getByRole("button", { name: "Refresh library" }).click();
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("Deleted team-audit.txt.", { exact: true })).toBeVisible();
   await expect(page.getByText("No saved wordlists in this backend yet.")).toBeVisible();
+  await expect(page.locator("#job-hashlist-file")).toHaveValue("");
+  await expect(page.locator("#job-hashlist-file option", { hasText: "team-audit.txt" })).toHaveCount(0);
 });
 
 test("refreshes the Python session wordlist choices after saving a list", async ({ page }) => {
