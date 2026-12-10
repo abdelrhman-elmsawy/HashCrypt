@@ -290,8 +290,28 @@ def main() -> int:
                     process.kill()
                     process.communicate(timeout=5)
 
+        # Write one real audit record through the packaged CLI into the same
+        # external database, then verify the dashboard can read it after restart.
+        audit_wordlist = Path(data_dir) / "portable-audit-wordlist.txt"
+        audit_wordlist.write_text(known_plaintext + "\\n", encoding="utf-8")
+        audit_run = subprocess.run(
+            [
+                str(executable), "--no-color", "crack", target,
+                "--algo", "md5", "--wordlist", str(audit_wordlist),
+                "--threads", "1", "--db", str(audit_db),
+                "--note", "portable-smoke",
+            ],
+            check=False, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=60, env=env,
+        )
+        if audit_run.returncode != 0 or known_plaintext not in audit_run.stdout:
+            raise SystemExit(
+                "packaged CLI could not persist a successful audit record:\\n"
+                + audit_run.stdout + audit_run.stderr
+            )
+
         # Restart the packaged application against the same external data directory
-        # and verify that the saved wordlist remains available and can be deleted.
+        # and verify both wordlist and audit-history continuity.
         if saved_wordlist_id is None:
             raise SystemExit("portable wordlist persistence test did not create an ID")
         restarted = subprocess.Popen(
@@ -324,6 +344,21 @@ def main() -> int:
                     for item in persisted.get("wordlists", [])
                 ):
                     fail("saved wordlist did not survive a packaged application restart", restarted)
+
+            with urllib.request.urlopen(url + "api/v1/history?limit=10", timeout=5) as response:
+                history_payload = json.loads(response.read().decode("utf-8"))
+                history_rows = history_payload.get("history", [])
+                if response.status != 200 or history_payload.get("backend") != "python":
+                    fail("packaged audit history returned an unexpected response after restart", restarted)
+                if not any(
+                    row.get("target_hash") == target
+                    and row.get("hash_algo") == "md5"
+                    and row.get("found") is True
+                    for row in history_rows
+                ):
+                    fail("successful CLI audit record did not survive or appear after restart", restarted)
+                if any("plaintext" in row for row in history_rows):
+                    fail("packaged audit history exposed plaintext without explicit unlock", restarted)
 
             delete_request = urllib.request.Request(
                 url + f"api/v1/wordlists/{saved_wordlist_id}", method="DELETE"
@@ -362,10 +397,18 @@ def main() -> int:
             session_count = connection.execute(
                 "SELECT COUNT(*) FROM crack_sessions"
             ).fetchone()[0]
-            if session_count != 0:
-                raise SystemExit("fresh-run audit database unexpectedly contains sessions")
+            if session_count != 1:
+                raise SystemExit(
+                    f"portable audit database should retain exactly one smoke record, found {session_count}"
+                )
+            stored = connection.execute(
+                "SELECT found, plaintext, user_note FROM crack_sessions WHERE target_hash = ?",
+                (target,),
+            ).fetchone()
+            if stored is None or stored[0] != 1 or stored[1] is not None or stored[2] != "portable-smoke":
+                raise SystemExit("portable audit record persistence or default plaintext redaction failed")
 
-    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, Astro dashboard/assets/changelog, persistent audit storage, and wordlist upload/read/restart/delete.")
+    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, Astro dashboard/assets/changelog, persistent wordlists and audit history across restarts, and safe default plaintext redaction.")
     return 0
 
 
