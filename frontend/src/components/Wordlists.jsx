@@ -16,7 +16,7 @@ function parseWordlist(content) {
   return entries;
 }
 
-export default function Wordlists({ adapter, onImport, onClear, currentWordlist }) {
+export default function Wordlists({ adapter, onImport, onClear, onLibraryChange, currentWordlist }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [libraryLoading, setLibraryLoading] = useState(true);
@@ -69,6 +69,7 @@ export default function Wordlists({ adapter, onImport, onClear, currentWordlist 
       setMessage("Saved " + saved.name + " to the server library.");
       setPendingUpload(null);
       await refreshLibrary();
+      onLibraryChange?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The wordlist could not be saved.");
     } finally { setSaving(false); }
@@ -93,6 +94,7 @@ export default function Wordlists({ adapter, onImport, onClear, currentWordlist 
     try {
       await adapter.deleteWordlist(item.id);
       setWordlists((old) => old.filter((entry) => entry.id !== item.id));
+      onLibraryChange?.();
       setMessage("Deleted " + item.name + ".");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The wordlist could not be deleted.");

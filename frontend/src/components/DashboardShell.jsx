@@ -17,6 +17,7 @@ export default function DashboardShell() {
   const [data, setData] = useState({ loading: true, error: "", backend: "", formats: [], jobs: [], capabilities: null });
   const [refreshing, setRefreshing] = useState(false);
   const [wordlist, setWordlist] = useState(null);
+  const [wordlistLibraryRevision, setWordlistLibraryRevision] = useState(0);
   const [candidateTransfer, setCandidateTransfer] = useState(null);
   const [identifyInput, setIdentifyInput] = useState("");
   const [identifyResult, setIdentifyResult] = useState(null);
@@ -128,7 +129,7 @@ export default function DashboardShell() {
           <div className="quick-card"><h3>Read-only integration</h3><p>This milestone reads the server-authoritative format catalog and job snapshots. No job actions are triggered from this screen.</p></div>
         </div></section></div>
         <Analytics adapter={adapter} backend={data.backend} connectionLoading={data.loading} />
-        <PythonSession adapter={adapter} backend={data.backend} />
+        <PythonSession adapter={adapter} backend={data.backend} wordlistLibraryRevision={wordlistLibraryRevision} />
         <BenchmarkWorkspace adapter={adapter} backend={data.backend} formats={data.formats} connectionLoading={data.loading} />
         <AuditJobs adapter={adapter} jobs={data.jobs} capabilities={data.capabilities} loading={data.loading} error={data.error} onRefresh={load} wordlist={wordlist} candidateTransfer={candidateTransfer} />
         <section className="analysis-section" id="hash-analysis" aria-labelledby="analysis-heading">
@@ -156,7 +157,7 @@ export default function DashboardShell() {
           <p className="tool-disclaimer">These tools analyze supplied values only. They do not attempt password recovery or start audit jobs.</p>
         </section>
         <MutationWorkspace adapter={adapter} backendLoading={data.loading} backendError={data.error} onUseCandidates={(candidates) => setCandidateTransfer((previous) => ({ id: (previous?.id ?? 0) + 1, candidates }))} />
-        <Wordlists adapter={adapter} currentWordlist={wordlist} onImport={setWordlist} onClear={() => setWordlist(null)} />
+        <Wordlists adapter={adapter} currentWordlist={wordlist} onImport={setWordlist} onClear={() => setWordlist(null)} onLibraryChange={() => setWordlistLibraryRevision((revision) => revision + 1)} />
         <AuditHistory adapter={adapter} backend={data.backend} formats={data.formats} connectionLoading={data.loading} activeJobs={activeJobs} />
         <section className="panel security-panel" id="security" aria-labelledby="security-heading">
           <div className="panel-head"><h2 id="security-heading">Security & access</h2><span className="tag">Local-first</span></div>

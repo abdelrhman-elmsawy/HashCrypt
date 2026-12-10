@@ -37,7 +37,7 @@ function estimateBruteForce(charset, minLength, maxLength, budget) {
   };
 }
 
-export default function PythonSession({ adapter, backend }) {
+export default function PythonSession({ adapter, backend, wordlistLibraryRevision = 0 }) {
   const [session, setSession] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -112,17 +112,23 @@ export default function PythonSession({ adapter, backend }) {
       }
     };
     poll();
-    adapter.getWordlists().then((library) => {
-      if (active) setWordlists(library.wordlists);
-    }).catch(() => {
-      if (active) setWordlists([]);
-    });
     const interval = window.setInterval(poll, 1000);
     return () => {
       active = false;
       window.clearInterval(interval);
     };
   }, [adapter, backend]);
+
+  useEffect(() => {
+    if (backend !== "python" || !adapter) return;
+    let active = true;
+    adapter.getWordlists().then((library) => {
+      if (active) setWordlists(library.wordlists);
+    }).catch((cause) => {
+      if (active) setError(cause instanceof Error ? cause.message : "Unable to refresh saved wordlists.");
+    });
+    return () => { active = false; };
+  }, [adapter, backend, wordlistLibraryRevision]);
 
   const runAction = async (action, label) => {
     setBusy(action);
