@@ -71,3 +71,10 @@ Durable async-job snapshot writes are serialized through a process-wide persiste
 A regression test supplies an intentionally stale running snapshot while the authoritative in-memory record is paused at a later candidate offset. The persisted state must remain paused with the newer offset and attempt count. The test also asserts that none of the candidate values appear in the serialized checkpoint. CI run [48442590525](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48442590525) passed all 11 jobs on Windows and Linux Rust runners and Python 3.9–3.13.
 
 This ordering guarantee applies to Rust job snapshots within one live server process. It does not make the Rust SQLite record portable to the Python JSON checkpoint file, and it does not change the same-backend-only resume rule.
+
+
+## Canonical cancellation versus interruption
+
+The normalized API reserves `cancelled` for an explicit stop/cancel action and `interrupted` for a persisted Rust job whose process-local worker was lost during server restart. Python's internal `aborted` worker state is translated to `cancelled` in both the normalized jobs response and the Python session response. The intermediate Python `cancelling` state remains visible while stop is in progress.
+
+Checkpoint availability is independent of the Python session status: after a session becomes cancelled and inactive, its validated checkpoint remains eligible for explicit resume or discard. No cancellation path silently removes checkpoint data. Regression coverage verifies the API mapping, adapter validation, and Astro recovery controls. CI [48443518338](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48443518338) passed 11/11 jobs; portable verification [48443518391](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48443518391) passed Windows/Linux builds and clean-runner checks.
