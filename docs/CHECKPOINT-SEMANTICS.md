@@ -62,3 +62,12 @@ This is a lifecycle consistency fix, not a cross-backend checkpoint migration. P
 Checkpoint resume and both legacy/versioned discard endpoints now share a lifecycle lock. Resume holds it from reading and validating the saved checkpoint through registering the replacement job, while discard holds it through the idle-state check and file removal. This closes the race where a resume request could retain an in-memory copy of a checkpoint after a concurrent discard had already reported success. The existing job lock still serializes checkpoint writes with pause/terminal transitions. A regression assertion verifies the resume launcher is called while the lifecycle lock remains held.
 
 This is same-backend lifecycle hardening only. It does not make Python and Rust checkpoint payloads interchangeable, and it does not authorize remote Rust hosting.
+
+
+## Rust durable snapshot ordering increment
+
+Durable async-job snapshot writes are serialized through a process-wide persistence mutex. After acquiring it, the writer re-reads the latest process-local `JobRecord` before serializing and saving the SQLite row. This prevents a delayed snapshot captured before a newer pause/progress/terminal transition from overwriting that newer state when asynchronous database writes complete out of order.
+
+A regression test supplies an intentionally stale running snapshot while the authoritative in-memory record is paused at a later candidate offset. The persisted state must remain paused with the newer offset and attempt count. The test also asserts that none of the candidate values appear in the serialized checkpoint. CI run [48442590525](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48442590525) passed all 11 jobs on Windows and Linux Rust runners and Python 3.9–3.13.
+
+This ordering guarantee applies to Rust job snapshots within one live server process. It does not make the Rust SQLite record portable to the Python JSON checkpoint file, and it does not change the same-backend-only resume rule.
