@@ -1,16 +1,16 @@
 # HashCrypt launch readiness roadmap
 
 Last reviewed: 2026-12-10
-Release: [HashCrypt v2.4.0](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.4.0) — published 2026-12-08
-Release commit: `2f05d7be73ccd977d26035394d0d8ead54013966`
-Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275863 (11/11 jobs successful)
-Portable builds, clean-runner verification, checksum generation/validation, and publication: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275780 (all 5 jobs successful)
+Release: [HashCrypt v2.5.0](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.5.0) — published 2026-12-10
+Release commit: `fce00a84c3dc7c2881510c928a8f3f1315a79ed9`
+Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48447455514 (11/11 jobs successful)
+Portable builds, clean-runner verification, checksum generation/validation, and publication: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48448218762 (all 5 jobs successful)
 GitHub Pages deployment: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275734 (1/1 job successful)
 Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- Latest implementation commit: `1644e1017dd55fd95ab8497387d50056da64599e`; latest documentation commit: `d91438b54df3169ecb9233e8845d7743b0a571bb`. CI run [48447455514](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48447455514) passed all 11 jobs on the documentation-updated release-candidate branch, including Python 3.9–3.13, Windows compatibility, Rust on Windows/Ubuntu, Astro desktop/mobile browser tests, and source/wheel builds. Portable run [48446674595](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48446674595) passed Windows/Linux builds and both clean-runner verifications (4/4). CodeQL run [48446675296](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48446675296) passed Python, JavaScript/TypeScript, Rust, and Actions analysis (4/4) on the implementation commit.
+- Latest implementation commit: `4310207e5d7fe11b6164acb0aaf4db4605f3f327`. CI run [48449113154](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48449113154) passed all 11 jobs, including Python 3.9–3.13, Windows compatibility, Rust on Windows/Ubuntu, Astro desktop/mobile browser tests, and source/wheel builds. Portable run [48449113076](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48449113076) passed Windows/Linux builds and both clean-runner verifications (4/4). CodeQL run [48449112829](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48449112829) passed Python, JavaScript/TypeScript, Rust, and Actions analysis (4/4).
 - No pull requests are currently open. Continue to integrate verified changes directly to `main`; do not force-update the branch or bypass failed checks.
 - Astro is now the production dashboard shell staged and served by Flask, with the legacy Flask template retained only as a fallback when Astro assets are unavailable. This runtime migration does not mean every legacy workflow or backend/storage operation has reached full parity.
 - The v2.4.0 release-source CI run `47984275863` passed all 11 jobs on commit `2f05d7be73ccd977d26035394d0d8ead54013966`: Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile Playwright tests, legacy-crypto boundary validation, source/wheel builds, and release metadata checks. This CI guard is not a CodeQL scan and does not establish that any CodeQL alerts were closed or resolved.
@@ -366,3 +366,11 @@ The requested feature workstreams are complete for the scoped Python-led release
 The UI migration means the Astro dashboard owns all major user-facing dashboard workspaces; Flask remains the local Python API/runtime and the legacy rendered page remains only as a source fallback. Python remains the default full-featured backend. Rust remains experimental and loopback-only. The Python and Rust checkpoint schemas are intentionally separate; resume is same-backend only, and the user-facing backend switch remains unavailable rather than promising unsupported cross-backend recovery.
 
 The Python portable archive's smoke tests cover wordlist library continuity, audit-history continuity, encrypted-history unlock/lock, and Python checkpoint inspect/discard across restart. Rust lifecycle/checkpoint behavior is covered by the dedicated Rust integration suite on Windows and Ubuntu. This release does not claim that Rust is bundled into the Python portable archive or that Rust remote hosting is ready.
+
+
+## v2.5.1 patch-release scope
+
+- Completed the Rust v1 create-response envelope for single-target and hashlist asynchronous jobs. The API identifies version 1 and the Rust backend, and the shared adapter rejects wrong-version or wrong-backend payloads.
+- Corrected the Rust hashlist route's declared response type and aligned Astro desktop/mobile fixtures with the actual envelope.
+- The exact main commit 4310207e5d7fe11b6164acb0aaf4db4605f3f327 passed CI 11/11, portable verification 4/4, and CodeQL 4/4.
+- Rust remains experimental and loopback-only; checkpoint portability remains same-backend only.

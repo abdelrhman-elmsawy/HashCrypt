@@ -2,6 +2,23 @@
 
 All notable HashCrypt changes are documented here.
 
+## 2.5.1 — 2026-12-10
+
+### Fixed
+- Corrected the Rust v1 hashlist-job creation handler return type to match its versioned response envelope, restoring Rust compilation on Windows and Ubuntu.
+- Updated Astro desktop/mobile job-creation fixtures to return the same versioned envelope as the Rust API.
+
+### Improved
+- Rust POST /api/v1/jobs and POST /api/v1/jobs/hashlist now include api_version 1 and backend rust in their responses.
+- Both frontend backend-adapter copies validate the version/backend identity before accepting created jobs.
+- Added adapter rejection tests for wrong API versions and backend identities.
+
+### Verification
+- CI 48449113154: 11/11 jobs passed.
+- Portable 48449113076: 4/4 Windows/Linux build and clean-runner jobs passed.
+- CodeQL 48449112829: 4/4 analysis jobs passed.
+
+
 ## 2.5.0 — 2026-12-10
 
 ### Release highlights

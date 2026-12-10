@@ -1,10 +1,10 @@
-# HashCrypt 2.5.0 — Portable Builds
+# HashCrypt 2.5.1 — Portable Builds
 
-This archive contains the HashCrypt Python command-line application and its local Astro browser dashboard. Both portable builds include the optional Passlib-backed adaptive hash handlers and bundled runtime dependencies.
+This patch release contains the HashCrypt Python command-line application and its local Astro browser dashboard for Windows x64 and Linux x86_64. It preserves the 2.5.0 feature set and tightens the experimental Rust API v1 job-creation contract.
 
 ## Windows x64
 
-**Easy start:** double-click `Start-HashCrypt.bat`. It starts the local dashboard in a separate server window, waits until the service is ready, and opens your browser at http://127.0.0.1:5000. Keep the **HashCrypt Dashboard Server** window open while you use the dashboard.
+Double-click Start-HashCrypt.bat. It starts the local dashboard in a separate server window, waits until the service is ready, and opens your browser at http://127.0.0.1:5000.
 
 Manual PowerShell alternative:
 
@@ -16,8 +16,6 @@ Manual PowerShell alternative:
 
 ## Linux x86_64
 
-Open a terminal in the extracted folder:
-
 ```bash
 chmod +x ./hashcrypt
 ./hashcrypt --version
@@ -25,33 +23,26 @@ chmod +x ./hashcrypt
 ./hashcrypt web
 ```
 
-Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop the dashboard.
+Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop the dashboard. The Linux binary is built on Ubuntu 22.04 and targets x86_64 systems with a compatible glibc.
 
-The Linux binary is built on Ubuntu 22.04. It targets x86_64 Linux systems with a compatible glibc.
+## What's updated in 2.5.1
 
-## New in 2.5.0
+- Rust POST /api/v1/jobs and POST /api/v1/jobs/hashlist now return api_version 1 and backend rust with the flattened job fields.
+- Both distributed backend-adapter copies validate the API version and backend identity before accepting newly created jobs.
+- Adapter tests reject wrong-version and wrong-backend responses; Rust route tests and Astro desktop/mobile fixtures verify the same contract.
 
-- Candidate verification now covers all 18 formats in the reference format table in Python and Rust, with bounded inputs and format-specific work-factor/candidate ceilings.
-- Rust supports bounded salted and adaptive hashlist/brute-force workflows, mixed-format hash lists, server-side mutation expansion inside asynchronous jobs, and durable checkpoint/resume using the exact original ordered candidates.
-- The Astro + React dashboard is the production UI for hash analysis, Python sessions, Rust jobs, wordlists, mutation, audit history, analytics, and benchmarks. The legacy Flask-rendered dashboard remains only as a source fallback.
-- Python and Rust expose matching history unlock/lock behavior, explicit plaintext reveal, redacted defaults, and compatible HCPT v1 AES-256-GCM encrypted-audit storage.
-- The portable smoke suite verifies saved wordlist upload/list/read/delete, external data-directory persistence across process restarts, audit-history continuity, encrypted-history unlock/lock, and Python checkpoint inspect/discard.
-- Rust checkpoint read and resume responses carry explicit API-version and backend identity fields; adapters reject unsupported versions or backend mismatches.
+## Included 2.5.0 features
 
-## Data and privacy
+- Bounded candidate verification for all 18 reference-table formats across Python and Rust, including Kerberos etype-23 and WPA PMKID/EAPOL capture formats.
+- Rust salted/adaptive hashlist and brute-force workflows, mixed-format hashlists, asynchronous mutation expansion, and durable same-backend checkpoint resume with exact original candidate ordering.
+- Astro + React production dashboard workspaces for hash analysis, Python sessions, Rust jobs, wordlists, mutation, audit history, analytics, and benchmarks.
+- Matching Python/Rust history unlock/lock behavior, explicit plaintext reveal, redacted defaults, and HCPT v1 AES-256-GCM encrypted-audit interoperability.
+- Portable smoke verification for wordlist and audit-history continuity, encrypted-history unlock/lock, and Python checkpoint inspect/discard across restart.
 
-HashCrypt stores its SQLite audit database and dashboard checkpoint in the current user's application-data directory by default. Set `HASHCRYPT_DATA_DIR` before launching the program to select another directory.
+## Data, privacy, and compatibility
 
-The Python dashboard binds to loopback by default. The experimental Rust API is also loopback-only. Do not expose the Rust API through a public interface, reverse proxy, tunnel, or network port mapping. The optional protected Flask dashboard mode is a separate single-operator deployment feature and must be configured exactly as documented.
+Python remains the default, feature-complete application. Rust remains experimental and loopback-only; do not expose its API through a public interface, reverse proxy, tunnel, or network port mapping. Python dashboard checkpoints and Rust job checkpoints are separate formats; resume is same-backend only. Recovered plaintext is not saved by default.
 
-Recovered plaintext is not saved by default. Encrypted retention and history reveal require explicit user action and a valid unlock session. Python dashboard checkpoints and Rust job checkpoints are separate formats; resume is same-backend only and requires the original candidate source/order. Use HashCrypt only for coursework, controlled labs, and security assessments you own or are explicitly authorized to perform.
+These are portable console applications, not native desktop GUI installers. The Windows executable is not code-signed. The release is built for Windows x64 and Linux x86_64 only.
 
-## Notes
-
-- These are portable console applications, not native desktop GUI installers. There is no system-wide installer or uninstaller.
-- To upgrade, stop the running dashboard and replace the extracted application files with the files from the newer archive. Keep the per-user data directory unchanged; HashCrypt will reuse its audit database and checkpoint files.
-- To remove the application, delete the extracted application folder. This intentionally does not delete audit data or uploaded wordlists. Remove the per-user data directory separately only if you explicitly want to erase that data, and back it up first if it matters.
-- On Windows, the default data directory is `%LOCALAPPDATA%\HashCrypt`. On Linux, it is `$XDG_DATA_HOME/hashcrypt` or `~/.local/share/hashcrypt`. `HASHCRYPT_DATA_DIR` overrides either location.
-- The Windows executable is not code-signed. Windows SmartScreen may show an unknown-publisher warning.
-- The release is built for Windows x64 and Linux x86_64. Other architectures and macOS are not included in this release.
-- Verify downloaded release archives with the `SHA256SUMS.txt` file attached to the GitHub Release.
+To upgrade, stop the running dashboard and replace the extracted application files. Keep the per-user data directory unchanged. To remove the application, delete the extracted folder; audit data and uploaded wordlists remain in the per-user data directory. Verify archives with SHA256SUMS.txt.

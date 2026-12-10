@@ -4,7 +4,7 @@
 
 HashCrypt is designed for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. It does not decrypt hashes: it hashes candidate values and compares the resulting digests with the supplied targets.
 
-**Current version: 2.5.0** · Supports Python 3.9–3.13.
+**Current version: 2.5.1** · Supports Python 3.9–3.13.
 
 [![CI](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abdelrhman-elmsawy/HashCrypt/actions)
 
@@ -75,6 +75,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Rust asynchronous jobs support salted/adaptive hashlist and brute-force workflows, server-side mutation expansion, durable same-backend checkpoints, and exact ordered-candidate resume.
 - Astro + React provides the production dashboard workspaces for Python sessions, Rust jobs, wordlists, mutation, audit history, analytics, and benchmarks, with keyboard, screen-reader, and narrow-screen regression coverage.
 - Python and Rust share audit-history unlock/lock contracts and HCPT v1 encrypted-plaintext interoperability; plaintext remains opt-in and hidden by default.
+- Rust job-creation endpoints return explicit API-version and backend identity fields; the frontend adapter rejects unsupported or mismatched response envelopes.
 - Optional password-protected, single-operator Flask dashboard mode for self-managed hosting. The experimental Rust API remains loopback-only and is not approved for remote deployment.
 - SQLite audit history for completed attempts, including successful and unsuccessful results.
 - Optional AES-GCM encryption for explicitly retained recovered plaintext, with passphrase-based CLI unlocking and environment-based dashboard unlocking.
