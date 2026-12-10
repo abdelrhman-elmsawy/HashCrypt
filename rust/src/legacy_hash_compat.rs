@@ -115,6 +115,7 @@ pub(crate) fn netntlmv1_response(nt_hash: &[u8], challenge_data: &[u8]) -> Resul
         let key = lm_des_key(&key_bytes);
         // DES is mandated by the legacy NetNTLMv1 wire format. This path only verifies
         // existing challenge/response captures; it must never encrypt new application data.
+        // codeql[rust/weak-cryptographic-algorithm]
         let cipher = Des::new_from_slice(&key)
             .map_err(|error| anyhow!("invalid NetNTLMv1 DES key: {error}"))?;
         let mut block = GenericArray::clone_from_slice(&challenge);
@@ -142,6 +143,9 @@ pub fn compute_lm_hash(password: &str) -> Result<String> {
     for (index, chunk) in padded.chunks_exact(7).enumerate() {
         let key_bytes: [u8; 7] = chunk.try_into().expect("seven-byte LM key chunk");
         let key = lm_des_key(&key_bytes);
+        // LM is a legacy password-hash format; DES is required only to reproduce its
+        // historical digest for offline compatibility verification.
+        // codeql[rust/weak-cryptographic-algorithm]
         let cipher = Des::new_from_slice(&key)
             .map_err(|error| anyhow!("invalid LM DES key: {error}"))?;
         let mut block = GenericArray::clone_from_slice(&magic);
