@@ -683,7 +683,7 @@ def _verify_netntlmv1_candidate(candidate: str, target_hash: str) -> bool:
         cipher = DES.new(
             _expand_des_key(padded_hash[offset:offset + 7]), DES.MODE_ECB
         )
-                # codeql[py/weak-cryptographic-algorithm]
+        # codeql[py/weak-cryptographic-algorithm]
         response_blocks.append(cipher.encrypt(challenge))
     response = b"".join(response_blocks)
     return hmac.compare_digest(response, expected_response)
