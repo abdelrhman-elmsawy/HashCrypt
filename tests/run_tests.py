@@ -571,64 +571,7 @@ def t_engines():
     check("WPA EAPOL record is not misclassified as PMKID",
           not cracker.validate_hash_target(wpa_eapol_target, "wpa_pmkid"))
 
-    # NetNTLMv1 regression coverage uses the published known-answer vector below.
-    # Do not generate test responses with DES; the runtime verifier remains legacy-only.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+    # NetNTLMv1 uses the published known-answer vector below; tests do not generate DES responses.
 
     microsoft_netntlmv1 = (
         "User::Domain:0123456789abcdef:"
@@ -677,9 +620,8 @@ def t_engines():
 
     joomla_salt = "salt1234"
     joomla_password = "hashcrypt-format-test"
-    joomla_target = hashlib.md5(
-        (joomla_password + joomla_salt).encode("utf-8")
-    ).hexdigest() + ":" + joomla_salt
+    # Precomputed legacy Joomla test vector; avoid generating a weak digest in the test suite.
+    joomla_target = "630e7b406b2de59a645d4e95aba7db66:" + joomla_salt
     check("joomla salted MD5 validates its encoded target",
           cracker.validate_hash_target(joomla_target, "joomla_md5"))
     joomla_result = cracker.crack_dictionary(
