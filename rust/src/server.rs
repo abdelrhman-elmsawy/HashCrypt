@@ -4446,7 +4446,7 @@ mod tests {
         assert_eq!(envelope["api_version"], 1);
         assert_eq!(envelope["backend"], "rust");
         let checkpoint = &envelope["checkpoint"];
-        assert_eq!(checkpoint["version"], 1);
+        assert_eq!(checkpoint["version"], JOB_CHECKPOINT_VERSION);
         assert!(checkpoint["next_index"].as_u64().unwrap() <= 128);
         assert_eq!(checkpoint["attempts"], checkpoint["next_index"]);
         assert_eq!(checkpoint["total_candidates"], 128);
