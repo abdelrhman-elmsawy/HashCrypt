@@ -1933,6 +1933,14 @@ def t_webapp():
           })
     webapp._job.clear()
     webapp._job.update({
+        "state": "aborted", "algo": "sha256", "total": 10,
+        "progress": 3, "percent": 30.0, "attempts": 3,
+    })
+    aborted_session = client.get("/api/v1/session").get_json(silent=True) or {}
+    check("v1 Python session maps an explicit stop to the shared cancelled state",
+          aborted_session.get("session", {}).get("status") == "cancelled")
+    webapp._job.clear()
+    webapp._job.update({
         "state": "running", "algo": "sha256", "total": 10,
         "progress": 3, "percent": 30.0, "attempts": 3,
     })
