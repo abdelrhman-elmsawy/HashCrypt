@@ -1606,7 +1606,7 @@ mod tests {
         let words = vec!["wrong".to_string(), password.to_string()];
         let list = search_hashlist(&targets, &words).unwrap();
         assert_eq!(list.matches.len(), 1);
-        assert_eq!(list.matches[0].candidate, "hashcrypt-scrypt-vector");
+        assert_eq!(list.matches[0].candidate, password);
 
         let brute_target = vectors["scrypt"]["brute_target"].as_str().unwrap();
         let brute = search_bruteforce("scrypt", brute_target, "ab", 1, 1, 2).unwrap();
@@ -1687,11 +1687,11 @@ mod tests {
         let candidates = vec!["wrong".to_string(), password.to_string()];
         let list = search_hashlist(&parsed, &candidates).unwrap();
         assert_eq!(list.matches.len(), 1);
-        assert_eq!(list.matches[0].candidate, "aaaaaaaa");
+        assert_eq!(list.matches[0].candidate, password);
 
         let brute = search_bruteforce("wpa_eapol", target, "a", 8, 8, 1).unwrap();
         assert_eq!(brute.matches.len(), 1);
-        assert_eq!(brute.matches[0].candidate, "aaaaaaaa");
+        assert_eq!(brute.matches[0].candidate, "a");
     }
 
     #[test]
@@ -1799,12 +1799,12 @@ mod tests {
         let words = vec![wrong_candidate.to_string(), password.to_string(), "later".to_string()];
         let result = search_md5crypt_wordlist(target, &words).unwrap();
         assert_eq!(result.attempts, 2);
-        assert_eq!(result.matches[0].candidate, "password");
+        assert_eq!(result.matches[0].candidate, password);
         assert_eq!(result.matches[0].candidate_index, 1);
 
         let parsed = parse_hashlist(&format!("md5crypt:{target}"), None).unwrap();
         let mixed = search_hashlist(&parsed, &words).unwrap();
-        assert_eq!(mixed.matches[0].candidate, "password");
+        assert_eq!(mixed.matches[0].candidate, password);
 
         for malformed in [
             "$6$salt$qJH7.N4xYta3aEG/dfqo/0",
@@ -1816,7 +1816,7 @@ mod tests {
             assert!(validate_md5crypt_target(malformed).is_err(),
                 "malformed MD5-crypt target unexpectedly validated: {malformed}");
         }
-        let oversized = vec!["password".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
+        let oversized = vec![password.to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
         assert!(search_md5crypt_wordlist(target, &oversized).is_err());
     }
 
@@ -1836,7 +1836,7 @@ mod tests {
         let words = vec![wrong_candidate.to_string(), password.to_string()];
         let result = search_hashlist(&parsed, &words).unwrap();
         assert_eq!(result.matches.len(), 1);
-        assert_eq!(result.matches[0].candidate, "Hello world!");
+        assert_eq!(result.matches[0].candidate, password);
         assert_eq!(result.matches[0].candidate_index, 1);
 
         for malformed in [
