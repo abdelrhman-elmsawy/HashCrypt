@@ -2140,7 +2140,7 @@ else:
         status_map = {
             "idle": "idle", "starting": "queued", "running": "running",
             "paused": "paused", "stopping": "cancelling", "done": "completed",
-            "aborted": "interrupted", "failed": "failed", "error": "failed",
+            "aborted": "cancelled", "failed": "failed", "error": "failed",
         }
         total = max(0, int(snap.get("total") or 0))
         completed = max(0, int(snap.get("progress") or 0))
