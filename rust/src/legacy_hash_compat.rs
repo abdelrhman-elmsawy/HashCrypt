@@ -113,6 +113,8 @@ pub(crate) fn netntlmv1_response(nt_hash: &[u8], challenge_data: &[u8]) -> Resul
     for chunk in padded.chunks_exact(7) {
         let key_bytes: [u8; 7] = chunk.try_into().expect("seven-byte NetNTLMv1 key chunk");
         let key = lm_des_key(&key_bytes);
+        // DES is mandated by the legacy NetNTLMv1 wire format. This path only verifies
+        // existing challenge/response captures; it must never encrypt new application data.
         let cipher = Des::new_from_slice(&key)
             .map_err(|error| anyhow!("invalid NetNTLMv1 DES key: {error}"))?;
         let mut block = GenericArray::clone_from_slice(&challenge);

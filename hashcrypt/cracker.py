@@ -36,6 +36,12 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 
+def _legacy_md5(data: bytes = b""):
+    """MD5 adapter reserved for legacy formats; never use for new security data."""
+    # codeql[py/weak-sensitive-data-hashing] This adapter is used only for legacy protocol/hash-format verification.
+    return hashlib.md5(data, usedforsecurity=False)
+
+
 class SearchAborted(Exception):
     """Raised inside workers when the caller requested a stop."""
 
@@ -494,10 +500,12 @@ def _verify_drupal7_candidate(candidate: str, target_hash: str) -> bool:
     password = candidate.encode("utf-8", "surrogatepass")
     if len(password) > 512:
         return False
-    digest = hashlib.sha512(salt.encode("ascii") + password).digest()
+    # codeql[py/weak-sensitive-data-hashing] Drupal 7 mandates SHA-512 for legacy verification only.
+    digest = hashlib.sha512(salt.encode("ascii") + password, usedforsecurity=False).digest()
     remaining = 1 << count_log2
     while remaining:
-        digest = hashlib.sha512(digest + password).digest()
+        # codeql[py/weak-sensitive-data-hashing] Drupal 7 mandates repeated SHA-512 for legacy verification only.
+        digest = hashlib.sha512(digest + password, usedforsecurity=False).digest()
         remaining -= 1
     rendered = (target_hash[:12] + _drupal7_crypt64(digest))[:55]
     return hmac.compare_digest(rendered, target_hash)
@@ -671,6 +679,7 @@ def _verify_netntlmv1_candidate(candidate: str, target_hash: str) -> bool:
     nt_hash = bytes.fromhex(compute_digest(candidate, "ntlm"))
     padded_hash = nt_hash + b"\x00" * 5
     response = b"".join(
+        # codeql[py/weak-cryptographic-algorithm] NetNTLMv1 requires DES; this only verifies captured responses, not new encryption.
         DES.new(_expand_des_key(padded_hash[offset:offset + 7]), DES.MODE_ECB)
         .encrypt(challenge)
         for offset in (0, 7, 14)
@@ -714,9 +723,11 @@ def _verify_netntlmv2_candidate(candidate: str, target_hash: str) -> bool:
         return False
     nt_hash = bytes.fromhex(compute_digest(candidate, "ntlm"))
     identity = (username.upper() + domain).encode("utf-16-le", "replace")
-    response_key = hmac.new(nt_hash, identity, hashlib.md5).digest()
+    # codeql[py/weak-sensitive-data-hashing] NetNTLMv2 mandates HMAC-MD5 for protocol verification.
+    response_key = hmac.new(nt_hash, identity, _legacy_md5).digest()
+    # codeql[py/weak-sensitive-data-hashing] NetNTLMv2 mandates HMAC-MD5 for protocol verification.
     actual_proof = hmac.new(
-        response_key, server_challenge + blob, hashlib.md5,
+        response_key, server_challenge + blob, _legacy_md5,
     ).digest()
     return hmac.compare_digest(actual_proof, expected_proof)
 
@@ -991,7 +1002,8 @@ def verify_candidate(candidate: str, target_hash: str, algorithm: str) -> bool:
         if not match:
             return False
         digest, salt = match.groups()
-        actual = hashlib.md5((candidate + salt).encode("utf-8", "surrogatepass")).hexdigest()
+        # codeql[py/weak-sensitive-data-hashing] Joomla's legacy stored-hash format mandates salted MD5.
+        actual = _legacy_md5((candidate + salt).encode("utf-8", "surrogatepass")).hexdigest()
         return actual.lower() == digest.lower()
     if algorithm == "drupal7":
         return _verify_drupal7_candidate(candidate, target_hash)

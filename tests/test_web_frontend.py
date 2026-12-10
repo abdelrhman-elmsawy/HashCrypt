@@ -61,6 +61,11 @@ class AstroRouteTests(unittest.TestCase):
         response = self.client.delete("/_assets/missing.js")
         self.assertEqual(response.status_code, 404)
 
+    def test_asset_route_rejects_parent_directory_traversal(self) -> None:
+        with webapp.app.test_request_context("/../outside.txt"):
+            response = webapp.app.view_functions["astro_asset"]("../outside.txt")
+        self.assertEqual(response[1], 404)
+
 
 @unittest.skipIf(webapp.Flask is None, "Flask web extra is not installed")
 class InstalledAstroBundleTests(unittest.TestCase):
