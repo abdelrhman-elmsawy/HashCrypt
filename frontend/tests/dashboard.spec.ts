@@ -1708,6 +1708,36 @@ test("clears audit history only after explicit confirmation", async ({ page }) =
   expect(clearCalls).toBe(1);
 });
 
+test("shows a server conflict when history clearing races with a newly active job", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ ...jobs, jobs: [] })
+  }));
+  let clearCalls = 0;
+  await page.route("**/api/v1/history/clear", async (route) => {
+    clearCalls += 1;
+    await route.fulfill({
+      status: 409, contentType: "application/json",
+      body: JSON.stringify({
+        api_version: 1,
+        error: "History cannot be cleared while audit jobs are active."
+      })
+    });
+  });
+
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  const clearButton = page.getByRole("button", { name: "Clear history" });
+  await expect(clearButton).toBeEnabled();
+  page.once("dialog", (dialog) => dialog.accept());
+  await clearButton.click();
+
+  await expect(page.getByRole("alert")).toContainText("History cannot be cleared while audit jobs are active.");
+  await expect(page.getByRole("status").filter({ hasText: "Cleared " })).toHaveCount(0);
+  await expect(clearButton).toBeEnabled();
+  expect(clearCalls).toBe(1);
+});
+
 test("exports the currently filtered audit history as safe JSON", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/history/export**", async (route) => {
