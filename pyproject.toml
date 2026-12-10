@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hashcrypt"
-version = "2.5.2"
+version = "2.5.3"
 description = "Hash identification & multi-threaded password cracking toolkit with a CLI, web dashboard and SQLite audit log"
 readme = "README.md"
 license = "MIT"
