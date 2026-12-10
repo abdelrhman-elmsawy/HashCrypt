@@ -486,6 +486,85 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
   await expect(panel.getByText("running", { exact: true })).toBeVisible();
 });
 
+test("imports a local wordlist into the Python form and saves it before starting the audit", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", capabilities: {
+      read: true, read_detail: false, create: false, pause: false,
+      resume: false, cancel: false, checkpoint: false
+    }, jobs: [] })
+  }));
+  let sessionStatus = "idle";
+  const sessionPayload = () => ({ api_version: 1, backend: "python", session: {
+    status: sessionStatus, algorithm: null, mode: null,
+    progress: { completed: 0, total: 0, percent: 0 }, attempts: 0,
+    elapsed_seconds: 0, rate_per_second: 0, eta_seconds: null,
+    workers: 1, found: false, error: null
+  } });
+  await page.route("**/api/v1/session", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(sessionPayload())
+  }));
+  await page.route("**/api/v1/session/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", checkpoint: { available: false } })
+  }));
+  const savedId = "abcdef0123456789abcdef0123456789";
+  let stored = false;
+  let uploadedPayload = null;
+  await page.route("**/api/v1/wordlists", async (route) => {
+    if (route.request().method() === "POST") {
+      uploadedPayload = route.request().postDataJSON();
+      stored = true;
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+        api_version: 1, id: savedId, name: "original-list.txt", bytes: 19, entries: 3
+      }) });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, backend: "python", wordlists: stored
+        ? [{ id: savedId, name: "original-list.txt", bytes: 19, entries: 3 }] : []
+    }) });
+  });
+  let submittedSessionPayload = null;
+  const requests = [];
+  await page.route("**/api/v1/session/start", async (route) => {
+    requests.push("session");
+    expect(stored).toBe(true);
+    submittedSessionPayload = route.request().postDataJSON();
+    sessionStatus = "running";
+    await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, backend: "python", started: true, state: "queued"
+    }) });
+  });
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/v1/wordlists") && request.method() === "POST") requests.push("wordlist");
+  });
+
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name: "original-list.txt", mimeType: "text/plain", buffer: Buffer.from("first\nsecond\nthird\n")
+  });
+  await expect(page.locator(".wordlist-loaded").getByText("original-list.txt", { exact: true })).toBeVisible();
+  const panel = page.locator(".python-session-panel");
+  await expect(panel.getByLabel("Saved candidate wordlist")).toHaveValue("__local_imported_wordlist__");
+  await panel.getByLabel("Saved candidate wordlist").selectOption("");
+  await expect(panel.getByLabel("Saved candidate wordlist")).toHaveValue("");
+  await panel.getByLabel("Saved candidate wordlist").selectOption("__local_imported_wordlist__");
+  await panel.getByLabel("Target hash").fill("a".repeat(32));
+  await panel.getByRole("button", { name: "Start Python audit" }).click();
+  await expect(panel.getByText("Imported wordlist saved to the backend library and Python audit session started.")).toBeVisible();
+  expect(uploadedPayload).toEqual({ name: "original-list.txt", content: "first\nsecond\nthird\n" });
+  expect(requests).toEqual(["wordlist", "session"]);
+  expect(submittedSessionPayload).toMatchObject({ hash: "a".repeat(32), wordlist_id: savedId });
+  await expect(page.locator(".wordlist-library-item").getByText("original-list.txt", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save to server library" })).toHaveCount(0);
+});
+
 
 test("starts a Python mixed-format hashlist audit from saved inputs in the Astro workspace", async ({ page }) => {
   await mockApi(page);

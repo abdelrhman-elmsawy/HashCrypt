@@ -16,7 +16,7 @@ function parseWordlist(content) {
   return entries;
 }
 
-export default function Wordlists({ adapter, onImport, onClear, onLibraryChange, currentWordlist }) {
+export default function Wordlists({ adapter, onImport, onClear, onLibraryChange, currentWordlist, libraryRevision = 0 }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [libraryLoading, setLibraryLoading] = useState(true);
@@ -39,7 +39,8 @@ export default function Wordlists({ adapter, onImport, onClear, onLibraryChange,
     } finally { setLibraryLoading(false); }
   }, [adapter]);
 
-  useEffect(() => { refreshLibrary(); }, [refreshLibrary]);
+  useEffect(() => { refreshLibrary(); }, [refreshLibrary, libraryRevision]);
+  useEffect(() => { if (currentWordlist?.id) setPendingUpload(null); }, [currentWordlist?.id]);
 
   const readFile = async (file) => {
     if (!file) return;
@@ -68,6 +69,7 @@ export default function Wordlists({ adapter, onImport, onClear, onLibraryChange,
       const saved = await adapter.uploadWordlist(pendingUpload.name, pendingUpload.content);
       setMessage("Saved " + saved.name + " to the server library.");
       setPendingUpload(null);
+      if (currentWordlist) onImport?.({ ...currentWordlist, id: saved.id, name: saved.name, bytes: saved.bytes });
       await refreshLibrary();
       onLibraryChange?.(saved.id);
     } catch (cause) {

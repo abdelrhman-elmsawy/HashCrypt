@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 const ACTIVE = ["queued", "running", "paused", "cancelling"];
+const LOCAL_WORDLIST = "__local_imported_wordlist__";
 
 function formatDuration(seconds) {
   if (!Number.isFinite(seconds)) return "—";
@@ -37,7 +38,7 @@ function estimateBruteForce(charset, minLength, maxLength, budget) {
   };
 }
 
-export default function PythonSession({ adapter, backend, wordlistLibraryRevision = 0, preferredWordlistId = "" }) {
+export default function PythonSession({ adapter, backend, wordlistLibraryRevision = 0, preferredWordlistId = "", currentWordlist = null, onWordlistSaved, onLibraryChange }) {
   const [session, setSession] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -142,7 +143,18 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
 
   useEffect(() => {
     const ids = new Set(wordlists.map((item) => item.id));
-    if (selectedWordlistId && !ids.has(selectedWordlistId)) setSelectedWordlistId("");
+    if (!currentWordlist) {
+      setSelectedWordlistId((selected) => selected === LOCAL_WORDLIST ? "" : selected);
+      return;
+    }
+    const currentId = currentWordlist.id || LOCAL_WORDLIST;
+    if (currentId === LOCAL_WORDLIST || ids.has(currentId)) setSelectedWordlistId(currentId);
+    else setSelectedWordlistId((selected) => selected === currentId ? "" : selected);
+  }, [wordlists, currentWordlist]);
+
+  useEffect(() => {
+    const ids = new Set(wordlists.map((item) => item.id));
+    if (selectedWordlistId && selectedWordlistId !== LOCAL_WORDLIST && !ids.has(selectedWordlistId)) setSelectedWordlistId("");
     if (selectedHashlistId && !ids.has(selectedHashlistId)) setSelectedHashlistId("");
     if (selectedHashlistWordlistId && !ids.has(selectedHashlistWordlistId)) setSelectedHashlistWordlistId("");
   }, [wordlists, selectedWordlistId, selectedHashlistId, selectedHashlistWordlistId]);
@@ -197,10 +209,19 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
         });
         setNotice("Python hashlist audit started for " + result.target_count.toLocaleString() + " targets.");
       } else {
+        let wordlistId = selectedWordlistId;
+        if (wordlistId === LOCAL_WORDLIST) {
+          if (!currentWordlist?.content) throw new Error("The imported wordlist is no longer available. Import it again before starting the audit.");
+          const saved = await adapter.uploadWordlist(currentWordlist.name, currentWordlist.content);
+          wordlistId = saved.id;
+          setSelectedWordlistId(saved.id);
+          onWordlistSaved?.({ ...currentWordlist, id: saved.id, name: saved.name, bytes: saved.bytes });
+          onLibraryChange?.(saved.id);
+        }
         await adapter.startPythonSession({
           hash: startHash,
           algorithm: startAlgorithm,
-          wordlist_id: selectedWordlistId || undefined,
+          wordlist_id: wordlistId || undefined,
           charset: startCharset,
           min_length: startMinLength,
           max_length: startMaxLength,
@@ -210,7 +231,9 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           salt: startSalt || undefined,
           salt_pos: startSaltPosition
         });
-        setNotice("Python audit session started.");
+        setNotice(selectedWordlistId === LOCAL_WORDLIST
+          ? "Imported wordlist saved to the backend library and Python audit session started."
+          : "Python audit session started.");
       }
       await refresh();
     } catch (cause) {
@@ -280,6 +303,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
             <label htmlFor="python-session-wordlist">Saved candidate wordlist</label>
             <select id="python-session-wordlist" value={selectedWordlistId} onChange={(event) => setSelectedWordlistId(event.target.value)}>
               <option value="">No saved wordlist</option>
+              {currentWordlist && !currentWordlist.id && <option value={LOCAL_WORDLIST}>Imported: {currentWordlist.name} · {currentWordlist.entries.length.toLocaleString()} entries (saved when audit starts)</option>}
               {wordlists.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.entries.toLocaleString()} entries</option>)}
             </select>
             <label htmlFor="python-session-charset">Brute-force character set <span className="optional-label">Optional fallback after the dictionary phase</span></label>
@@ -323,7 +347,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
                     <label htmlFor="python-session-salt">External salt <span className="optional-label">Only for a supported single salted format</span></label>
           <input id="python-session-salt" value={startSalt} onChange={(event) => setStartSalt(event.target.value)} maxLength={256} placeholder="Optional salt" />
           <label htmlFor="python-session-salt-position">Salt position</label><select id="python-session-salt-position" value={startSaltPosition} onChange={(event) => setStartSaltPosition(event.target.value)}><option value="append">Append to candidate</option><option value="prepend">Prepend to candidate</option></select>
-          <p className="tool-disclaimer">Only start audits for hashes and candidate lists you own or are explicitly authorized to test. Inputs must be saved in the backend library. Hashlist mode supports mixed formats; salted hashlist mode requires one selected compatible format.</p>
+          <p className="tool-disclaimer">Only start audits for hashes and candidate lists you own or are explicitly authorized to test. Locally imported wordlists are saved to the backend library when a Python audit starts. Hashlist mode supports mixed formats; salted hashlist mode requires one selected compatible format.</p>
           <button className="refresh-button" type="submit" disabled={!!busy || (startMode === "single" ? (!startHash.trim() || (!selectedWordlistId && !startCharset) ||
             !Number.isInteger(startMinLength) || !Number.isInteger(startMaxLength) ||
             startMinLength < 1 || startMaxLength > 8 || startMinLength > startMaxLength ||
