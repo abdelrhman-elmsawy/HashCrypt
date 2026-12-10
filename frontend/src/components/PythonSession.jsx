@@ -145,6 +145,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     const ids = new Set(wordlists.map((item) => item.id));
     if (!currentWordlist) {
       setSelectedWordlistId((selected) => selected === LOCAL_WORDLIST ? "" : selected);
+      setSelectedHashlistWordlistId((selected) => selected === LOCAL_WORDLIST ? "" : selected);
       return;
     }
     const currentId = currentWordlist.id || LOCAL_WORDLIST;
@@ -156,7 +157,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     const ids = new Set(wordlists.map((item) => item.id));
     if (selectedWordlistId && selectedWordlistId !== LOCAL_WORDLIST && !ids.has(selectedWordlistId)) setSelectedWordlistId("");
     if (selectedHashlistId && !ids.has(selectedHashlistId)) setSelectedHashlistId("");
-    if (selectedHashlistWordlistId && !ids.has(selectedHashlistWordlistId)) setSelectedHashlistWordlistId("");
+    if (selectedHashlistWordlistId && selectedHashlistWordlistId !== LOCAL_WORDLIST && !ids.has(selectedHashlistWordlistId)) setSelectedHashlistWordlistId("");
   }, [wordlists, selectedWordlistId, selectedHashlistId, selectedHashlistWordlistId]);
 
   const runAction = async (action, label) => {
@@ -199,15 +200,27 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     setNotice("");
     try {
       if (startMode === "hashlist") {
+        let candidateWordlistId = selectedHashlistWordlistId;
+        const localWordlistSelected = candidateWordlistId === LOCAL_WORDLIST;
+        if (localWordlistSelected) {
+          if (!currentWordlist?.content) throw new Error("The imported candidate wordlist is no longer available. Import it again before starting the audit.");
+          const saved = await adapter.uploadWordlist(currentWordlist.name, currentWordlist.content);
+          candidateWordlistId = saved.id;
+          setSelectedHashlistWordlistId(saved.id);
+          onWordlistSaved?.({ ...currentWordlist, id: saved.id, name: saved.name, bytes: saved.bytes });
+          onLibraryChange?.(saved.id);
+        }
         const result = await adapter.startPythonHashlistSession({
           hashlist_wordlist_id: selectedHashlistId,
-          wordlist_id: selectedHashlistWordlistId,
+          wordlist_id: candidateWordlistId,
           algorithm: startAlgorithm,
           salt: startSalt,
           salt_pos: startSaltPosition,
           rules: startRules
         });
-        setNotice("Python hashlist audit started for " + result.target_count.toLocaleString() + " targets.");
+        setNotice(localWordlistSelected
+          ? "Imported candidate wordlist saved to the backend library and Python hashlist audit started for " + result.target_count.toLocaleString() + " targets."
+          : "Python hashlist audit started for " + result.target_count.toLocaleString() + " targets.");
       } else {
         let wordlistId = selectedWordlistId;
         if (wordlistId === LOCAL_WORDLIST) {
@@ -330,6 +343,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
             <label htmlFor="python-session-hashlist-wordlist">Saved candidate wordlist</label>
             <select id="python-session-hashlist-wordlist" value={selectedHashlistWordlistId} onChange={(event) => setSelectedHashlistWordlistId(event.target.value)}>
               <option value="">Select candidate wordlist</option>
+              {currentWordlist && !currentWordlist.id && <option value={LOCAL_WORDLIST}>Imported candidates: {currentWordlist.name} · {currentWordlist.entries.length.toLocaleString()} entries (saved when audit starts)</option>}
               {wordlists.filter((item) => item.id !== selectedHashlistId).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.entries.toLocaleString()} candidates</option>)}
             </select>
             <label htmlFor="python-session-algorithm">Default hash format <span className="optional-label">Optional; use when hashlist lines omit a format prefix</span></label>
