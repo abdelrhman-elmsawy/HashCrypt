@@ -1771,3 +1771,63 @@ test("tracks the active Astro navigation section for pointer and browser navigat
   await page.goBack();
   await expect(analytics).toHaveAttribute("aria-current", "page");
 });
+
+
+test("previews and saves a dedicated hashlist into the shared backend library", async ({ page }) => {
+  await mockApi(page);
+  await page.unroute("**/api/v1/wordlists");
+  await page.unroute("**/api/v1/wordlists/**");
+  let saved = null;
+  const id = "abcdef0123456789abcdef0123456789";
+  await page.route("**/api/v1/wordlists**", async (route) => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      const payload = request.postDataJSON();
+      expect(payload.name).toBe("targets.txt");
+      expect(payload.content).toBe("sha256:aaaaaaaa\nsha256:aaaaaaaa\n");
+      saved = { id, name: payload.name, bytes: payload.content.length, entries: 1 };
+      await route.fulfill({ status: 201, contentType: "application/json",
+        body: JSON.stringify({ api_version: 1, backend: "rust", ...saved }) });
+      return;
+    }
+    if (request.method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json",
+        body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: saved ? [saved] : [] }) });
+      return;
+    }
+    await route.fulfill({ status: 404, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, error: "Unexpected wordlist request" }) });
+  });
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Import a hashlist" })).toBeVisible();
+  await page.locator("#hashlist-import-file").setInputFiles({
+    name: "targets.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("sha256:aaaaaaaa\nsha256:aaaaaaaa\n")
+  });
+  await expect(page.locator("#hashlist-import")).toContainText("Unique targets");
+  await expect(page.locator("#hashlist-import")).toContainText("1");
+  await expect(page.locator("#hashlist-import")).toContainText("Duplicate lines ignored in preview");
+  await page.getByRole("button", { name: "Save hashlist to backend library" }).click();
+  await expect(page.getByRole("status")).toContainText("Hashlist saved to the backend library");
+  await expect(page.locator(".wordlist-library-list")).toContainText("targets.txt");
+});
+
+test("rejects malformed UTF-8 and oversized hashlist files before import", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  const input = page.locator("#hashlist-import-file");
+  await input.setInputFiles({
+    name: "invalid-utf8.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from([0x61, 0xC3, 0x28])
+  });
+  await expect(page.getByRole("alert")).toContainText("hashlist could not be inspected");
+  await input.setInputFiles({
+    name: "oversized.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 0x61)
+  });
+  await expect(page.getByRole("alert")).toContainText("Hashlists are limited to 10 MiB");
+});
