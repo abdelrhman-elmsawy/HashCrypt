@@ -4,13 +4,13 @@
 
 HashCrypt is designed for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. It does not decrypt hashes: it hashes candidate values and compares the resulting digests with the supplied targets.
 
-**Current version: 2.4.0** · Supports Python 3.9–3.13.
+**Current version: 2.5.0** · Supports Python 3.9–3.13.
 
 [![CI](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abdelrhman-elmsawy/HashCrypt/actions)
 
 > **Authorized-use notice:** HashCrypt is intended for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. Do not use it to access accounts, systems, or data without permission. You are responsible for complying with applicable laws and rules.
 
-> **Dashboard preview:** A refreshed HashCrypt v2.4.0 interface concept is being prepared for this README. The final preview is illustrative and does not represent live runtime statistics.
+> **Dashboard preview:** The Astro dashboard is the production interface; the legacy Flask-rendered page remains only as a source fallback when built frontend assets are unavailable.
 
 ## Table of Contents
 
@@ -71,7 +71,11 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Configurable planned-candidate budget for CLI and Dashboard searches: default 1,000,000, hard maximum 10,000,000.
 - Exact brute-force checkpoint offsets use the dashboard's single-worker execution path to preserve a contiguous, verifiable candidate prefix.
 - Astro + React dashboard served locally by Flask, with the legacy Flask-rendered page retained only as a build-less source fallback.
-- Optional password-protected, single-operator remote mode for self-managed hosting.
+- Bounded candidate verification for all 18 reference-table formats across Python and Rust, including Kerberos etype-23 and WPA PMKID/EAPOL capture formats; encoded/adaptive work remains explicitly capped.
+- Rust asynchronous jobs support salted/adaptive hashlist and brute-force workflows, server-side mutation expansion, durable same-backend checkpoints, and exact ordered-candidate resume.
+- Astro + React provides the production dashboard workspaces for Python sessions, Rust jobs, wordlists, mutation, audit history, analytics, and benchmarks, with keyboard, screen-reader, and narrow-screen regression coverage.
+- Python and Rust share audit-history unlock/lock contracts and HCPT v1 encrypted-plaintext interoperability; plaintext remains opt-in and hidden by default.
+- Optional password-protected, single-operator Flask dashboard mode for self-managed hosting. The experimental Rust API remains loopback-only and is not approved for remote deployment.
 - SQLite audit history for completed attempts, including successful and unsuccessful results.
 - Optional AES-GCM encryption for explicitly retained recovered plaintext, with passphrase-based CLI unlocking and environment-based dashboard unlocking.
 - CLI utility for generating reference hashes during testing.

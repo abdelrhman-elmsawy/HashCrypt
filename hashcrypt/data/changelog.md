@@ -2,9 +2,35 @@
 
 All notable HashCrypt changes are documented here.
 
-## Unreleased
+## 2.5.0 — 2026-12-10
+
+### Release highlights
+- Completed bounded Python and Rust candidate verification for all 18 formats in the reference table.
+- Expanded Rust salted/adaptive hashlist and brute-force support, asynchronous mutation expansion, and same-backend checkpoint recovery.
+- Completed the major Astro dashboard UI migration with workspaces for Python sessions, Rust jobs, wordlists, mutation, history, analytics, and benchmarks.
+- Aligned Python/Rust audit-history unlock and encrypted-plaintext interoperability while retaining explicit reveal and redacted defaults.
+- Strengthened packaged data-continuity checks and versioned Rust checkpoint API contracts.
+
+## 2.5.0 — 2026-12-10
+
+### Website and documentation
+- Added keyboard-accessible mobile navigation and canonical URL metadata to the public website.
+- Kept GitHub Releases download links usable when the release API lookup is unavailable.
+- Synchronized the launch roadmap, security support policy, and Python/Rust parity documentation with the published v2.4.0 release and verified CI evidence.
 
 ### Added
+- Added capability-driven Audit History algorithm filters in Astro and aligned Rust history/export filter normalization with Python for algorithm aliases, status casing, whitespace, and date handling.
+- Clarified that Audit History summary cards show all-time totals independent of table/export filters, and made mobile navigation tests wait for explicit React hydration readiness to eliminate a click-before-hydration race.
+- Added bounded Python and Rust candidate verification for Kerberos 5 TGS-REP and AS-REP etype-23 captures, including strict input bounds, RC4-HMAC checks, and 128-candidate search ceilings.
+- Added bounded Rust `/api/v1/benchmark` support and enabled the Astro benchmark workspace for raw digest algorithms on both Python and Rust without audit-history persistence.
+- Added shared versioned audit reports for Python and Rust, including all-time algorithm comparisons and gap-filled 7/30/90-day UTC activity trends.
+- Added an Astro Audit Analytics workspace with selectable reporting periods, summary metrics, daily activity visualization, and accessible data tables.
+- Added a safe Python live-session API and Astro workspace for progress, speed, ETA, validated checkpoint metadata, pause/resume/stop, and restart checkpoint recovery through the existing same-origin Flask controls.
+- Added an Astro changelog route backed by the canonical repository `CHANGELOG.md` and linked it from the new dashboard navigation.
+- Added filtered CSV export to the Astro Audit History view with spreadsheet-formula injection mitigation; recovered plaintext is included only when explicitly revealed in an unlocked session.
+- Rust asynchronous job creation now supports bounded mutation expansion before worker execution and checkpoint fingerprinting.
+- Added matching Python/Rust versioned history unlock and lock endpoints with 15-minute in-memory sessions, explicit plaintext opt-in, redacted defaults, and no-store responses; the frontend now provides unlock, reveal, export, and lock controls.
+- The shared frontend adapter now normalizes per-format candidate ceilings and keeps history unlock tokens in memory only.
 - Experimental native Rust crate with digest generation, bounded dictionary and brute-force searches, mixed-format hashlists, filtered CSV/JSON history export, a Clap CLI, a loopback-only Axum API, shared SQLite audit history, and verified Python-compatible HCPT v1 AES-256-GCM interoperability; broader engine feature parity remains incomplete.
 - Added bounded Python single-target candidate verification for MD5-crypt, SHA-256-crypt, PBKDF2-HMAC-SHA1/SHA256/SHA512, Django PBKDF2-SHA1/SHA256, Django SHA-1, Drupal 7, Joomla salted MD5, ASP.NET Identity V3, scrypt, Argon2, NetNTLMv1/NetNTLMv2, and WPA PMKID (22000); encoded/capture formats retain a 128-candidate ceiling and explicit work-factor/input limits. WPA EAPOL remains identify-only.
 - CLI audit-history export to CSV and JSON with algorithm, status, target-substring, and UTC date filters; recovered plaintext is excluded by default and CSV text is protected against spreadsheet-formula execution.
@@ -27,6 +53,7 @@ All notable HashCrypt changes are documented here.
 ### Tests
 - Added coverage for CLI exports, clear-history transactions, format-catalog responses, candidate budgets, private uploads, pause/resume, and hashlist checkpoint recovery without plaintext persistence.
 - Verify restart-resume rejects changed or untrusted hashlist/wordlist inputs and validates saved matches against the original candidates.
+- Playwright coverage for the public website's mobile navigation, keyboard dismissal, and fallback release links.
 
 - Improve light-theme contrast for analytics, reports, security notes, filters, navigation hover states, and copy controls; keep disabled controls legible.
 - Stack audit controls and brute-force inputs cleanly on narrow 320–480px viewports, and make benchmark and analytics controls fill the available mobile width.
@@ -56,6 +83,22 @@ All notable HashCrypt changes are documented here.
 ### Limits
 - Mixed mode intentionally excludes externally salted and adaptive bcrypt/sha512crypt/phpass targets; existing single-algorithm salted hashlist support remains available.
 - LM mixed-hashlist runs retain the existing 128-candidate cap.
+
+## 2.4.0 — 2026-12-08
+
+### Added
+- Experimental Rust backend with a Clap CLI, loopback-only Axum API, bounded digest searches, mixed-format hashlist support, shared SQLite audit writes, and Python-compatible encrypted-audit interoperability.
+- Filtered CSV/JSON audit-history export, transactional clear-history, server-authoritative format catalog, and bounded private wordlist/hashlist uploads.
+- Dashboard hashlist pause/resume and restart-safe checkpoint recovery with input-signature and candidate-index validation.
+- Configurable candidate budgets and cross-platform Python/Rust setup, serve, and uninstall scripts.
+
+### Improved
+- Mixed-algorithm hashlist parsing and shared candidate-pass accounting.
+- Dashboard responsive layouts, light-theme contrast, safe session-state handling, and serialized job/checkpoint controls.
+- Regression coverage for exports, uploads, budgets, checkpoint recovery, and plaintext non-persistence.
+
+### Compatibility notes
+- Python remains the default full-featured application. The Rust backend is experimental and has a narrower feature set; consult the README for current parity limits.
 
 ## 2.3.0 — 2026-12-06
 

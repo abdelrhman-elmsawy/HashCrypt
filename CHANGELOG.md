@@ -2,23 +2,16 @@
 
 All notable HashCrypt changes are documented here.
 
-## 2.4.0 — 2026-12-08
+## 2.5.0 — 2026-12-10
 
-### Added
-- Experimental Rust backend with a Clap CLI, loopback-only Axum API, bounded digest searches, mixed-format hashlist support, shared SQLite audit writes, and Python-compatible encrypted-audit interoperability.
-- Filtered CSV/JSON audit-history export, transactional clear-history, server-authoritative format catalog, and bounded private wordlist/hashlist uploads.
-- Dashboard hashlist pause/resume and restart-safe checkpoint recovery with input-signature and candidate-index validation.
-- Configurable candidate budgets and cross-platform Python/Rust setup, serve, and uninstall scripts.
+### Release highlights
+- Completed bounded Python and Rust candidate verification for all 18 formats in the reference table.
+- Expanded Rust salted/adaptive hashlist and brute-force support, asynchronous mutation expansion, and same-backend checkpoint recovery.
+- Completed the major Astro dashboard UI migration with workspaces for Python sessions, Rust jobs, wordlists, mutation, history, analytics, and benchmarks.
+- Aligned Python/Rust audit-history unlock and encrypted-plaintext interoperability while retaining explicit reveal and redacted defaults.
+- Strengthened packaged data-continuity checks and versioned Rust checkpoint API contracts.
 
-### Improved
-- Mixed-algorithm hashlist parsing and shared candidate-pass accounting.
-- Dashboard responsive layouts, light-theme contrast, safe session-state handling, and serialized job/checkpoint controls.
-- Regression coverage for exports, uploads, budgets, checkpoint recovery, and plaintext non-persistence.
-
-### Compatibility notes
-- Python remains the default full-featured application. The Rust backend is experimental and has a narrower feature set; consult the README for current parity limits.
-
-## Unreleased
+## 2.5.0 — 2026-12-10
 
 ### Website and documentation
 - Added keyboard-accessible mobile navigation and canonical URL metadata to the public website.
@@ -90,6 +83,22 @@ All notable HashCrypt changes are documented here.
 ### Limits
 - Mixed mode intentionally excludes externally salted and adaptive bcrypt/sha512crypt/phpass targets; existing single-algorithm salted hashlist support remains available.
 - LM mixed-hashlist runs retain the existing 128-candidate cap.
+
+## 2.4.0 — 2026-12-08
+
+### Added
+- Experimental Rust backend with a Clap CLI, loopback-only Axum API, bounded digest searches, mixed-format hashlist support, shared SQLite audit writes, and Python-compatible encrypted-audit interoperability.
+- Filtered CSV/JSON audit-history export, transactional clear-history, server-authoritative format catalog, and bounded private wordlist/hashlist uploads.
+- Dashboard hashlist pause/resume and restart-safe checkpoint recovery with input-signature and candidate-index validation.
+- Configurable candidate budgets and cross-platform Python/Rust setup, serve, and uninstall scripts.
+
+### Improved
+- Mixed-algorithm hashlist parsing and shared candidate-pass accounting.
+- Dashboard responsive layouts, light-theme contrast, safe session-state handling, and serialized job/checkpoint controls.
+- Regression coverage for exports, uploads, budgets, checkpoint recovery, and plaintext non-persistence.
+
+### Compatibility notes
+- Python remains the default full-featured application. The Rust backend is experimental and has a narrower feature set; consult the README for current parity limits.
 
 ## 2.3.0 — 2026-12-06
 

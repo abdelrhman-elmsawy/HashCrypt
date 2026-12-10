@@ -11,4 +11,4 @@ Modules:
 Dual-use security tooling — the operator assumes full responsibility for use.
 """
 
-__version__ = "2.4.0"
+__version__ = "2.5.0"

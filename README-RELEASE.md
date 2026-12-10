@@ -1,6 +1,6 @@
-# HashCrypt 2.4.0 — Portable Builds
+# HashCrypt 2.5.0 — Portable Builds
 
-This archive contains the HashCrypt Python command-line application and its local browser dashboard. Both portable builds include the optional Passlib-backed adaptive hash handlers and the bundled runtime dependencies.
+This archive contains the HashCrypt Python command-line application and its local Astro browser dashboard. Both portable builds include the optional Passlib-backed adaptive hash handlers and bundled runtime dependencies.
 
 ## Windows x64
 
@@ -13,8 +13,6 @@ Manual PowerShell alternative:
 .\hashcrypt.exe --help
 .\hashcrypt.exe web
 ```
-
-Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the server window to stop the dashboard.
 
 ## Linux x86_64
 
@@ -31,25 +29,22 @@ Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop
 
 The Linux binary is built on Ubuntu 22.04. It targets x86_64 Linux systems with a compatible glibc.
 
-## New in 2.4
+## New in 2.5.0
 
-- Experimental native Rust crate with digest generation, hash identification, bounded dictionary and brute-force searches, mixed-format hashlists, a CLI, and a loopback-only Axum API. The Python application remains the default full-featured backend.
-- Shared SQLite audit storage and Python-compatible encrypted-audit interoperability between the Python and Rust engines.
-- Rust CLI support for filtered CSV/JSON history export and transactional clear-history operations.
-- Python CLI CSV/JSON audit-history export with algorithm, status, target-substring, and UTC date filters; recovered plaintext is excluded by default.
-- Dashboard hashlist pause/resume and restart-safe checkpoints, including validation of source-file signatures and recovered candidate indexes.
-- Server-authoritative format catalog, bounded private wordlist/hashlist uploads, transactional audit-history clearing, and packaged Dashboard changelog.
-- Configurable candidate budgets, with a default of 1,000,000 planned candidates and a hard maximum of 10,000,000.
-- Improved responsive Dashboard layouts, light-theme contrast, safe session-state handling, and serialized job controls.
-- Cross-platform setup, serve, and uninstall scripts for Python, Rust, or both backends.
+- Candidate verification now covers all 18 formats in the reference format table in Python and Rust, with bounded inputs and format-specific work-factor/candidate ceilings.
+- Rust supports bounded salted and adaptive hashlist/brute-force workflows, mixed-format hash lists, server-side mutation expansion inside asynchronous jobs, and durable checkpoint/resume using the exact original ordered candidates.
+- The Astro + React dashboard is the production UI for hash analysis, Python sessions, Rust jobs, wordlists, mutation, audit history, analytics, and benchmarks. The legacy Flask-rendered dashboard remains only as a source fallback.
+- Python and Rust expose matching history unlock/lock behavior, explicit plaintext reveal, redacted defaults, and compatible HCPT v1 AES-256-GCM encrypted-audit storage.
+- The portable smoke suite verifies saved wordlist upload/list/read/delete, external data-directory persistence across process restarts, audit-history continuity, encrypted-history unlock/lock, and Python checkpoint inspect/discard.
+- Rust checkpoint read and resume responses carry explicit API-version and backend identity fields; adapters reject unsupported versions or backend mismatches.
 
 ## Data and privacy
 
 HashCrypt stores its SQLite audit database and dashboard checkpoint in the current user's application-data directory by default. Set `HASHCRYPT_DATA_DIR` before launching the program to select another directory.
 
-The local dashboard binds only to loopback by default. Do not expose it directly to the network. The public GitHub Pages website is a static download portal. It does not host the Python/Flask backend or run search jobs; the dashboard runs locally from the downloaded application.
+The Python dashboard binds to loopback by default. The experimental Rust API is also loopback-only. Do not expose the Rust API through a public interface, reverse proxy, tunnel, or network port mapping. The optional protected Flask dashboard mode is a separate single-operator deployment feature and must be configured exactly as documented.
 
-Recovered plaintext is not saved by default. Use HashCrypt only for coursework, controlled labs, and security assessments you own or are explicitly authorized to perform.
+Recovered plaintext is not saved by default. Encrypted retention and history reveal require explicit user action and a valid unlock session. Python dashboard checkpoints and Rust job checkpoints are separate formats; resume is same-backend only and requires the original candidate source/order. Use HashCrypt only for coursework, controlled labs, and security assessments you own or are explicitly authorized to perform.
 
 ## Notes
 
