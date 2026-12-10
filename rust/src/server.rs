@@ -750,6 +750,15 @@ fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
 }
 
 async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> {
+    // Snapshot callers may race after releasing the live job-store lock. Serialize
+    // durable writes, then re-read the authoritative in-memory record so a
+    // delayed older snapshot can never overwrite newer progress or a terminal
+    // lifecycle transition in SQLite.
+    let _persist_guard = job_persist_lock().lock().await;
+    let job = {
+        let store = job_store().lock().await;
+        store.get(&id).cloned().unwrap_or(job)
+    };
     let mut checkpoint = checkpoint_for_job(&job)?;
     // Never persist a recovered candidate in the job database. The live API
     // can still return it to the local caller while the process is running.
@@ -932,10 +941,15 @@ async fn require_api_token(
 
 type JobStore = Arc<Mutex<HashMap<String, JobRecord>>>;
 static JOBS: OnceLock<JobStore> = OnceLock::new();
+static JOB_PERSIST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static NEXT_JOB_ID: AtomicU64 = AtomicU64::new(1);
 
 fn job_store() -> &'static JobStore {
     JOBS.get_or_init(|| Arc::new(Mutex::new(HashMap::new())))
+}
+
+fn job_persist_lock() -> &'static Mutex<()> {
+    JOB_PERSIST_LOCK.get_or_init(|| Mutex::new(()))
 }
 
 fn canonical_job_algorithm(value: &str) -> Result<String, (StatusCode, String)> {
@@ -2808,6 +2822,60 @@ mod tests {
     use tower::ServiceExt;
 
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[tokio::test]
+    async fn delayed_job_snapshot_cannot_overwrite_newer_live_progress() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let id = format!(
+            "snapshot-ordering-{}",
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        );
+        let current = JobRecord {
+            algorithm: "sha256".to_string(),
+            target: "00".repeat(32),
+            salt: None,
+            candidates: vec!["first-secret".to_string(), "second-secret".to_string(),
+                             "third-secret".to_string()],
+            next_index: 2,
+            attempts: 2,
+            elapsed_sec: 0.02,
+            started_at: Instant::now(),
+            attempts_at_start: 2,
+            matched: None,
+            targets: Vec::new(),
+            pending_targets: Arc::new(Vec::new()),
+            matches: Vec::new(),
+            status: JobStatus::Paused,
+            error: None,
+        };
+        let mut delayed = current.clone();
+        delayed.next_index = 1;
+        delayed.attempts = 1;
+        delayed.status = JobStatus::Running;
+        job_store().lock().await.insert(id.clone(), current);
+
+        persist_job_snapshot(id.clone(), delayed).await.unwrap();
+        let row = {
+            let connection = crate::db::open(None).unwrap();
+            crate::db::get_job_history(&connection, &id).unwrap().unwrap()
+        };
+        assert_eq!(row.status, "paused");
+        assert_eq!(row.next_index, 2);
+        assert_eq!(row.attempts, 2);
+        assert!(!row.checkpoint_json.contains("first-secret"));
+        assert!(!row.checkpoint_json.contains("second-secret"));
+        assert!(!row.checkpoint_json.contains("third-secret"));
+
+        job_store().lock().await.remove(&id);
+        match previous {
+            Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
+            None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
+        }
+    }
 
     #[test]
     fn persisted_job_status_marks_every_process_local_state_interrupted() {
