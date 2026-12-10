@@ -5,6 +5,8 @@ const formats = {
   formats: [
     { name: "sha256", label: "SHA-256", family: "sha2", mode: "digest", supports_hashing: true, identifiable: true, candidate_search: true, supports_hashlist: true },
     { name: "md5", label: "MD5", family: "md", mode: "digest", supports_hashing: true, identifiable: true, candidate_search: true, supports_hashlist: true },
+    { name: "md5_pass_salt", label: "MD5 (input + salt)", family: "md", mode: "salted", supports_hashing: true, identifiable: false, candidate_search: true, supports_hashlist: true },
+    { name: "md5_salt_pass", label: "MD5 (salt + input)", family: "md", mode: "salted", supports_hashing: true, identifiable: false, candidate_search: true, supports_hashlist: true },
     { name: "yescrypt", label: "yescrypt", family: "encoded", mode: "identify", supports_hashing: false, identifiable: true, candidate_search: false, supports_hashlist: false }
   ]
 };
@@ -947,9 +949,34 @@ test("calculates a digest with the selected backend algorithm", async ({ page })
   });
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
+  await expect(page.locator("#hash-salt")).toHaveCount(0);
   await page.getByLabel("Input value").fill("hello");
   await page.getByRole("button", { name: "Calculate digest" }).click();
   await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")).toBeVisible();
+});
+
+test("calculates a known salted digest and requires salt for salted formats", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/hash", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      algorithm: "md5_pass_salt", value: "alpha", salt: "pepper"
+    });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, algorithm: "md5_pass_salt", digest: "b5545f27f02c5b79782fe062970d457b"
+    }) });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  await page.getByLabel("Algorithm").selectOption("md5_pass_salt");
+  const saltInput = page.locator("#hash-salt");
+  await expect(saltInput).toBeVisible();
+  await expect(saltInput).toHaveAttribute("required", "");
+  await expect(page.locator(".salt-hint")).toContainText("Salt is combined after the input");
+  await page.getByLabel("Input value").fill("alpha");
+  await expect(page.getByRole("button", { name: "Calculate digest" })).toBeDisabled();
+  await saltInput.fill("pepper");
+  await page.getByRole("button", { name: "Calculate digest" }).click();
+  await expect(page.getByText("b5545f27f02c5b79782fe062970d457b", { exact: true })).toBeVisible();
 });
 
 test("surfaces API validation errors in hash analysis", async ({ page }) => {
