@@ -137,9 +137,9 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
     calls.push({ url, init });
     let body = { api_version: 1, backend: "rust", capabilities, jobs: [] };
     if (url.endsWith("/api/v1/jobs/hashlist") && init.method === "POST") {
-      body = { id: "job-hashlist", status: "queued", total_candidates: 3, target_count: 2 };
+      body = { api_version: 1, backend: "rust", id: "job-hashlist", status: "queued", total_candidates: 3, target_count: 2 };
     } else if (url.endsWith("/api/v1/jobs") && init.method === "POST") {
-      body = { id: "job-1", status: "queued", total_candidates: 2 };
+      body = { api_version: 1, backend: "rust", id: "job-1", status: "queued", total_candidates: 2 };
     } else if (url.endsWith("/api/v1/jobs/job-1")) {
       body = { id: "job-1", status: "running", algorithm: "sha256", next_index: 1, total_candidates: 2 };
     } else if (url.endsWith("/api/v1/jobs/job-1/pause")) {
@@ -169,6 +169,19 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
   assert.equal(created.id, "job-1");
   assert.deepEqual(created.progress, { completed: 0, total: 2, percent: 0 });
   assert.equal(created.backend, "rust");
+  for (const invalidEnvelope of [
+    { api_version: 2, backend: "rust", id: "bad-version", status: "queued", total_candidates: 2 },
+    { api_version: 1, backend: "python", id: "bad-backend", status: "queued", total_candidates: 2 }
+  ]) {
+    const invalidCreateAdapter = createBackendAdapter({
+      fetchImpl: async (url) => url.endsWith("/api/v1/jobs")
+        ? { ok: true, status: 200, json: async () => ({ api_version: 1, backend: "rust", capabilities, jobs: [] }) }
+        : { ok: true, status: 200, json: async () => invalidEnvelope }
+    });
+    await assert.rejects(invalidCreateAdapter.createJob({
+      algorithm: "sha256", target: "abc", candidates: ["one"]
+    }), /create-job response has an invalid shape|Unsupported HashCrypt API version/);
+  }
   const hashlistJob = await adapter.createHashlistJob({
     hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -178,6 +191,15 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
   assert.equal(hashlistJob.algorithm, "hashlist");
   assert.equal(hashlistJob.target_count, 2);
   assert.equal(hashlistJob.matched_count, 0);
+  const invalidHashlistAdapter = createBackendAdapter({
+    fetchImpl: async (url) => url.endsWith("/api/v1/jobs")
+      ? { ok: true, status: 200, json: async () => ({ api_version: 1, backend: "rust", capabilities, jobs: [] }) }
+      : { ok: true, status: 200, json: async () => ({ api_version: 1, backend: "python", id: "bad-backend", status: "queued", total_candidates: 3, target_count: 2 }) }
+  });
+  await assert.rejects(invalidHashlistAdapter.createHashlistJob({
+    hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }), /create-hashlist response has an invalid shape/);
   const hashlistCall = calls.find((call) => call.url.endsWith("/api/v1/jobs/hashlist"));
   assert.deepEqual(JSON.parse(hashlistCall.init.body), {
     hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

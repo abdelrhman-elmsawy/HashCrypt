@@ -284,12 +284,12 @@
             !Array.isArray(job.candidates) || !job.candidates.every((item) => typeof item === "string")) {
           throw new TypeError("job requires algorithm, target and a string candidate array");
         }
-        const payload = await request("/api/v1/jobs", "POST", job);
-        if (typeof payload.id !== "string" || typeof payload.status !== "string" ||
-            !Number.isInteger(payload.total_candidates)) {
+        const envelope = validateEnvelope(await request("/api/v1/jobs", "POST", job));
+        if (envelope.backend !== jobs.backend || typeof envelope.id !== "string" ||
+            typeof envelope.status !== "string" || !Number.isInteger(envelope.total_candidates)) {
           throw new Error("HashCrypt create-job response has an invalid shape");
         }
-        return normalizeJob({ ...payload, algorithm: job.algorithm, next_index: 0 }, jobs.backend);
+        return normalizeJob({ ...envelope, algorithm: job.algorithm, next_index: 0 }, jobs.backend);
       },
 
       async createHashlistJob(options) {
@@ -317,14 +317,15 @@
           }
           payloadBody.default_algorithm = options.default_algorithm;
         }
-        const payload = await request("/api/v1/jobs/hashlist", "POST", payloadBody);
-        if (typeof payload.id !== "string" || typeof payload.status !== "string" ||
-            !Number.isInteger(payload.total_candidates) || !Number.isInteger(payload.target_count) ||
-            payload.target_count < 1 || payload.total_candidates < 1) {
+        const envelope = validateEnvelope(await request("/api/v1/jobs/hashlist", "POST", payloadBody));
+        if (envelope.backend !== jobs.backend || typeof envelope.id !== "string" ||
+            typeof envelope.status !== "string" || !Number.isInteger(envelope.total_candidates) ||
+            !Number.isInteger(envelope.target_count) || envelope.target_count < 1 ||
+            envelope.total_candidates < 1) {
           throw new Error("HashCrypt create-hashlist response has an invalid shape");
         }
         return normalizeJob({
-          ...payload, algorithm: "hashlist", next_index: 0,
+          ...envelope, algorithm: "hashlist", next_index: 0,
           matched: false, matched_count: 0
         }, jobs.backend);
       },

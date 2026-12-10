@@ -2014,17 +2014,26 @@ async fn api_v1_create_hashlist_job(
         .map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
     verify_hashlist_targets(&targets, candidates.len())
         .map_err(|(status, error)| api_v1_error(status, error))?;
-    let response = insert_job(
+    let job = insert_job(
         "hashlist".to_string(), "hashlist".to_string(), None, candidates, 0, 0, None,
         targets, Vec::new(),
     ).await.map_err(versioned_job_error)?;
-    Ok(Json(response))
+    Ok(Json(V1JobCreatedResponse {
+        api_version: 1,
+        backend: "rust",
+        job,
+    }))
 }
 
 async fn api_v1_create_job(
     Json(request): Json<JobSearchRequest>,
-) -> Result<Json<JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
-    create_job(Json(request)).await.map_err(versioned_job_error)
+) -> Result<Json<V1JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
+    let job = create_job(Json(request)).await.map_err(versioned_job_error)?.0;
+    Ok(Json(V1JobCreatedResponse {
+        api_version: 1,
+        backend: "rust",
+        job,
+    }))
 }
 
 async fn api_v1_job_status(
@@ -3046,6 +3055,8 @@ mod tests {
         assert_eq!(create_response.status(), StatusCode::OK);
         let create_body = to_bytes(create_response.into_body(), usize::MAX).await.unwrap();
         let created: serde_json::Value = serde_json::from_slice(&create_body).unwrap();
+        assert_eq!(created["api_version"], 1);
+        assert_eq!(created["backend"], "rust");
         assert_eq!(created["target_count"], 2);
         let id = created["id"].as_str().unwrap().to_string();
 
@@ -3586,6 +3597,8 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(created["api_version"], 1);
+        assert_eq!(created["backend"], "rust");
         assert_eq!(created["total_candidates"], 2);
         let id = created["id"].as_str().unwrap();
 
