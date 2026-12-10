@@ -889,6 +889,7 @@ test("identifies a supplied digest through the v1 adapter", async ({ page }) => 
   await page.getByRole("button", { name: "Identify format" }).click();
   await expect(page.getByText("Possible formats")).toBeVisible();
   await expect(page.locator(".result-card li").getByText("md5", { exact: true })).toBeVisible();
+  await expect(page.locator(".result-card").getByText("Candidate search supported")).toBeVisible();
 });
 
 test("labels recognition-only formats using backend capabilities", async ({ page }) => {
