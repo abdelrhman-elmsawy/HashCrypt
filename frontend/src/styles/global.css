@@ -348,6 +348,10 @@ a { color: inherit; text-decoration: none; }
 .wordlist-dropzone input { width: 100%; max-width: 260px; color: var(--muted); font-size: 11px; }
 .wordlist-dropzone strong { font-size: 13px; }
 .wordlist-dropzone span { color: var(--muted); font-size: 10px; }
+.hashlist-dropzone { display: grid; justify-items: center; gap: 8px; padding: 28px 18px; border: 1px dashed var(--hc-3b6857); border-radius: 13px; background: var(--hc-10221e); color: var(--hc-d7eee4); cursor: pointer; text-align: center; }
+.hashlist-dropzone input { width: 100%; max-width: 260px; color: var(--muted); font-size: 11px; }
+.hashlist-dropzone strong { font-size: 13px; }
+.hashlist-dropzone span { color: var(--muted); font-size: 10px; }
 .wordlist-loaded { margin-top: 16px; padding: 15px; border: 1px solid var(--hc-315143); border-radius: 12px; background: var(--hc-10251f); }
 .wordlist-loaded-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .wordlist-loaded-head strong { font-size: 12px; overflow-wrap: anywhere; }

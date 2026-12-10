@@ -2,12 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import AuditJobs from "./AuditJobs.jsx";
 import AuditHistory from "./AuditHistory.jsx";
 import Wordlists from "./Wordlists.jsx";
+import HashlistImport from "./HashlistImport.jsx";
 import MutationWorkspace from "./MutationWorkspace.jsx";
 import Analytics from "./Analytics.jsx";
 import PythonSession from "./PythonSession.jsx";
 import BenchmarkWorkspace from "./Benchmark.jsx";
 import { Activity, Boxes, Fingerprint, Gauge, History, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2, Sparkles, BarChart3, Sun, Moon } from "lucide-react";
-const navigation = [{ label: "Overview", icon: Gauge, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Mutation", icon: Sparkles, href: "#mutation" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Audit history", icon: History, href: "#audit-history" }, { label: "Analytics", icon: BarChart3, href: "#analytics" }, { label: "Benchmark", icon: Gauge, href: "#benchmark" }, { label: "Changelog", icon: History, href: "/changelog" }];
+const navigation = [{ label: "Overview", icon: Gauge, href: "#overview" }, { label: "Hash analysis", icon: Fingerprint, href: "#hash-analysis" }, { label: "Mutation", icon: Sparkles, href: "#mutation" }, { label: "Audit jobs", icon: Activity, href: "#audit-jobs" }, { label: "Wordlists", icon: Boxes, href: "#wordlists" }, { label: "Hashlist import", icon: Boxes, href: "#hashlist-import" }, { label: "Audit history", icon: History, href: "#audit-history" }, { label: "Analytics", icon: BarChart3, href: "#analytics" }, { label: "Benchmark", icon: Gauge, href: "#benchmark" }, { label: "Changelog", icon: History, href: "/changelog" }];
 export default function DashboardShell() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [activeHref, setActiveHref] = useState("#overview");
@@ -159,6 +160,7 @@ export default function DashboardShell() {
         </section>
         <MutationWorkspace adapter={adapter} backendLoading={data.loading} backendError={data.error} onUseCandidates={(candidates) => setCandidateTransfer((previous) => ({ id: (previous?.id ?? 0) + 1, candidates }))} />
         <Wordlists adapter={adapter} currentWordlist={wordlist} onImport={setWordlist} onClear={() => setWordlist(null)} libraryRevision={wordlistLibraryRevision} onLibraryChange={(id) => { if (id) setPreferredWordlistId(id); setWordlistLibraryRevision((revision) => revision + 1); }} />
+        <HashlistImport adapter={adapter} onLibraryChange={() => setWordlistLibraryRevision((revision) => revision + 1)} />
         <AuditHistory adapter={adapter} backend={data.backend} formats={data.formats} connectionLoading={data.loading} activeJobs={activeJobs} />
         <section className="panel security-panel" id="security" aria-labelledby="security-heading">
           <div className="panel-head"><h2 id="security-heading">Security & access</h2><span className="tag">Local-first</span></div>
