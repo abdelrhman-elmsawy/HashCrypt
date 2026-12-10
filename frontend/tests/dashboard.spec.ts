@@ -1823,7 +1823,7 @@ test("rejects malformed UTF-8 and oversized hashlist files before import", async
     mimeType: "text/plain",
     buffer: Buffer.from([0x61, 0xC3, 0x28])
   });
-  await expect(page.getByRole("alert")).toContainText("hashlist could not be inspected");
+  await expect(page.getByRole("alert")).toContainText("valid UTF-8 text");
   await input.setInputFiles({
     name: "oversized.txt",
     mimeType: "text/plain",
