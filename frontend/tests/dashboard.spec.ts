@@ -1563,6 +1563,22 @@ test("unlocks, reveals and locks encrypted audit history through the session tok
       api_version: 1, backend: "rust", locked: true
     }) });
   });
+  let plaintextExportCalls = 0;
+  await page.route("**/api/v1/history/export**", async (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get("include_plaintext")).toBe("true");
+    expect(route.request().headers()["x-hashcrypt-unlock-token"]).toBe(token);
+    plaintextExportCalls += 1;
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, backend: "rust", exported_at: "2026-12-10T12:00:00Z", count: 1,
+      filters: {}, history: [{
+        id: 22, ts_utc: "2026-12-09 05:00:00 UTC", hash_algo: "sha256",
+        target_hash: "protected-target", method: "async-job", found: true, attempts: 3,
+        total_candidates: 5, elapsed_sec: 0.2, rate_hps: 15, workers: 1,
+        engine: "rust-async", plaintext_encrypted: true, plaintext: "revealed-session-value"
+      }]
+    }) });
+  });
   await page.route("**/api/v1/history**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname !== "/api/v1/history") return route.fallback();
@@ -1590,6 +1606,15 @@ test("unlocks, reveals and locks encrypted audit history through the session tok
   await expect(reveal).toBeVisible();
   await reveal.check();
   await expect(page.getByText("revealed-session-value")).toBeVisible();
+  const plaintextDownloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export JSON" }).click();
+  const plaintextDownload = await plaintextDownloadPromise;
+  const plaintextStream = await plaintextDownload.createReadStream();
+  let plaintextJson = "";
+  for await (const chunk of plaintextStream) plaintextJson += chunk.toString("utf8");
+  const plaintextPayload = JSON.parse(plaintextJson);
+  expect(plaintextPayload.history[0].plaintext).toBe("revealed-session-value");
+  expect(plaintextExportCalls).toBe(1);
   await page.getByRole("button", { name: "Lock history" }).click();
   await expect(page.getByLabel("Encryption passphrase")).toBeVisible();
   await expect(page.getByText("revealed-session-value")).toHaveCount(0);
