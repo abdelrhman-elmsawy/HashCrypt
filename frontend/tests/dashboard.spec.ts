@@ -175,7 +175,7 @@ test("renders live backend metrics and recent jobs", async ({ page }) => {
   await expect(page.getByText("Connected · rust")).toBeVisible();
   await expect(page.getByText("sha256 · job-demo", { exact: true })).toBeVisible();
   await expect(page.getByText("Candidate-search formats")).toBeVisible();
-  await expect(page.locator(".metric").nth(1).locator(".metric-value")).toHaveText("2");
+  await expect(page.locator(".metric").nth(1).locator(".metric-value")).toHaveText(String(formats.formats.filter((format) => format.candidate_search).length));
   await expect(page.getByText("2", { exact: true }).first()).toBeVisible();
 });
 
@@ -967,7 +967,7 @@ test("calculates a known salted digest and requires salt for salted formats", as
   });
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
-  await page.getByLabel("Algorithm").selectOption("md5_pass_salt");
+  await page.locator("#hash-algorithm").selectOption("md5_pass_salt");
   const saltInput = page.locator("#hash-salt");
   await expect(saltInput).toBeVisible();
   await expect(saltInput).toHaveAttribute("required", "");
