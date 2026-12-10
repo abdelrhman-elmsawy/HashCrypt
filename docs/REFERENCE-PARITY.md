@@ -1,5 +1,7 @@
 # HashCrypt feature parity review
 
+The focused Flask-to-Astro workflow inventory and migration evidence are maintained in [ASTRO-FLASK-PARITY.md](ASTRO-FLASK-PARITY.md). Its status is the source of truth for user-facing dashboard migration; this document remains the Python/Rust engine and reference-project comparison.
+
 Reviewed on 2026-12-09 against [xismail606/Hash-Cracker](https://github.com/xismail606/Hash-Cracker), including its Python package, Astro/React frontend, Rust workspace, API contracts, and implementation specs.
 
 This is a behavior-level comparison, not a directive to copy the reference architecture or its branding. HashCrypt retains its Python package, Flask dashboard, SQLite store, CLI, and MIT license. Features are counted as implemented only where the corresponding behavior exists in the target repository; a similarly named module or a catalog entry alone is not parity.

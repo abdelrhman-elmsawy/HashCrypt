@@ -37,13 +37,14 @@ function estimateBruteForce(charset, minLength, maxLength, budget) {
   };
 }
 
-export default function PythonSession({ adapter, backend, wordlistLibraryRevision = 0 }) {
+export default function PythonSession({ adapter, backend, wordlistLibraryRevision = 0, preferredWordlistId = "" }) {
   const [session, setSession] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [wordlistError, setWordlistError] = useState("");
   const [wordlists, setWordlists] = useState([]);
   const [startMode, setStartMode] = useState("single");
   const [startHash, setStartHash] = useState("");
@@ -60,6 +61,26 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   const [startSalt, setStartSalt] = useState("");
   const [startSaltPosition, setStartSaltPosition] = useState("append");
   const lastCheckpointRead = useRef(0);
+  const wordlistRequest = useRef(0);
+
+  const refreshWordlists = useCallback(async (preferredId) => {
+    if (!adapter || backend !== "python") return;
+    const requestId = ++wordlistRequest.current;
+    try {
+      const library = await adapter.getWordlists();
+      if (requestId !== wordlistRequest.current) return;
+      const nextWordlists = library.wordlists;
+      setWordlists(nextWordlists);
+      setWordlistError("");
+      if (preferredId && nextWordlists.some((item) => item.id === preferredId)) {
+        setSelectedWordlistId(preferredId);
+      }
+    } catch (cause) {
+      if (requestId === wordlistRequest.current) {
+        setWordlistError(cause instanceof Error ? cause.message : "Unable to refresh saved wordlists.");
+      }
+    }
+  }, [adapter, backend]);
 
   const refresh = useCallback(async () => {
     if (!adapter || backend !== "python") return;
@@ -70,12 +91,6 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
       ]);
       setSession(nextSession);
       setCheckpoint(nextCheckpoint);
-      try {
-        const library = await adapter.getWordlists();
-        setWordlists(library.wordlists);
-      } catch (_) {
-        setWordlists([]);
-      }
       lastCheckpointRead.current = Date.now();
       setError("");
     } catch (cause) {
@@ -121,14 +136,16 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
 
   useEffect(() => {
     if (backend !== "python" || !adapter) return;
-    let active = true;
-    adapter.getWordlists().then((library) => {
-      if (active) setWordlists(library.wordlists);
-    }).catch((cause) => {
-      if (active) setError(cause instanceof Error ? cause.message : "Unable to refresh saved wordlists.");
-    });
-    return () => { active = false; };
-  }, [adapter, backend, wordlistLibraryRevision]);
+    refreshWordlists(preferredWordlistId);
+    return () => { wordlistRequest.current += 1; };
+  }, [adapter, backend, wordlistLibraryRevision, preferredWordlistId, refreshWordlists]);
+
+  useEffect(() => {
+    const ids = new Set(wordlists.map((item) => item.id));
+    if (selectedWordlistId && !ids.has(selectedWordlistId)) setSelectedWordlistId("");
+    if (selectedHashlistId && !ids.has(selectedHashlistId)) setSelectedHashlistId("");
+    if (selectedHashlistWordlistId && !ids.has(selectedHashlistWordlistId)) setSelectedHashlistWordlistId("");
+  }, [wordlists, selectedWordlistId, selectedHashlistId, selectedHashlistWordlistId]);
 
   const runAction = async (action, label) => {
     setBusy(action);
@@ -314,6 +331,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
             !Number.isInteger(startThreads) || startThreads < 1 || startThreads > 16 ||
             (startCharset && (Array.from(startCharset).length > 32 || new Set(Array.from(startCharset)).size !== Array.from(startCharset).length))) : (!selectedHashlistId || !selectedHashlistWordlistId || selectedHashlistId === selectedHashlistWordlistId))}>{busy === "start" ? "Starting…" : startMode === "hashlist" ? "Start Python hashlist audit" : "Start Python audit"}</button>
         </form>}
+        {wordlistError && <p className="form-error" role="alert">Saved wordlists could not be refreshed: {wordlistError}. Current choices are retained.</p>}
         <div className="python-session-progress">
           <div className="detail-pair"><span>Progress</span><strong>{progress.completed.toLocaleString()} / {progress.total.toLocaleString()} ({progress.percent.toFixed(1)}%)</strong></div>
           <progress max="100" value={progress.percent} aria-label="Python audit session progress">{progress.percent}%</progress>

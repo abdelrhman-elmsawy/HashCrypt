@@ -1136,7 +1136,17 @@ test("refreshes the Python session wordlist choices after saving a list", async 
   }));
   const saved = { id: "0123456789abcdef0123456789abcdef", name: "hashes.txt", bytes: 13, entries: 2 };
   let inLibrary = false;
-  await page.route("**/api/v1/wordlists", async (route) => {
+  let failLibraryRefresh = false;
+  await page.route("**/api/v1/wordlists**", async (route) => {
+    if (route.request().method() === "DELETE") {
+      inLibrary = false;
+      await route.fulfill({ status: 204, body: "" });
+      return;
+    }
+    if (failLibraryRefresh && route.request().method() === "GET") {
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ api_version: 1, error: "Library temporarily unavailable" }) });
+      return;
+    }
     if (route.request().method() === "POST") {
       inLibrary = true;
       await route.fulfill({ status: 201, contentType: "application/json",
@@ -1161,8 +1171,19 @@ test("refreshes the Python session wordlist choices after saving a list", async 
   await expect(page.locator(".wordlist-loaded")).toContainText("hashes.txt");
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.locator("#python-session-wordlist option", { hasText: "hashes.txt" })).toHaveCount(1);
+  await expect(page.locator("#python-session-wordlist")).toHaveValue(saved.id);
+  failLibraryRefresh = true;
+  await page.getByRole("button", { name: "Refresh library" }).click();
+  await expect(page.locator("#python-session-wordlist")).toHaveValue(saved.id);
+  await expect(page.locator(".python-session-panel")).toContainText("Current choices are retained");
+  failLibraryRefresh = false;
+  await page.getByRole("button", { name: "Refresh library" }).click();
   await page.locator("#python-session-mode").selectOption("hashlist");
   await expect(page.locator("#python-session-hashlist option", { hasText: "hashes.txt" })).toHaveCount(1);
+  await page.locator("#python-session-mode").selectOption("single");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.locator("#python-session-wordlist")).toHaveValue("");
 });
 
 test("rejects a wordlist containing binary NUL data", async ({ page }) => {

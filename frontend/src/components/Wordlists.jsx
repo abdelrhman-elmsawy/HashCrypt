@@ -69,7 +69,7 @@ export default function Wordlists({ adapter, onImport, onClear, onLibraryChange,
       setMessage("Saved " + saved.name + " to the server library.");
       setPendingUpload(null);
       await refreshLibrary();
-      onLibraryChange?.();
+      onLibraryChange?.(saved.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The wordlist could not be saved.");
     } finally { setSaving(false); }
@@ -121,7 +121,7 @@ export default function Wordlists({ adapter, onImport, onClear, onLibraryChange,
       </div>
     </section>
     <section className="panel wordlist-library-panel">
-      <div className="panel-head"><h2>Saved server library</h2><button className="secondary-button" type="button" onClick={refreshLibrary} disabled={libraryLoading}>{libraryLoading ? "Refreshing…" : "Refresh library"}</button></div>
+      <div className="panel-head"><h2>Saved server library</h2><button className="secondary-button" type="button" onClick={async () => { await refreshLibrary(); onLibraryChange?.(); }} disabled={libraryLoading}>{libraryLoading ? "Refreshing…" : "Refresh library"}</button></div>
       <div className="panel-body">
         {libraryError && <p className="form-error" aria-live="polite">{libraryError}</p>}
         {libraryLoading ? <p className="empty-state">Loading saved wordlists…</p> : wordlists.length === 0 ? <p className="empty-state">No saved wordlists in this backend yet.</p> : <div className="wordlist-library-list">

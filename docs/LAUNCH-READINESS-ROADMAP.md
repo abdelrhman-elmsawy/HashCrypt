@@ -374,3 +374,12 @@ The Python portable archive's smoke tests cover wordlist library continuity, aud
 - Corrected the Rust hashlist route's declared response type and aligned Astro desktop/mobile fixtures with the actual envelope.
 - The exact main commit 4310207e5d7fe11b6164acb0aaf4db4605f3f327 passed CI 11/11, portable verification 4/4, and CodeQL 4/4.
 - Rust remains experimental and loopback-only; checkpoint portability remains same-backend only.
+
+
+## Migration continuation — 2026-12-10 (wordlist sync and behavior inventory)
+
+- The Astro-to-Flask behavior inventory now records the Flask routes, Astro action, backend contract, tests and disposition for each major user workflow. It remains in progress and lists release blockers explicitly; it does not mark untested behavior complete.
+- PythonSession wordlist refresh now keeps the last good choices on API failure, reports the failure, ignores superseded responses and removes deleted IDs from all selectors. Saving a local list into the server library selects it in the Python session form; manual library refresh also refreshes the session choices.
+- Verification: Astro production build succeeded; Playwright desktop/mobile suite passed 94/94 using a separately started Astro server; Python self-tests passed 780/780 with project extras; Flask/Astro packaging route tests passed 8/8 after staging Astro assets; backend-adapter tests passed 26/26. The repository-configured Playwright webServer teardown timed out in this Windows runner after assertions; a separately managed server allowed a clean exit and full suite result.
+- GitHub Actions on `6300aab` passed CI and portable builds before this change. Local Rust tooling is unavailable; Rust, Windows/Linux packaging and security checks must be verified on the pushed commit before this milestone is considered fully integrated.
+- Remaining migration work includes a full out-of-order wordlist response test, direct use of unsaved local lists in Python sessions (the API currently requires a saved ID), distinct hashlist upload/validation UX, unverified Flask operational workflows and broader backend/security/accessibility review. Keep the final release blocked until these are resolved or explicitly dispositioned with evidence.
