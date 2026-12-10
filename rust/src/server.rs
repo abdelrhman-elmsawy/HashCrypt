@@ -106,7 +106,7 @@ struct ApiV1Error {
 }
 
 fn api_v1_error(status: StatusCode, message: impl Into<String>) -> (StatusCode, Json<ApiV1Error>) {
-    (status, Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: message.into() }))
+    (status, Json(ApiV1Error { api_version: API_VERSION, error: message.into() }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -686,23 +686,23 @@ async fn history_passphrase_for_request(
     if let Some(value) = headers.get("x-hashcrypt-unlock-token") {
         let token = value.to_str().map_err(|_| (
             StatusCode::UNAUTHORIZED,
-            Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: "history unlock token is invalid".to_string() }),
+            Json(ApiV1Error { api_version: API_VERSION, error: "history unlock token is invalid".to_string() }),
         ))?;
         return get_history_unlock_passphrase(token).await.map(Some).ok_or_else(|| (
             StatusCode::UNAUTHORIZED,
-            Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: "history unlock session is missing or expired".to_string() }),
+            Json(ApiV1Error { api_version: API_VERSION, error: "history unlock session is missing or expired".to_string() }),
         ));
     }
     if let Ok(passphrase) = std::env::var("HASHCRYPT_ENCRYPTION_PASSPHRASE") {
         hashcrypt_rs::crypto::validate_passphrase(&passphrase).map_err(|_| (
             StatusCode::UNAUTHORIZED,
-            Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: "configured history encryption passphrase is invalid".to_string() }),
+            Json(ApiV1Error { api_version: API_VERSION, error: "configured history encryption passphrase is invalid".to_string() }),
         ))?;
         return Ok(Some(passphrase));
     }
     Err((
         StatusCode::UNAUTHORIZED,
-        Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: "unlock history before requesting plaintext".to_string() }),
+        Json(ApiV1Error { api_version: API_VERSION, error: "unlock history before requesting plaintext".to_string() }),
     ))
 }
 
@@ -865,7 +865,7 @@ async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, S
         }
     }).collect();
     Ok(Json(V1JobsResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         backend: "rust",
         capabilities: V1JobCapabilities {
             read: true, read_detail: true, create: true, pause: true, resume: true,
@@ -993,6 +993,7 @@ fn candidate_fingerprint(candidates: &[String]) -> Result<String, String> {
     hashcrypt_rs::digest_hex("sha256", &framed).map_err(|error| error.to_string())
 }
 
+const API_VERSION: u8 = 1;
 const JOB_CHECKPOINT_VERSION: u8 = 2;
 const MAX_HASHLIST_CHECKPOINT_TARGET_BYTES: usize = 10 * 1024 * 1024;
 const MAX_CHECKPOINT_CANDIDATE_BYTES: usize = 64 * 1024 * 1024;
@@ -1750,7 +1751,7 @@ async fn resume_job(
 }
 
 fn versioned_job_error(error: (StatusCode, String)) -> (StatusCode, Json<ApiV1Error>) {
-    (error.0, Json(ApiV1Error { api_version: JOB_CHECKPOINT_VERSION, error: error.1 }))
+    (error.0, Json(ApiV1Error { api_version: API_VERSION, error: error.1 }))
 }
 
 async fn api_v1_list_jobs() -> Result<Json<V1JobsResponse>, (StatusCode, Json<ApiV1Error>)> {
@@ -1787,7 +1788,7 @@ async fn api_v1_history_unlock(
     let session_token = create_history_unlock_session(passphrase)
         .await.map_err(versioned_job_error)?;
     Ok((no_store_headers(), Json(HistoryUnlockResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         backend: "rust",
         unlocked: true,
         session_token,
@@ -1805,7 +1806,7 @@ async fn api_v1_history_lock(
         return Err(api_v1_error(StatusCode::UNAUTHORIZED, "history unlock session is missing or expired"));
     }
     Ok((no_store_headers(), Json(HistoryLockResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         backend: "rust",
         locked: true,
     })))
@@ -1831,7 +1832,7 @@ async fn api_v1_clear_history(
       .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
 
     Ok((no_store_headers(), Json(V1HistoryClearResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         backend: "rust",
         sessions_deleted,
         wordlists_deleted,
@@ -1851,7 +1852,7 @@ async fn api_v1_reports(
     }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
       .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
     Ok((no_store_headers(), Json(V1ReportsResponse {
-        api_version: JOB_CHECKPOINT_VERSION, backend: "rust", report,
+        api_version: API_VERSION, backend: "rust", report,
     })))
 }
 
@@ -1951,7 +1952,7 @@ async fn api_v1_history(
     }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     let (history, stats) = result.map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
     Ok((no_store_headers(), Json(V1HistoryResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         backend: "rust",
         limit,
         stats,
@@ -2019,7 +2020,7 @@ async fn api_v1_export_history(
     }).await.map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     let history = result.map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
     Ok((no_store_headers(), Json(V1HistoryExportResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         backend: "rust",
         exported_at: chrono::Utc::now().to_rfc3339(),
         count: history.len(),
@@ -2063,7 +2064,7 @@ async fn api_v1_create_hashlist_job(
         targets, Vec::new(),
     ).await.map_err(versioned_job_error)?;
     Ok(Json(V1JobCreatedResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         backend: "rust",
         job,
     }))
@@ -2074,7 +2075,7 @@ async fn api_v1_create_job(
 ) -> Result<Json<V1JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
     let job = create_job(Json(request)).await.map_err(versioned_job_error)?.0;
     Ok(Json(V1JobCreatedResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         backend: "rust",
         job,
     }))
@@ -2097,7 +2098,7 @@ async fn api_v1_job_checkpoint(
 ) -> Result<Json<V1JobCheckpointResponse>, (StatusCode, Json<ApiV1Error>)> {
     let checkpoint = job_checkpoint(Path(id)).await.map_err(versioned_job_error)?.0;
     Ok(Json(V1JobCheckpointResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         backend: "rust",
         checkpoint,
     }))
@@ -2108,7 +2109,7 @@ async fn api_v1_resume_job(
 ) -> Result<Json<V1JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
     let job = resume_job(Json(request)).await.map_err(versioned_job_error)?.0;
     Ok(Json(V1JobCreatedResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         backend: "rust",
         job,
     }))
@@ -2235,7 +2236,7 @@ async fn formats() -> Json<FormatResponse> {
             candidate_limit: Some(hashcrypt_rs::MAX_ADAPTIVE_CANDIDATES),
         });
     }
-    Json(FormatResponse { api_version: JOB_CHECKPOINT_VERSION, backend: "rust", formats: entries })
+    Json(FormatResponse { api_version: API_VERSION, backend: "rust", formats: entries })
 }
 
 async fn hash(
@@ -2440,7 +2441,7 @@ async fn api_v1_benchmark(
 
     let count = results.len();
     let mut response = Json(ApiV1BenchmarkResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         backend: "rust",
         results,
         count,
@@ -2474,7 +2475,7 @@ async fn api_v1_hash(
         digest_hex(algorithm, request.value.as_bytes())
     }.map_err(|error| api_v1_error(StatusCode::BAD_REQUEST, error.to_string()))?;
     Ok(Json(ApiV1HashResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         algorithm: algorithm.to_string(),
         digest,
     }))
@@ -2516,7 +2517,7 @@ async fn api_v1_mutate(
             format!("expanded candidates exceed the {API_V1_MUTATION_MAX_OUTPUT_BYTES}-byte response limit; select fewer rules or a smaller input")));
     }
     Ok(Json(ApiV1MutationResponse {
-        api_version: JOB_CHECKPOINT_VERSION,
+        api_version: API_VERSION,
         rules: request.rules,
         candidate_count: candidates.len(),
         candidates,
@@ -2679,7 +2680,7 @@ fn store_wordlist(root: &FsPath, name: &str, content: &str) -> Result<V1Wordlist
         let _ = fs::remove_file(&path);
         return Err((StatusCode::SERVICE_UNAVAILABLE, "wordlist could not be stored".into()));
     }
-    Ok(V1WordlistRecord { api_version: JOB_CHECKPOINT_VERSION, id, name: safe_name, bytes, entries })
+    Ok(V1WordlistRecord { api_version: API_VERSION, id, name: safe_name, bytes, entries })
 }
 
 fn python_wordlist_metadata_name(root: &FsPath, id: &str) -> Result<Option<String>, String> {
@@ -2723,7 +2724,7 @@ fn list_wordlists(root: &FsPath) -> Result<Vec<V1WordlistRecord>, String> {
         };
         let content = match fs::read_to_string(&path) { Ok(value) => value, Err(_) => continue };
         let count = match wordlist_entries(&content) { Ok(value) => value, Err(_) => continue };
-        records.push(V1WordlistRecord { api_version: JOB_CHECKPOINT_VERSION, id: id.to_string(), name, bytes: metadata.len(), entries: count });
+        records.push(V1WordlistRecord { api_version: API_VERSION, id: id.to_string(), name, bytes: metadata.len(), entries: count });
     }
     records.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(records)
@@ -2775,7 +2776,7 @@ async fn api_v1_list_wordlists() -> Result<Json<V1WordlistsResponse>, (StatusCod
     let root = wordlist_root().map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
     let wordlists = list_wordlists(&root)
         .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
-    Ok(Json(V1WordlistsResponse { api_version: JOB_CHECKPOINT_VERSION, backend: "rust", wordlists }))
+    Ok(Json(V1WordlistsResponse { api_version: API_VERSION, backend: "rust", wordlists }))
 }
 
 async fn api_v1_upload_wordlist(
@@ -2825,7 +2826,7 @@ async fn api_v1_get_wordlist(
             safe_wordlist_name(&filename[prefix.len()..])
         };
         return Ok(Json(V1WordlistDetail {
-            api_version: JOB_CHECKPOINT_VERSION,
+            api_version: API_VERSION,
             id: normalized_id,
             name,
             bytes: metadata.len(),
@@ -3731,7 +3732,7 @@ mod tests {
     #[test]
     fn v1_job_capabilities_serialize_every_lifecycle_flag_explicitly() {
         let response = V1JobsResponse {
-            api_version: JOB_CHECKPOINT_VERSION,
+            api_version: API_VERSION,
             backend: "rust",
             capabilities: V1JobCapabilities {
                 read: true, read_detail: true, create: true, pause: true, resume: true,
