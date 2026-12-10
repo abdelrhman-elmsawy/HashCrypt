@@ -33,7 +33,7 @@
       throw new TypeError("A Fetch-compatible function is required");
     }
 
-    async function request(path, method, payload, extraHeaders) {
+    async function request(path, method, payload, extraHeaders, requestOptions) {
       const headers = { Accept: "application/json" };
       if (extraHeaders && typeof extraHeaders === "object") {
         Object.entries(extraHeaders).forEach(([name, value]) => {
@@ -41,6 +41,7 @@
         });
       }
       const init = { method: method || "GET", headers };
+      if (requestOptions && requestOptions.keepalive === true) init.keepalive = true;
       if (payload !== undefined) {
         headers["Content-Type"] = "application/json";
         init.body = JSON.stringify(payload);
@@ -642,7 +643,7 @@
         });
       },
 
-      async lockHistory(backend) {
+      async lockHistory(backend, requestOptions) {
         const selectedBackend = backend || (await readCapabilities()).backend;
         if (selectedBackend !== "rust" && selectedBackend !== "python") {
           throw new Error("Unsupported HashCrypt history backend");
@@ -655,7 +656,8 @@
         try {
           payload = await request(
             "/api/v1/history/lock", "POST", undefined,
-            { "X-HashCrypt-Unlock-Token": session.token }
+            { "X-HashCrypt-Unlock-Token": session.token },
+            requestOptions && requestOptions.keepalive === true ? { keepalive: true } : undefined
           );
         } catch (error) {
           if (error && error.status === 401) historyUnlockTokens.delete(selectedBackend);

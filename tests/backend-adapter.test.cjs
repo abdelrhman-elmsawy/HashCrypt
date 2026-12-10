@@ -721,10 +721,11 @@ test("history unlock tokens stay in memory and gate plaintext reads and exports"
   const exported = await adapter.exportHistory({}, "rust", true);
   assert.equal(exported.history[0].plaintext, "recovered-secret");
   assert.equal(calls[2].init.headers["X-HashCrypt-Unlock-Token"], "a".repeat(64));
-  const locked = await adapter.lockHistory("rust");
+  const locked = await adapter.lockHistory("rust", { keepalive: true });
   assert.equal(locked.locked, true);
   assert.equal(adapter.isHistoryUnlocked("rust"), false);
   assert.equal(calls[3].init.headers["X-HashCrypt-Unlock-Token"], "a".repeat(64));
+  assert.equal(calls[3].init.keepalive, true);
 });
 
 

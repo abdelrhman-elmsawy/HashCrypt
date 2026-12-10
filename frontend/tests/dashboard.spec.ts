@@ -1595,6 +1595,52 @@ test("unlocks, reveals and locks encrypted audit history through the session tok
   await expect(page.getByText("revealed-session-value")).toHaveCount(0);
 });
 
+test("keeps audit history locked when the backend rejects a passphrase", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/history/unlock", (route) => route.fulfill({
+    status: 401, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, error: "history passphrase is incorrect" })
+  }));
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  const passphrase = page.getByLabel("Encryption passphrase");
+  await passphrase.fill("incorrect-history-passphrase");
+  await page.getByRole("button", { name: "Unlock history" }).click();
+  await expect(page.getByRole("alert")).toContainText("history passphrase is incorrect");
+  await expect(passphrase).toHaveValue("incorrect-history-passphrase");
+  await expect(page.getByLabel("Reveal recovered values and include them in JSON export")).toHaveCount(0);
+  await expect(page.getByText("Unlocked", { exact: true })).toHaveCount(0);
+});
+
+test("revokes the in-memory history token on page exit", async ({ page }) => {
+  await mockApi(page);
+  const token = "test-page-exit-history-token-00000000000000000000";
+  let lockCalls = 0;
+  await page.route("**/api/v1/history/unlock", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "rust", unlocked: true,
+      session_token: token, expires_in_seconds: 900
+    })
+  }));
+  await page.route("**/api/v1/history/lock", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-hashcrypt-unlock-token"]).toBe(token);
+    lockCalls += 1;
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, backend: "rust", locked: true })
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  await page.getByLabel("Encryption passphrase").fill("correct-history-passphrase");
+  await page.getByRole("button", { name: "Unlock history" }).click();
+  await expect(page.getByText("Unlocked", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
+  await expect.poll(() => lockCalls).toBe(1);
+});
+
 test("re-locks the history UI when the backend expires an unlock session", async ({ page }) => {
   await mockApi(page);
   const token = "test-expired-history-session-token-000000000000";

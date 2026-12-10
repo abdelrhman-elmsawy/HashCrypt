@@ -93,6 +93,15 @@ export default function DashboardShell() {
     }).catch((error) => { if (active) setData((old) => ({ ...old, loading: false, error: error instanceof Error ? error.message : "Unable to load backend data." })); });
     return () => { active = false; };
   }, [adapter]);
+  useEffect(() => {
+    if (!adapter || !data.backend) return undefined;
+    const lockHistoryOnPageHide = (event) => {
+      if (event.persisted) return;
+      void adapter.lockHistory(data.backend, { keepalive: true }).catch(() => {});
+    };
+    window.addEventListener("pagehide", lockHistoryOnPageHide);
+    return () => window.removeEventListener("pagehide", lockHistoryOnPageHide);
+  }, [adapter, data.backend]);
   const activeJobs = data.jobs.filter((job) => ["queued", "running", "paused"].includes(job.status)).length;
   const hashableFormats = data.formats.filter((format) => format.supports_hashing);
   const selectedHashFormat = hashableFormats.find((format) => format.name === hashAlgorithm) || hashableFormats[0];
