@@ -58,7 +58,12 @@ export default function HashlistImport({ adapter, onImported, onLibraryChange })
     if (file.size > MAX_BYTES) { setError("Hashlists are limited to 10 MiB."); return; }
     setBusy("read");
     try {
-      const source = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      let source;
+      try {
+        source = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      } catch {
+        throw new Error("The hashlist could not be read. Please use valid UTF-8 text.");
+      }
       const result = inspectHashlist(source);
       setInspection({ ...result, name: file.name, bytes: file.size });
       setPending({ name: file.name, source });
