@@ -784,7 +784,7 @@ test("creates an audit job through the Rust lifecycle API", async ({ page }) => 
         algorithm: "sha256", target: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
         candidates: ["hello", "world"]
       });
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: "job-new-001", status: "running", total_candidates: 2 }) });
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ api_version: 1, backend: "rust", id: "job-new-001", status: "running", total_candidates: 2 }) });
     } else {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(jobs) });
     }
@@ -818,7 +818,7 @@ test("creates a Rust hashlist audit job from two saved library inputs", async ({
     await route.fulfill({
       status: 200, contentType: "application/json",
       body: JSON.stringify({
-        id: "job-hashlist-001", status: "queued",
+        api_version: 1, backend: "rust", id: "job-hashlist-001", status: "queued",
         total_candidates: 3, target_count: 2
       })
     });
