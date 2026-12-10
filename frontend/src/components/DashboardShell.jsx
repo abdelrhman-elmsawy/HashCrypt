@@ -143,7 +143,14 @@ export default function DashboardShell() {
                 <button className="refresh-button" type="submit" disabled={!adapter || data.loading || !!data.error || identifyLoading || !identifyInput.trim()}>{identifyLoading ? "Identifying…" : "Identify format"}</button>
               </form>
               {identifyError && <p className="form-error" role="alert">{identifyError}</p>}
-              {identifyResult && <div className="result-card" aria-live="polite"><strong>{identifyResult.candidates.length ? "Possible formats" : "No matching format found"}</strong>{identifyResult.ambiguous && <span className="tag">Ambiguous</span>}{identifyResult.candidates.length > 0 && <ul>{identifyResult.candidates.map((candidate) => <li key={candidate}>{candidate}</li>)}</ul>}</div>}
+              {identifyResult && <div className="result-card" aria-live="polite"><strong>{identifyResult.candidates.length ? "Possible formats" : "No matching format found"}</strong>{identifyResult.ambiguous && <span className="tag">Ambiguous</span>}{identifyResult.candidates.length > 0 && <ul className="identify-result-list">{identifyResult.candidates.map((candidate) => {
+                const format = data.formats.find((item) => item.name === candidate);
+                const identificationOnly = format?.identifiable && !format?.candidate_search;
+                return <li className="identify-result-item" key={candidate}>
+                  <div className="identify-result-heading"><strong>{candidate}</strong>{identificationOnly ? <span className="tag">Identification only</span> : format?.candidate_search ? <span className="tag success">Candidate search supported</span> : null}</div>
+                  {identificationOnly && <p className="identify-result-note">The selected backend can recognize this format but cannot run candidate search for it.</p>}
+                </li>;
+              })}</ul>}</div>}
             </div></section>
             <section className="panel" aria-labelledby="digest-heading"><div className="panel-head"><h2 id="digest-heading">Calculate a digest</h2><span className="tag">{hashableFormats.length} available</span></div><div className="panel-body">
               <form className="tool-form" onSubmit={runHash}>
