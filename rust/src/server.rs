@@ -286,6 +286,7 @@ struct HashlistJobRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct HashlistCheckpointMatch {
     algorithm: String,
     target: String,
@@ -293,6 +294,7 @@ struct HashlistCheckpointMatch {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct HashlistCheckpointData {
     targets: Vec<hashcrypt_rs::HashTarget>,
     #[serde(default)]
@@ -1007,6 +1009,17 @@ fn validate_hashlist_checkpoint(
     // Bounded JSON decoded into a closed, non-polymorphic DTO; it cannot instantiate arbitrary Rust types.
     let data: HashlistCheckpointData = serde_json::from_str(&checkpoint.target)
         .map_err(|_| (StatusCode::BAD_REQUEST, "hashlist checkpoint target metadata is invalid".to_string()))?;
+    // Keep the accepted checkpoint schema narrow even when the JSON document is within
+    // the overall byte limit. These limits bound downstream validation and cloning work.
+    if data.targets.iter().any(|item| item.algorithm.is_empty()
+        || item.algorithm.len() > 64 || item.target.is_empty() || item.target.len() > 16_384)
+        || data.matches.len() > data.targets.len()
+        || data.matches.iter().any(|item| item.algorithm.is_empty()
+            || item.algorithm.len() > 64 || item.target.is_empty() || item.target.len() > 16_384)
+    {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE,
+            "hashlist checkpoint contains fields or match counts outside the supported limits".to_string()));
+    }
     verify_hashlist_targets(&data.targets, candidates.len())?;
     let encoded_targets = data.targets.iter()
         .map(|item| format!("{}:{}", item.algorithm, item.target))
