@@ -358,8 +358,12 @@
         const jobs = await readCapabilities();
         if (!jobs.capabilities.checkpoint) throw new Error("This backend does not support v1 job checkpoints");
         if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
-        const payload = await request("/api/v1/jobs/" + encodeURIComponent(id) + "/checkpoint");
-        if (payload.version !== 1 || typeof payload.algorithm !== "string" ||
+        const envelope = validateEnvelope(
+          await request("/api/v1/jobs/" + encodeURIComponent(id) + "/checkpoint")
+        );
+        const payload = envelope.checkpoint;
+        if (envelope.backend !== "rust" || !payload || typeof payload !== "object" ||
+            payload.version !== 1 || typeof payload.algorithm !== "string" ||
             typeof payload.target !== "string" || !Number.isInteger(payload.next_index) ||
             !Number.isInteger(payload.total_candidates) || typeof payload.candidate_fingerprint !== "string") {
           throw new Error("HashCrypt checkpoint response has an invalid shape");
