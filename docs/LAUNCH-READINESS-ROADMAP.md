@@ -10,7 +10,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- The latest direct-to-main integration commit is `6a9e5de586f9422e77970d711c537d00ab9bfb0f`. CI run [48442590525](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48442590525) passed all 11 jobs: Astro desktop/mobile browser tests, Python 3.9–3.13, Windows compatibility on Python 3.9/3.13, Rust on Windows/Ubuntu, and source/wheel builds. This CI run validates the Rust job-checkpoint persistence ordering fix; it is not a portable archive build or a new release run.
+- The latest direct-to-main integration commit is `399e90c2b341ade6e8cf367bc594c0222f7eedae`. CI run [48443518338](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48443518338) passed all 11 jobs: Astro desktop/mobile browser tests, Python 3.9–3.13, Windows compatibility on Python 3.9/3.13, Rust on Windows/Ubuntu, and source/wheel builds. Portable run [48443518391](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48443518391) passed both Windows/Linux builds and both clean-runner verifications (4/4 required jobs); release publication was skipped because this was not a release-tagged commit.
 - No pull requests are currently open. Continue to integrate verified changes directly to `main`; do not force-update the branch or bypass failed checks.
 - Astro is now the production dashboard shell staged and served by Flask, with the legacy Flask template retained only as a fallback when Astro assets are unavailable. This runtime migration does not mean every legacy workflow or backend/storage operation has reached full parity.
 - The v2.4.0 release-source CI run `47984275863` passed all 11 jobs on commit `2f05d7be73ccd977d26035394d0d8ead54013966`: Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile Playwright tests, legacy-crypto boundary validation, source/wheel builds, and release metadata checks. This CI guard is not a CodeQL scan and does not establish that any CodeQL alerts were closed or resolved.
@@ -323,3 +323,12 @@ This inventory narrows the remaining Flask-to-Astro work from missing top-level 
 - CI run [48442590525](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48442590525) passed all 11/11 jobs: Rust Ubuntu/Windows, Python 3.9–3.13, Windows compatibility 3.9/3.13, Astro desktop/mobile browser tests, and source/wheel distribution builds.
 - This closes the identified stale-snapshot overwrite race for live Rust jobs. It does not merge Python JSON and Rust SQLite checkpoint formats or enable cross-backend resume. Continue with the shared lifecycle-state/capability contract and packaged operation parity.
 - Rust remote hosting remains **NOT READY** and loopback-only.
+
+
+## Integration continuation — 2026-12-10 (canonical Python cancellation status)
+
+- Aligned the Python live-session status with the normalized Python job-list status and Rust job lifecycle: an explicit stop/abort is now reported as `cancelled`, while `interrupted` remains distinct for a persisted Rust job whose previous process-local worker no longer exists after restart.
+- The Python checkpoint remains a separate resource. A cancelled, inactive session can still inspect, resume, or explicitly discard its validated saved checkpoint; cancellation does not silently delete recovery data.
+- Updated both byte-identical backend-adapter copies to accept the canonical `cancelled` state and reject the internal raw `aborted` value at the API boundary. Added Python API, adapter, and desktop/mobile Playwright regression coverage for cancelled-state display and checkpoint recovery actions.
+- CI run [48443518338](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48443518338) passed all 11/11 jobs. Portable run [48443518391](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48443518391) passed Windows/Linux build and clean-runner verification (4/4); release publication was skipped because no release tag/commit was requested.
+- This closes the explicit-stop status mismatch; it does not close all backend lifecycle/capability or saved-data parity work. Rust remote hosting remains **NOT READY** and loopback-only.
