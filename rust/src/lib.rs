@@ -1611,7 +1611,7 @@ mod tests {
         let brute_target = vectors["scrypt"]["brute_target"].as_str().unwrap();
         let brute = search_bruteforce("scrypt", brute_target, "ab", 1, 1, 2).unwrap();
         assert_eq!(brute.matches.len(), 1);
-        assert_eq!(brute.matches[0].candidate, password);
+        assert_eq!(brute.matches[0].candidate, "a");
     }
 
     #[test]
@@ -1691,7 +1691,7 @@ mod tests {
 
         let brute = search_bruteforce("wpa_eapol", target, "a", 8, 8, 1).unwrap();
         assert_eq!(brute.matches.len(), 1);
-        assert_eq!(brute.matches[0].candidate, "a");
+        assert_eq!(brute.matches[0].candidate, password);
     }
 
     #[test]
