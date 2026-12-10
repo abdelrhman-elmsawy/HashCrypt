@@ -99,7 +99,7 @@ export default function HashlistImport({ adapter, onImported, onLibraryChange })
     </div>
     <div className="panel-body">
       <label className="hashlist-dropzone" htmlFor="hashlist-import-file">
-        <input id="hashlist-import-file" type="file" accept=".txt,text/plain" disabled={busy !== ""} onChange={async (event) => { const input = event.currentTarget; await readFile(input.files?.[0]); input.value = ""; }} />
+        <input id="hashlist-import-file" type="file" accept=".txt,text/plain" disabled={busy !== ""} onChange={(event) => { const input = event.currentTarget; const file = input.files?.[0]; input.value = ""; readFile(file); }} />
         <strong>{busy === "read" ? "Inspecting hashlist…" : "Choose a hashlist text file"}</strong>
         <span>UTF-8 text · one target per line · blank lines and # comments ignored</span>
       </label>
