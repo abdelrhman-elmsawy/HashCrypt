@@ -95,6 +95,11 @@ export default function DashboardShell() {
   }, [adapter]);
   const activeJobs = data.jobs.filter((job) => ["queued", "running", "paused"].includes(job.status)).length;
   const hashableFormats = data.formats.filter((format) => format.supports_hashing);
+  const selectedHashFormat = hashableFormats.find((format) => format.name === hashAlgorithm) || hashableFormats[0];
+  const hashRequiresSalt = selectedHashFormat?.mode === "salted";
+  const saltPositionHint = selectedHashFormat?.name.endsWith("_salt_pass")
+    ? "Salt is combined before the input by this format."
+    : "Salt is combined after the input by this format.";
   const runIdentify = async (event) => {
     event.preventDefault();
     setIdentifyLoading(true); setIdentifyError(""); setIdentifyResult(null);
@@ -108,7 +113,10 @@ export default function DashboardShell() {
     try {
       const algorithm = hashAlgorithm || hashableFormats[0]?.name;
       if (!algorithm) throw new Error("No hashing algorithms are available from this backend.");
-      setHashResult(await adapter.hash(algorithm, hashValue, hashSalt || undefined));
+      const selectedFormat = hashableFormats.find((format) => format.name === algorithm);
+      const salt = selectedFormat?.mode === "salted" ? hashSalt : undefined;
+      if (selectedFormat?.mode === "salted" && !salt) throw new Error("Salt is required for this format.");
+      setHashResult(await adapter.hash(algorithm, hashValue, salt || undefined));
     } catch (error) { setHashError(error instanceof Error ? error.message : "Digest calculation failed."); }
     finally { setHashLoading(false); }
   };
@@ -154,10 +162,14 @@ export default function DashboardShell() {
             </div></section>
             <section className="panel" aria-labelledby="digest-heading"><div className="panel-head"><h2 id="digest-heading">Calculate a digest</h2><span className="tag">{hashableFormats.length} available</span></div><div className="panel-body">
               <form className="tool-form" onSubmit={runHash}>
-                <label htmlFor="hash-algorithm">Algorithm</label><select id="hash-algorithm" value={hashAlgorithm || hashableFormats[0]?.name || ""} onChange={(event) => setHashAlgorithm(event.target.value)} required disabled={hashableFormats.length === 0}>{hashableFormats.map((format) => <option value={format.name} key={format.name}>{format.label}</option>)}</select>
+                <label htmlFor="hash-algorithm">Algorithm</label><select id="hash-algorithm" value={hashAlgorithm || hashableFormats[0]?.name || ""} onChange={(event) => { setHashAlgorithm(event.target.value); setHashSalt(""); }} required disabled={hashableFormats.length === 0}>{hashableFormats.map((format) => <option value={format.name} key={format.name}>{format.label}</option>)}</select>
                 <label htmlFor="hash-value">Input value</label><textarea id="hash-value" rows="2" value={hashValue} onChange={(event) => setHashValue(event.target.value)} placeholder="Enter text to hash" required maxLength={65536} />
-                <label htmlFor="hash-salt">Salt <span className="optional-label">Optional</span></label><input id="hash-salt" value={hashSalt} onChange={(event) => setHashSalt(event.target.value)} maxLength={1024} placeholder="Optional salt" />
-                <button className="refresh-button" type="submit" disabled={!adapter || data.loading || !!data.error || hashLoading || !hashValue.length || hashableFormats.length === 0}>{hashLoading ? "Calculating…" : "Calculate digest"}</button>
+                {hashRequiresSalt && <>
+                  <label htmlFor="hash-salt">Salt <span className="required-label">Required</span></label>
+                  <input id="hash-salt" value={hashSalt} onChange={(event) => setHashSalt(event.target.value)} maxLength={1024} required placeholder="Enter the salt for this format" />
+                  <p className="salt-hint">{saltPositionHint}</p>
+                </>}
+                <button className="refresh-button" type="submit" disabled={!adapter || data.loading || !!data.error || hashLoading || !hashValue.length || hashableFormats.length === 0 || (hashRequiresSalt && !hashSalt.length)}>{hashLoading ? "Calculating…" : "Calculate digest"}</button>
               </form>
               {hashError && <p className="form-error" role="alert">{hashError}</p>}
               {hashResult && <div className="result-card" aria-live="polite"><strong>{hashResult.algorithm}</strong><code>{hashResult.digest}</code><button type="button" className="copy-button" onClick={() => navigator.clipboard?.writeText(hashResult.digest)}>Copy digest</button></div>}
