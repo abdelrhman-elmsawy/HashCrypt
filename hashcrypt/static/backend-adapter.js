@@ -492,7 +492,7 @@
       async getPythonSession() {
         const payload = await request("/api/v1/session");
         const session = payload && payload.session;
-        const validStatuses = ["idle", "queued", "running", "paused", "cancelling", "completed", "interrupted", "failed"];
+        const validStatuses = ["idle", "queued", "running", "paused", "cancelling", "completed", "cancelled", "interrupted", "failed"];
         const progress = session && session.progress;
         const count = (value) => Number.isSafeInteger(value) && value >= 0;
         const metric = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
