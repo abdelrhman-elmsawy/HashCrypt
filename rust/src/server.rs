@@ -1986,7 +1986,7 @@ async fn api_v1_export_history(
 
 async fn api_v1_create_hashlist_job(
     Json(request): Json<HashlistJobRequest>,
-) -> Result<Json<JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
+) -> Result<Json<V1JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
     if !valid_wordlist_id(&request.hashlist_wordlist_id)
         || !valid_wordlist_id(&request.wordlist_id) {
         return Err(api_v1_error(StatusCode::BAD_REQUEST,
