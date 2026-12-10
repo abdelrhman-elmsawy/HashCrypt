@@ -474,6 +474,13 @@ struct V1JobsResponse {
     jobs: Vec<V1Job>,
 }
 
+#[derive(Debug, Serialize)]
+struct V1JobCheckpointResponse {
+    api_version: u8,
+    backend: &'static str,
+    checkpoint: JobCheckpoint,
+}
+
 #[derive(Debug, Deserialize, Default)]
 struct V1ReportsQuery {
     days: Option<usize>,
@@ -2026,8 +2033,13 @@ async fn api_v1_control_job(
 
 async fn api_v1_job_checkpoint(
     Path(id): Path<String>,
-) -> Result<Json<JobCheckpoint>, (StatusCode, Json<ApiV1Error>)> {
-    job_checkpoint(Path(id)).await.map_err(versioned_job_error)
+) -> Result<Json<V1JobCheckpointResponse>, (StatusCode, Json<ApiV1Error>)> {
+    let checkpoint = job_checkpoint(Path(id)).await.map_err(versioned_job_error)?.0;
+    Ok(Json(V1JobCheckpointResponse {
+        api_version: 1,
+        backend: "rust",
+        checkpoint,
+    }))
 }
 
 async fn api_v1_resume_job(
@@ -3049,7 +3061,10 @@ mod tests {
         ).await.unwrap();
         assert_eq!(checkpoint_response.status(), StatusCode::OK);
         let checkpoint_body = to_bytes(checkpoint_response.into_body(), usize::MAX).await.unwrap();
-        let checkpoint: serde_json::Value = serde_json::from_slice(&checkpoint_body).unwrap();
+        let envelope: serde_json::Value = serde_json::from_slice(&checkpoint_body).unwrap();
+        assert_eq!(envelope["api_version"], 1);
+        assert_eq!(envelope["backend"], "rust");
+        let checkpoint = &envelope["checkpoint"];
         assert_eq!(checkpoint["algorithm"], "hashlist");
         assert_eq!(checkpoint["found"], true);
         assert!(checkpoint["matched"].is_null());
@@ -3567,7 +3582,10 @@ mod tests {
         ).await.unwrap();
         assert_eq!(checkpoint.status(), StatusCode::OK);
         let body = to_bytes(checkpoint.into_body(), usize::MAX).await.unwrap();
-        let checkpoint: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let envelope: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(envelope["api_version"], 1);
+        assert_eq!(envelope["backend"], "rust");
+        let checkpoint = &envelope["checkpoint"];
         let expanded = vec!["hash".to_string(), "Hash".to_string()];
         assert_eq!(checkpoint["total_candidates"], 2);
         assert_eq!(
@@ -4216,7 +4234,10 @@ mod tests {
         ).await.unwrap();
         assert_eq!(checkpoint.status(), StatusCode::OK);
         let body = to_bytes(checkpoint.into_body(), usize::MAX).await.unwrap();
-        let checkpoint: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let envelope: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(envelope["api_version"], 1);
+        assert_eq!(envelope["backend"], "rust");
+        let checkpoint = &envelope["checkpoint"];
         assert_eq!(checkpoint["total_candidates"], 128);
         assert_eq!(checkpoint["attempts"], checkpoint["next_index"]);
 
@@ -4346,7 +4367,10 @@ mod tests {
         ).await.unwrap();
         assert_eq!(checkpoint_response.status(), StatusCode::OK);
         let body = to_bytes(checkpoint_response.into_body(), usize::MAX).await.unwrap();
-        let checkpoint: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let envelope: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(envelope["api_version"], 1);
+        assert_eq!(envelope["backend"], "rust");
+        let checkpoint = &envelope["checkpoint"];
         assert_eq!(checkpoint["version"], 1);
         assert!(checkpoint["next_index"].as_u64().unwrap() <= 128);
         assert_eq!(checkpoint["attempts"], checkpoint["next_index"]);
@@ -4882,8 +4906,12 @@ mod tests {
         ).await.unwrap();
         assert_eq!(checkpoint_response.status(), StatusCode::OK);
         let checkpoint_body = to_bytes(checkpoint_response.into_body(), usize::MAX).await.unwrap();
-        let recovered_checkpoint: JobCheckpoint =
-            serde_json::from_slice(&checkpoint_body).unwrap();
+        let checkpoint_envelope: serde_json::Value = serde_json::from_slice(&checkpoint_body).unwrap();
+        assert_eq!(checkpoint_envelope["api_version"], 1);
+        assert_eq!(checkpoint_envelope["backend"], "rust");
+        let recovered_checkpoint: JobCheckpoint = serde_json::from_value(
+            checkpoint_envelope["checkpoint"].clone(),
+        ).unwrap();
         assert_eq!(recovered_checkpoint.next_index, 1);
         assert_eq!(recovered_checkpoint.candidate_fingerprint, checkpoint.candidate_fingerprint);
 
