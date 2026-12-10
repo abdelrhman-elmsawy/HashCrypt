@@ -1,6 +1,6 @@
-# HashCrypt 2.5.2 — Portable Builds
+# HashCrypt 2.5.3 — Portable Builds
 
-HashCrypt 2.5.2 is an official stable patch release for Windows x64 and Linux x86_64. It includes security hardening for the local Astro asset route, bounded Rust checkpoint validation, safer benchmark allocation, and updated known-answer test fixtures.
+HashCrypt 2.5.3 is an official stable patch release for Windows x64 and Linux x86_64. It includes security hardening for legacy-format verification paths, documented CodeQL exceptions for protocol-mandated legacy algorithms, and all fixes included in 2.5.2.
 
 ## Windows x64
 
@@ -25,7 +25,7 @@ chmod +x ./hashcrypt
 
 Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop the dashboard. The Linux binary is built on Ubuntu 22.04 and targets x86_64 systems with a compatible glibc.
 
-## What's updated in 2.5.2
+## What's updated in 2.5.3
 
 - Astro static asset serving relies on Werkzeug's safe path joining and returns a controlled 404 for traversal attempts.
 - Rust hashlist checkpoints enforce a 10 MiB metadata cap, bounded candidate count/entry/aggregate sizes, and reuse one validated parsed DTO during resume.
