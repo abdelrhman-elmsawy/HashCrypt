@@ -1800,6 +1800,7 @@ test("previews and saves a dedicated hashlist into the shared backend library", 
   });
 
   await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Import a hashlist" })).toBeVisible();
   await page.locator("#hashlist-import-file").setInputFiles({
     name: "targets.txt",
@@ -1817,6 +1818,7 @@ test("previews and saves a dedicated hashlist into the shared backend library", 
 test("rejects malformed UTF-8 and oversized hashlist files before import", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
   const input = page.locator("#hashlist-import-file");
   await input.setInputFiles({
     name: "invalid-utf8.txt",
