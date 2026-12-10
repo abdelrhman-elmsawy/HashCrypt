@@ -145,8 +145,10 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
     } else if (url.endsWith("/api/v1/jobs/job-1/pause")) {
       body = { id: "job-1", status: "paused" };
     } else if (url.endsWith("/api/v1/jobs/job-1/checkpoint")) {
-      body = { version: 1, algorithm: "sha256", target: "abc", next_index: 1, attempts: 1,
-        total_candidates: 2, candidate_fingerprint: "fingerprint" };
+      body = { api_version: 1, backend: "rust", checkpoint: {
+        version: 1, algorithm: "sha256", target: "abc", next_index: 1, attempts: 1,
+        total_candidates: 2, candidate_fingerprint: "fingerprint"
+      } };
     } else if (url.endsWith("/api/v1/jobs/resume")) {
       body = { id: "job-2", status: "queued", total_candidates: 2 };
     }
@@ -191,6 +193,19 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
   assert.deepEqual(detail.progress, { completed: 1, total: 2, percent: 50 });
   assert.equal((await adapter.controlJob("job-1", "pause")).status, "paused");
   assert.equal((await adapter.getJobCheckpoint("job-1")).version, 1);
+  for (const invalidEnvelope of [
+    { api_version: 2, backend: "rust", checkpoint: { version: 1 } },
+    { api_version: 1, backend: "python", checkpoint: { version: 1 } },
+    { api_version: 1, backend: "rust", checkpoint: { version: 2 } }
+  ]) {
+    const invalidCheckpointAdapter = createBackendAdapter({
+      fetchImpl: async (url) => url.endsWith("/api/v1/jobs")
+        ? { ok: true, status: 200, json: async () => ({ api_version: 1, backend: "rust", capabilities, jobs: [] }) }
+        : { ok: true, status: 200, json: async () => invalidEnvelope }
+    });
+    await assert.rejects(invalidCheckpointAdapter.getJobCheckpoint("job-1"),
+      /checkpoint response has an invalid shape|Unsupported HashCrypt API version/);
+  }
   const resumed = await adapter.resumeJob({ version: 1, next_index: 1, attempts: 1, algorithm: "sha256" }, ["one", "two"]);
   assert.equal(resumed.id, "job-2");
   assert.deepEqual(resumed.progress, { completed: 1, total: 2, percent: 50 });
