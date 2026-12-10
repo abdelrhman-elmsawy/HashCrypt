@@ -1620,6 +1620,70 @@ test("unlocks, reveals and locks encrypted audit history through the session tok
   await expect(page.getByText("revealed-session-value")).toHaveCount(0);
 });
 
+test("re-locks history when JSON or CSV export reports an expired unlock session", async ({ page }) => {
+  await mockApi(page);
+  const token = "test-history-export-expired-session-token-000000000000";
+  await page.route("**/api/v1/history/unlock", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "rust", unlocked: true,
+      session_token: token, expires_in_seconds: 900
+    })
+  }));
+  await page.route("**/api/v1/history/export**", (route) => route.fulfill({
+    status: 401, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, error: "history unlock session is missing or expired" })
+  }));
+  await page.route("**/api/v1/history**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname !== "/api/v1/history") return route.fallback();
+    const revealing = url.searchParams.get("include_plaintext") === "true";
+    if (revealing) {
+      expect(route.request().headers()["x-hashcrypt-unlock-token"]).toBe(token);
+    }
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        api_version: 1, backend: "rust", limit: 25,
+        stats: { sessions: 1, recovered: 1, attempts: 2, average_elapsed: 0.1, best_rate: 20, wordlists_tracked: 0 },
+        history: [{
+          id: 31, ts_utc: "2026-12-10 08:00:00 UTC", hash_algo: "sha256",
+          target_hash: "expired-export-target", method: "async-job", found: true,
+          attempts: 2, total_candidates: 2, elapsed_sec: 0.1, rate_hps: 20,
+          workers: 1, engine: "rust-async", plaintext_encrypted: true,
+          ...(revealing ? { plaintext: "must-hide-after-export-expiry" } : {})
+        }]
+      })
+    });
+  });
+
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  const unlock = async () => {
+    await page.getByLabel("Encryption passphrase").fill("correct-history-passphrase");
+    await page.getByRole("button", { name: "Unlock history" }).click();
+    const reveal = page.getByLabel("Reveal recovered values and include them in JSON export");
+    await expect(reveal).toBeVisible();
+    await reveal.check();
+    await expect(page.getByText("must-hide-after-export-expiry")).toBeVisible();
+  };
+  const expectRelocked = async () => {
+    await expect(page.getByRole("alert")).toContainText("history unlock session is missing or expired");
+    await expect(page.getByLabel("Encryption passphrase")).toBeVisible();
+    await expect(page.getByLabel("Reveal recovered values and include them in JSON export")).toHaveCount(0);
+    await expect(page.getByText("must-hide-after-export-expiry")).toHaveCount(0);
+    await expect(page.getByText("Locked", { exact: true })).toBeVisible();
+  };
+
+  await unlock();
+  await page.getByRole("button", { name: "Export JSON" }).click();
+  await expectRelocked();
+
+  await unlock();
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  await expectRelocked();
+});
+
 test("keeps audit history locked when the backend rejects a passphrase", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/history/unlock", (route) => route.fulfill({
