@@ -317,6 +317,35 @@ def main() -> int:
             sys.path.insert(0, str(repo_root))
         from hashcrypt import storage
 
+        from hashcrypt import checkpoint
+
+        checkpoint_wordlist = Path(data_dir) / "dashboard_uploads" / f"wordlist-{saved_wordlist_id}.txt"
+        checkpoint_stat = checkpoint_wordlist.stat()
+        checkpoint_path = Path(data_dir) / "dashboard_checkpoint.json"
+        checkpoint.save_checkpoint(str(checkpoint_path), {
+            "config": {
+                "hash": target,
+                "algo": "md5",
+                "threads": 1,
+                "minlen": 1,
+                "maxlen": 2,
+                "max_candidates": 10,
+                "charset": "",
+                "salt": "",
+                "salt_pos": "append",
+                "rules": [],
+                "wordlist": os.path.abspath(str(checkpoint_wordlist)),
+            },
+            "phase": "dictionary",
+            "algorithm_index": 0,
+            "candidate_index": 0,
+            "wordlist_signature": {
+                "path": os.path.abspath(str(checkpoint_wordlist)),
+                "size": checkpoint_stat.st_size,
+                "mtime_ns": checkpoint_stat.st_mtime_ns,
+            },
+        })
+
         history_passphrase = "portable-smoke-passphrase-2026"
         encrypted_plaintext = "portable-encrypted-secret"
         encrypted_target = hashlib.md5(b"portable-encrypted-target").hexdigest()
@@ -377,6 +406,32 @@ def main() -> int:
                     for item in persisted.get("wordlists", [])
                 ):
                     fail("saved wordlist did not survive a packaged application restart", restarted)
+
+            with urllib.request.urlopen(url + "api/v1/session/checkpoint", timeout=10) as response:
+                checkpoint_payload = json.loads(response.read().decode("utf-8"))
+                checkpoint_state = checkpoint_payload.get("checkpoint", {})
+                if (response.status != 200 or checkpoint_payload.get("backend") != "python"
+                        or checkpoint_state.get("available") is not True
+                        or checkpoint_state.get("phase") != "dictionary"
+                        or checkpoint_state.get("next_index") != 0
+                        or checkpoint_state.get("algorithm") != "md5"):
+                    fail("saved Python checkpoint did not survive packaged restart validation", restarted)
+
+            discard_checkpoint = urllib.request.Request(
+                url + "api/v1/session/checkpoint/discard",
+                data=b"",
+                method="POST",
+            )
+            with urllib.request.urlopen(discard_checkpoint, timeout=10) as response:
+                discarded = json.loads(response.read().decode("utf-8"))
+                if response.status != 200 or discarded.get("discarded") is not True:
+                    fail("packaged Python checkpoint discard returned an unexpected response", restarted)
+            with urllib.request.urlopen(url + "api/v1/session/checkpoint", timeout=10) as response:
+                remaining_checkpoint = json.loads(response.read().decode("utf-8"))
+                if remaining_checkpoint.get("checkpoint", {}).get("available") is not False:
+                    fail("discarded Python checkpoint remains available after restart", restarted)
+            if checkpoint_path.exists():
+                fail("discarded Python checkpoint file remains on disk", restarted)
 
             with urllib.request.urlopen(url + "api/v1/history?limit=10", timeout=5) as response:
                 history_payload = json.loads(response.read().decode("utf-8"))
@@ -519,7 +574,7 @@ def main() -> int:
                     or encrypted_stored[3] != "portable-encrypted-smoke"):
                 raise SystemExit("encrypted portable audit record was not safely retained")
 
-    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, Astro dashboard/assets/changelog, persistent wordlists and audit history, encrypted-history unlock/lock after restart, and safe default plaintext redaction.")
+    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, Astro dashboard/assets/changelog, persistent wordlists, Python checkpoint inspect/discard after restart, audit-history continuity, encrypted-history unlock/lock after restart, and safe default plaintext redaction.")
     return 0
 
 
