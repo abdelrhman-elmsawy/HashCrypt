@@ -34,7 +34,7 @@ function inspectHashlist(source) {
     }
     seen.add(key);
     rows.push({ line: index + 1, value, issue: "" });
-    if (seen.size > MAX_TARGETS) throw new Error("Haslists are limited to 100,000 unique targets.");
+    if (seen.size > MAX_TARGETS) throw new Error("Hashlists are limited to 100,000 unique targets.");
   }
 
   if (!rows.length) throw new Error("No usable hash targets were found.");
@@ -55,7 +55,7 @@ export default function HashlistImport({ adapter, onImported, onLibraryChange })
     setPending(null);
     if (!file) return;
     if (file.size === 0) { setError("The selected hashlist is empty."); return; }
-    if (file.size > MAX_BYTES) { setError("Haslists are limited to 10 MiB."); return; }
+    if (file.size > MAX_BYTES) { setError("Hashlists are limited to 10 MiB."); return; }
     setBusy("read");
     try {
       const source = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
