@@ -203,6 +203,12 @@ Update this document alongside any API change that alters a listed route, field,
 
 The normalized job listing includes a required `capabilities` object with boolean `read` (list), `read_detail`, `create`, `pause`, `resume`, `cancel`, and `checkpoint` fields. The adapter converts each available list/detail item into `{id, backend, status, algorithm, progress, attempts, matched, matched_candidate, error}`; unsupported or unavailable fields are `null`. Python advertises `read` for listing and `read_detail: false`; its legacy dashboard controls are deliberately not mislabeled as versioned per-job operations. Rust advertises create, status, live-process controls, checkpoint reads, and checkpoint-based resume. The pause/resume/cancel capability flags describe actions for jobs active in the current server process; they do not mean a persisted-only interrupted job can be controlled by its old ID after restart. Such jobs can be inspected and their checkpoint loaded, but control actions return HTTP 409. The recovery path is `/api/v1/jobs/resume` with the exact original ordered candidate list, and it creates a new job ID. The adapter rejects job-list responses that omit any capability flag, so the frontend can gate actions without guessing from the backend name. This is explicit capability reporting, not lifecycle parity.
 
+### Canonical lifecycle status vocabulary
+
+Normalized job rows use `queued`, `running`, `paused`, `completed`, `cancelled`, `interrupted`, or `failed`. `cancelled` means an explicit stop/cancel request; Python's internal `aborted` state is translated to `cancelled` by both `/api/v1/jobs` and `/api/v1/session`. `interrupted` is reserved for a persisted Rust job whose previous process-local worker no longer exists after a server restart. Python's intermediate `cancelling` session state remains visible while a stop request is being processed.
+
+A cancelled Python session may still have a validated saved session checkpoint. Session status and checkpoint availability are independent: once inactive, the operator may resume that checkpoint or discard it explicitly. Cancellation never silently deletes the checkpoint. Rust job cancellation remains a per-job terminal state; persisted interrupted jobs are recovered by loading the job checkpoint and creating a new job through `/api/v1/jobs/resume` with the exact original ordered candidates.
+
 
 ## 8. Audit history read contract
 
