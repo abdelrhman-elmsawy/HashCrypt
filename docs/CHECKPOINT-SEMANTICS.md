@@ -92,3 +92,10 @@ The Rust route tests, adapter tests, and desktop/mobile browser fixtures exercis
 The Rust `POST /api/v1/jobs/resume` response is versioned with `api_version: 1` and `backend: "rust"`; job fields remain flattened for the current client contract. The legacy non-versioned resume route remains unchanged. The frontend adapter validates the version and selected backend before accepting the new job ID/status. Resume still requires the same Rust backend and the exact original ordered candidate list; this is not cross-backend checkpoint portability.
 
 CI [48446674651](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48446674651) passed 11/11 jobs. Portable verification [48446674595](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48446674595) passed Windows/Linux builds and clean-runner checks (4/4).
+
+
+## Rust versioned checkpoint-resume envelope
+
+The versioned Rust `POST /api/v1/jobs/resume` route now returns the newly created job fields with `api_version: 1` and `backend: "rust"`. The legacy `/api/jobs/resume` alias is unchanged. The frontend adapter validates the version and requires the response backend to match the backend that advertised checkpoint-resume capability before normalizing the new job.
+
+Regression coverage checks both successful same-backend resume and rejection of wrong-version/wrong-backend response envelopes. CI [48446674651](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48446674651) passed 11/11 jobs; portable verification [48446674595](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48446674595) passed Windows/Linux build and clean-runner checks; CodeQL [48446675296](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48446675296) passed all four analysis jobs.
