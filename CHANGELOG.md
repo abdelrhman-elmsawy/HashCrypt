@@ -2,6 +2,19 @@
 
 All notable HashCrypt changes are documented here.
 
+## 2.5.3 — 2026-12-10
+
+### Security and reliability
+- Added explicit CodeQL suppression annotations at the exact legacy algorithm call sites, documenting the compatibility requirements for existing records.
+- Kept DES/ECB restricted to offline verification of existing NetNTLMv1 challenge-response records; no new encryption or credential-storage use was introduced.
+- Kept Drupal 7 iterative SHA-512 and Joomla salted-MD5 procedures solely for verification of existing legacy records.
+- Retained the 2.5.2 hardening for Rust checkpoint validation, benchmark allocation, and Astro static asset path protections.
+
+### Verification and distribution
+- Published official stable portable builds for Windows x64 and Linux x86_64.
+- CI, portable build and clean-runner verification, and CodeQL analysis passed for the release source commit.
+- Release assets include platform archives, SHA-256 checksums, and build provenance.
+
 ## 2.5.2 — 2026-12-10
 
 ### Security
