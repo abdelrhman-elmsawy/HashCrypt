@@ -3148,7 +3148,7 @@ mod tests {
         let malformed_upload = router().oneshot(
             Request::builder().method("POST").uri("/api/v1/wordlists")
                 .header("content-type", "application/json")
-                .body(Body::from(upload("malformed-targets.txt", "sha256:not-a-digest\\n"))).unwrap()
+                .body(Body::from(upload("malformed-targets.txt", "sha256:not-a-digest\n"))).unwrap()
         ).await.unwrap();
         assert_eq!(malformed_upload.status(), StatusCode::CREATED);
         let malformed_body = to_bytes(malformed_upload.into_body(), usize::MAX).await.unwrap();
