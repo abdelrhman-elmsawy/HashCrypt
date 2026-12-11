@@ -4820,7 +4820,7 @@ def t_dashboard_input_uploads():
 
                 malformed_hashlist_response = client.post(
                     "/api/v1/wordlists",
-                    json={"name": "malformed-targets.txt", "content": "sha256:not-a-digest\\n"},
+                    json={"name": "malformed-targets.txt", "content": "sha256:not-a-digest\n"},
                     headers=origin,
                 )
                 malformed_hashlist = malformed_hashlist_response.get_json() or {}
@@ -4840,7 +4840,7 @@ def t_dashboard_input_uploads():
 
                 adaptive_hashlist_response = client.post(
                     "/api/v1/wordlists",
-                    json={"name": "adaptive-targets.txt", "content": "not-a-bcrypt-target\\n"},
+                    json={"name": "adaptive-targets.txt", "content": "not-a-bcrypt-target\n"},
                     headers=origin,
                 )
                 adaptive_hashlist = adaptive_hashlist_response.get_json() or {}
@@ -4858,7 +4858,7 @@ def t_dashboard_input_uploads():
                 salted_target = hashlib.sha1(b"known-saltbeta").hexdigest()
                 salted_hashlist_response = client.post(
                     "/api/v1/wordlists",
-                    json={"name": "salted-targets.txt", "content": salted_target + "\\n"},
+                    json={"name": "salted-targets.txt", "content": salted_target + "\n"},
                     headers=origin,
                 )
                 salted_hashlist = salted_hashlist_response.get_json() or {}
