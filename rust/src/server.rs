@@ -3192,6 +3192,38 @@ mod tests {
         assert_eq!(salted_over_limit.status(), StatusCode::BAD_REQUEST);
         assert_eq!(job_store().lock().await.len(), jobs_before_invalid);
 
+        let argon2_target = "argon2:$argon2id$v=19$m=32,t=2,p=1$aGFzaGNyeXB0LXNhbHQ$UvhyaeHg1YCkzlD3WQMbmS2owOsbG5T1QZJc4RF613E";
+        let adaptive_upload = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/wordlists")
+                .header("content-type", "application/json")
+                .body(Body::from(upload("adaptive-targets.txt", argon2_target))).unwrap()
+        ).await.unwrap();
+        assert_eq!(adaptive_upload.status(), StatusCode::CREATED);
+        let adaptive_body = to_bytes(adaptive_upload.into_body(), usize::MAX).await.unwrap();
+        let adaptive_id = serde_json::from_slice::<serde_json::Value>(&adaptive_body).unwrap()["id"]
+            .as_str().unwrap().to_string();
+        let adaptive_candidates = (0..129).map(|index| format!("candidate-{index}"))
+            .collect::<Vec<_>>().join("\n");
+        let adaptive_candidates_upload = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/wordlists")
+                .header("content-type", "application/json")
+                .body(Body::from(upload("adaptive-candidates.txt", &adaptive_candidates))).unwrap()
+        ).await.unwrap();
+        assert_eq!(adaptive_candidates_upload.status(), StatusCode::CREATED);
+        let adaptive_candidates_body = to_bytes(adaptive_candidates_upload.into_body(), usize::MAX).await.unwrap();
+        let adaptive_candidates_id = serde_json::from_slice::<serde_json::Value>(&adaptive_candidates_body).unwrap()["id"]
+            .as_str().unwrap().to_string();
+        let adaptive_over_limit = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/jobs/hashlist")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "hashlist_wordlist_id": adaptive_id,
+                    "wordlist_id": adaptive_candidates_id,
+                }).to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(adaptive_over_limit.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(job_store().lock().await.len(), jobs_before_invalid);
+
         job_store().lock().await.remove(&id);
         match previous {
             Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
