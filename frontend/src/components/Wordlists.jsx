@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_ENTRIES = 250000;
@@ -27,16 +27,23 @@ export default function Wordlists({ adapter, onImport, onClear, onLibraryChange,
   const [dragging, setDragging] = useState(false);
   const [pendingUpload, setPendingUpload] = useState(null);
   const [wordlists, setWordlists] = useState([]);
+  const libraryRequest = useRef(0);
 
   const refreshLibrary = useCallback(async () => {
     if (!adapter) { setLibraryLoading(false); setLibraryError("Backend adapter is unavailable."); return; }
+    const requestId = ++libraryRequest.current;
     setLibraryLoading(true); setLibraryError("");
     try {
       const result = await adapter.getWordlists();
+      if (requestId !== libraryRequest.current) return;
       setWordlists(result.wordlists);
     } catch (cause) {
-      setLibraryError(cause instanceof Error ? cause.message : "Unable to load saved wordlists.");
-    } finally { setLibraryLoading(false); }
+      if (requestId === libraryRequest.current) {
+        setLibraryError(cause instanceof Error ? cause.message : "Unable to load saved wordlists.");
+      }
+    } finally {
+      if (requestId === libraryRequest.current) setLibraryLoading(false);
+    }
   }, [adapter]);
 
   useEffect(() => { refreshLibrary(); }, [refreshLibrary, libraryRevision]);
@@ -92,9 +99,11 @@ export default function Wordlists({ adapter, onImport, onClear, onLibraryChange,
 
   const removeSaved = async (item) => {
     if (!window.confirm('Delete "' + item.name + '" from the server library?')) return;
+    libraryRequest.current += 1;
     setDeletingId(item.id); setError(""); setMessage("");
     try {
       await adapter.deleteWordlist(item.id);
+      libraryRequest.current += 1;
       setWordlists((old) => old.filter((entry) => entry.id !== item.id));
       onLibraryChange?.();
       setMessage("Deleted " + item.name + ".");
