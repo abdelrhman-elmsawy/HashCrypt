@@ -4817,6 +4817,76 @@ def t_dashboard_input_uploads():
                       and hashlist_session.get("target_count") == 2
                       and hashlist_session.get("match_count") == 2,
                       f"start={hashlist_started.status_code}, session={hashlist_session!r}")
+
+                malformed_hashlist_response = client.post(
+                    "/api/v1/wordlists",
+                    json={"name": "malformed-targets.txt", "content": "sha256:not-a-digest\\n"},
+                    headers=origin,
+                )
+                malformed_hashlist = malformed_hashlist_response.get_json() or {}
+                malformed_start = client.post(
+                    "/api/v1/session/hashlist/start",
+                    json={"hashlist_wordlist_id": malformed_hashlist.get("id"),
+                          "wordlist_id": candidate_saved.get("id")},
+                    headers=origin,
+                )
+                session_after_malformed = (client.get(
+                    "/api/v1/session", headers=origin).get_json() or {}).get("session", {})
+                check("v1 Python hashlist start rejects malformed mixed-format digests without replacing the completed session",
+                      malformed_hashlist_response.status_code == 201
+                      and malformed_start.status_code == 400
+                      and session_after_malformed.get("status") == "completed"
+                      and session_after_malformed.get("match_count") == 2)
+
+                adaptive_hashlist_response = client.post(
+                    "/api/v1/wordlists",
+                    json={"name": "adaptive-targets.txt", "content": "not-a-bcrypt-target\\n"},
+                    headers=origin,
+                )
+                adaptive_hashlist = adaptive_hashlist_response.get_json() or {}
+                adaptive_start = client.post(
+                    "/api/v1/session/hashlist/start",
+                    json={"hashlist_wordlist_id": adaptive_hashlist.get("id"),
+                          "wordlist_id": candidate_saved.get("id"),
+                          "algorithm": "bcrypt"},
+                    headers=origin,
+                )
+                check("v1 Python hashlist start rejects adaptive targets",
+                      adaptive_hashlist_response.status_code == 201
+                      and adaptive_start.status_code == 400)
+
+                salted_target = hashlib.sha1(b"known-saltbeta").hexdigest()
+                salted_hashlist_response = client.post(
+                    "/api/v1/wordlists",
+                    json={"name": "salted-targets.txt", "content": salted_target + "\\n"},
+                    headers=origin,
+                )
+                salted_hashlist = salted_hashlist_response.get_json() or {}
+                salted_start = client.post(
+                    "/api/v1/session/hashlist/start",
+                    json={"hashlist_wordlist_id": salted_hashlist.get("id"),
+                          "wordlist_id": candidate_saved.get("id"),
+                          "algorithm": "sha1_salt_pass",
+                          "salt": "known-salt", "salt_pos": "prepend"},
+                    headers=origin,
+                )
+                salted_payload = salted_start.get_json() or {}
+                deadline = time.monotonic() + 3
+                salted_session = {}
+                while time.monotonic() < deadline:
+                    salted_session = (client.get(
+                        "/api/v1/session", headers=origin).get_json() or {}).get("session", {})
+                    if salted_session.get("status") == "completed":
+                        break
+                    time.sleep(0.02)
+                check("v1 Python hashlist session supports a single-format salted target list",
+                      salted_hashlist_response.status_code == 201
+                      and salted_start.status_code == 202
+                      and salted_payload.get("target_count") == 1
+                      and salted_session.get("status") == "completed"
+                      and salted_session.get("target_count") == 1
+                      and salted_session.get("match_count") == 1)
+
                 same_input = client.post(
                     "/api/v1/session/hashlist/start",
                     json={"hashlist_wordlist_id": saved.get("id"),
