@@ -2154,3 +2154,26 @@ test("rejects malformed UTF-8 and oversized hashlist files before import", async
   });
   await expect(page.getByRole("alert")).toContainText("Hashlists are limited to 10 MiB");
 });
+
+test("blocks hashlist imports with malformed target rows before saving", async ({ page }) => {
+  await mockApi(page);
+  let uploadRequests = 0;
+  await page.route("**/api/v1/wordlists", async (route) => {
+    if (route.request().method() === "POST") uploadRequests += 1;
+    await route.fulfill({ status: 200, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: [] }) });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  const input = page.locator("#hashlist-import-file");
+  await input.setInputFiles({
+    name: "malformed-targets.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("sha256:\n:deadbeef\nsha256:bad digest\n")
+  });
+  await expect(page.locator("#hashlist-import")).toContainText("Malformed lines");
+  await expect(page.locator("#hashlist-import")).toContainText("3");
+  await expect(page.locator("#hashlist-import")).toContainText("Fix malformed lines before starting an audit");
+  await expect(page.getByRole("button", { name: "Save hashlist to backend library" })).toBeDisabled();
+  expect(uploadRequests).toBe(0);
+});
