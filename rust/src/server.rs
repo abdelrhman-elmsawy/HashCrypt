@@ -3145,6 +3145,53 @@ mod tests {
         assert!(!checkpoint["target"].as_str().unwrap().contains("alpha"));
         assert!(!checkpoint["target"].as_str().unwrap().contains("beta"));
 
+        let malformed_upload = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/wordlists")
+                .header("content-type", "application/json")
+                .body(Body::from(upload("malformed-targets.txt", "sha256:not-a-digest\\n"))).unwrap()
+        ).await.unwrap();
+        assert_eq!(malformed_upload.status(), StatusCode::CREATED);
+        let malformed_body = to_bytes(malformed_upload.into_body(), usize::MAX).await.unwrap();
+        let malformed_id = serde_json::from_slice::<serde_json::Value>(&malformed_body).unwrap()["id"]
+            .as_str().unwrap().to_string();
+        let jobs_before_invalid = job_store().lock().await.len();
+        let malformed_job = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/jobs/hashlist")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "hashlist_wordlist_id": malformed_id,
+                    "wordlist_id": candidate_id,
+                }).to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(malformed_job.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(job_store().lock().await.len(), jobs_before_invalid);
+
+        let salted_targets = (0..129).map(|index| {
+            let value = format!("candidate-{index}");
+            let digest = hashcrypt_rs::salted_digest_hex(
+                "sha256_pass_salt", &value, "pepper").unwrap();
+            format!("sha256_pass_salt:{digest}")
+        }).collect::<Vec<_>>().join("\\n");
+        let salted_upload = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/wordlists")
+                .header("content-type", "application/json")
+                .body(Body::from(upload("over-limit-salted-targets.txt", &salted_targets))).unwrap()
+        ).await.unwrap();
+        assert_eq!(salted_upload.status(), StatusCode::CREATED);
+        let salted_body = to_bytes(salted_upload.into_body(), usize::MAX).await.unwrap();
+        let salted_id = serde_json::from_slice::<serde_json::Value>(&salted_body).unwrap()["id"]
+            .as_str().unwrap().to_string();
+        let salted_over_limit = router().oneshot(
+            Request::builder().method("POST").uri("/api/v1/jobs/hashlist")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "hashlist_wordlist_id": salted_id,
+                    "wordlist_id": candidate_id,
+                }).to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(salted_over_limit.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(job_store().lock().await.len(), jobs_before_invalid);
+
         job_store().lock().await.remove(&id);
         match previous {
             Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
