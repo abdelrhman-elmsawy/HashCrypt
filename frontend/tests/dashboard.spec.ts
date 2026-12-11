@@ -1512,6 +1512,7 @@ test("ignores an older Python wordlist response after a newer library refresh", 
   releaseStaleRead();
   await expect(page.locator("#python-session-wordlist")).toHaveValue(saved.id);
   await expect(page.locator("#python-session-wordlist option", { hasText: "fresh.txt" })).toHaveCount(1);
+  await expect(page.locator(".wordlist-library-panel .wordlist-library-item").getByText("fresh.txt", { exact: true })).toHaveCount(1);
 });
 
 test("rejects a wordlist containing binary NUL data", async ({ page }) => {
