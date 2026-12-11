@@ -50,6 +50,26 @@ async function mockApi(page) {
     });
   });
 
+  await page.route("**/estimate", async (route) => {
+    const values = new URLSearchParams(route.request().postData() || "");
+    const charset = values.get("charset") || "";
+    const min = Number(values.get("minlen") || 1);
+    const max = Number(values.get("maxlen") || 6);
+    const perAlgorithm = charset ? Array.from({ length: max - min + 1 }, (_, index) =>
+      Math.pow(Array.from(charset).length, min + index)).reduce((sum, value) => sum + value, 0) : 0;
+    const algorithms = values.get("algo") ? [values.get("algo")] : ["md5", "ntlm", "md4"];
+    const total = perAlgorithm * algorithms.length;
+    const budget = Number(values.get("candidate_budget") || 1000000);
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      enabled: Boolean(charset), algorithms, algorithm_count: algorithms.length,
+      charset_size: Array.from(charset).length, min_length: min, max_length: max,
+      candidates_per_algorithm: perAlgorithm, total_candidates: total,
+      candidate_budget: budget, within_budget: total <= budget,
+      warning_level: total > budget ? "high" : total > 1000000 ? "warning" : "none",
+      warning: total > budget ? "Candidate budget exceeded." : "",
+      note: "Estimate covers the brute-force fallback only; dictionary phase is not included."
+    }) });
+  });
   await page.route("**/api/v1/wordlists", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: [] })
@@ -412,6 +432,66 @@ test("reports a checkpoint discard conflict without claiming the checkpoint was 
   await expect(discardButton).toBeVisible();
   await expect(panel.getByText("Saved checkpoint discarded.")).toHaveCount(0);
   expect(discardCalls).toBe(1);
+});
+
+test("uses the Python backend estimate for auto-detected hash formats", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
+  }));
+  let estimatePayload = null;
+  await page.route("**/estimate", async (route) => {
+    estimatePayload = new URLSearchParams(route.request().postData() || "");
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      enabled: true, algorithms: ["md5", "ntlm", "md4"], algorithm_count: 3,
+      charset_size: 2, min_length: 1, max_length: 3,
+      candidates_per_algorithm: 14, total_candidates: 42,
+      candidate_budget: 100, within_budget: true, warning_level: "none",
+      warning: "", note: "Estimate covers the brute-force fallback only."
+    }) });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+  const panel = page.locator(".python-session-panel");
+  await panel.getByLabel("Target hash").fill("a".repeat(32));
+  await panel.getByLabel("Hash format").fill("");
+  await panel.getByLabel("Brute-force character set").fill("ab");
+  await panel.getByLabel("Minimum length").fill("1");
+  await panel.getByLabel("Maximum length").fill("3");
+  await panel.getByLabel("Candidate budget").fill("100");
+  await expect(panel.locator(".python-keyspace-preview")).toContainText("42 candidates");
+  await expect(panel.locator(".python-keyspace-preview")).toContainText("3 possible algorithms");
+  expect(estimatePayload && Object.fromEntries(estimatePayload.entries())).toEqual({
+    hash: "a".repeat(32), algo: "", charset: "ab", minlen: "1", maxlen: "3", candidate_budget: "100"
+  });
+});
+
+test("keeps the Python estimate error visible without clearing the audit inputs", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
+  }));
+  await page.route("**/estimate", (route) => route.fulfill({
+    status: 400, contentType: "application/json",
+    body: JSON.stringify({ error: "could not infer a supported digest algorithm; select one explicitly" })
+  }));
+  await page.goto("/");
+  const panel = page.locator(".python-session-panel");
+  await panel.getByLabel("Target hash").fill("not-a-supported-hash");
+  await panel.getByLabel("Hash format").fill("");
+  await expect(panel.getByRole("alert")).toContainText("could not infer a supported digest algorithm");
+  await expect(panel.getByLabel("Target hash")).toHaveValue("not-a-supported-hash");
 });
 
 test("starts a Python audit from a saved wordlist in the Astro workspace", async ({ page }) => {

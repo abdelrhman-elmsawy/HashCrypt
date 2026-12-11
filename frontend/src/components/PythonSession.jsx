@@ -61,6 +61,10 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   const [startRules, setStartRules] = useState([]);
   const [startSalt, setStartSalt] = useState("");
   const [startSaltPosition, setStartSaltPosition] = useState("append");
+  const [serverEstimate, setServerEstimate] = useState(null);
+  const [estimateLoading, setEstimateLoading] = useState(false);
+  const [estimateError, setEstimateError] = useState("");
+  const estimateRequest = useRef(0);
   const lastCheckpointRead = useRef(0);
   const wordlistRequest = useRef(0);
 
@@ -82,6 +86,41 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
       }
     }
   }, [adapter, backend]);
+
+  useEffect(() => {
+    const requestId = ++estimateRequest.current;
+    if (backend !== "python" || startMode !== "single" || !startHash.trim()) {
+      setServerEstimate(null);
+      setEstimateError("");
+      setEstimateLoading(false);
+      return undefined;
+    }
+    setServerEstimate(null);
+    setEstimateLoading(true);
+    setEstimateError("");
+    const timer = setTimeout(async () => {
+      try {
+        const result = await adapter.estimatePythonSession({
+          hash: startHash, algorithm: startAlgorithm, charset: startCharset,
+          min_length: startMinLength, max_length: startMaxLength,
+          candidate_budget: startCandidateBudget
+        });
+        if (requestId === estimateRequest.current) setServerEstimate(result);
+      } catch (cause) {
+        if (requestId === estimateRequest.current) {
+          setServerEstimate(null);
+          setEstimateError(cause instanceof Error ? cause.message : "The backend estimate is unavailable.");
+        }
+      } finally {
+        if (requestId === estimateRequest.current) setEstimateLoading(false);
+      }
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+      if (estimateRequest.current === requestId) estimateRequest.current += 1;
+    };
+  }, [adapter, backend, startMode, startHash, startAlgorithm, startCharset,
+      startMinLength, startMaxLength, startCandidateBudget]);
 
   const refresh = useCallback(async () => {
     if (!adapter || backend !== "python") return;
@@ -260,9 +299,26 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   const status = session?.status || "idle";
   const active = ACTIVE.includes(status);
   const progress = session?.progress || { completed: 0, total: 0, percent: 0 };
-  const bruteForceEstimate = estimateBruteForce(
+  const localBruteForceEstimate = estimateBruteForce(
     startCharset, startMinLength, startMaxLength, startCandidateBudget
   );
+  const bruteForceEstimate = serverEstimate ? {
+    state: !serverEstimate.enabled ? "NO CHARSET" :
+      !serverEstimate.within_budget ? "OVER BUDGET" :
+      serverEstimate.warning_level === "none" ? "ESTIMATE READY" : "LARGE SPACE",
+    total: serverEstimate.total_candidates,
+    withinBudget: serverEstimate.within_budget,
+    note: serverEstimate.algorithm_count > 1
+      ? serverEstimate.total_candidates.toLocaleString() + " candidates across " +
+        serverEstimate.algorithm_count + " possible algorithms (" +
+        serverEstimate.candidates_per_algorithm.toLocaleString() + " per algorithm). " +
+        serverEstimate.note
+      : (serverEstimate.warning || serverEstimate.note)
+  } : (startHash.trim() ? {
+    state: estimateLoading ? "CALCULATING…" : estimateError ? "ESTIMATE UNAVAILABLE" : "WAITING FOR ESTIMATE",
+    total: null, withinBudget: false,
+    note: estimateError || "Waiting for the selected Python backend to validate this target and calculate the candidate space."
+  } : localBruteForceEstimate);
   const autoFit = () => {
     const normalizedAlgorithm = startAlgorithm.toLowerCase().replaceAll("-", "").replaceAll("_", "");
     if (["bcrypt", "md5crypt", "sha256crypt", "sha512crypt", "phpass", "lm"].includes(normalizedAlgorithm)) {
@@ -275,12 +331,14 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
       setError("Auto-fit requires 1–32 unique characters.");
       return;
     }
+    const algorithmCount = serverEstimate && serverEstimate.algorithm_count > 0
+      ? serverEstimate.algorithm_count : 1;
     let total = 0;
     let maxLength = 0;
     for (let length = 1; length <= 8; length++) {
-      const next = total + Math.pow(chars.length, length);
-      if (next > startCandidateBudget) break;
-      total = next;
+      const candidates = Math.pow(chars.length, length);
+      if ((total + candidates) * algorithmCount > startCandidateBudget) break;
+      total += candidates;
       maxLength = length;
     }
     if (!maxLength) {
@@ -329,7 +387,9 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
             <div className="python-keyspace-preview" role="status" aria-live="polite" aria-atomic="true">
               <div><strong>{bruteForceEstimate.state}</strong><span>{bruteForceEstimate.total === null ? "—" : bruteForceEstimate.total.toLocaleString() + " candidates"}</span></div>
               <p>{bruteForceEstimate.note}</p>
-              <button className="secondary-button" type="button" onClick={autoFit}>Auto-fit lengths</button>
+              {estimateError && <p className="form-error" role="alert">{estimateError}</p>}
+              {estimateLoading && <p className="tool-disclaimer" role="status">Checking the selected hash format and keyspace with Python…</p>}
+              <button className="secondary-button" type="button" onClick={autoFit} disabled={estimateLoading}>Auto-fit lengths</button>
             </div>
             <label htmlFor="python-session-threads">Worker limit</label>
             <input id="python-session-threads" type="number" min="1" max="16" value={startThreads} onChange={(event) => setStartThreads(Number(event.target.value))} />

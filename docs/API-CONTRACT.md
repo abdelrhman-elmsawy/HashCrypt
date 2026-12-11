@@ -23,7 +23,8 @@ The dashboard now loads `hashcrypt/static/backend-adapter.js` before its main sc
 - `hash(algorithm, value, salt?)` uses the shared digest endpoint.
 - `getJobs()` reads the normalized read-only job envelope.
 - `getPythonSession()` and `getPythonSessionCheckpoint()` read the legacy Python dashboard's safe live metrics and validated checkpoint metadata; `controlPythonSession(action)` bridges its same-origin pause/resume/stop/resume-checkpoint routes.
-- `runBenchmark(algorithms, seconds, backend)` calls the bounded legacy Python `POST /benchmark` endpoint; the Astro UI does not claim Rust benchmark support until a Rust endpoint is implemented.
+- `estimatePythonSession(options)` posts the single-target hash, selected/auto-detected algorithm, charset, candidate lengths and budget to the legacy Python `POST /estimate` route. Its validated response is authoritative for total candidates, ambiguous algorithm counts and backend warning thresholds. This endpoint is Python-only; Rust UI does not imply Python estimate support.
+- `runBenchmark(algorithms, seconds, backend)` calls Python's bounded legacy `POST /benchmark` or Rust's versioned `POST /api/v1/benchmark` endpoint according to the explicitly selected backend. Both return synthetic digest throughput without writing audit history.
 - `getReports(days)` validates the shared 7/30/90-day analytics envelope from either backend.
 
 The dashboard uses the shared adapter for the server-authoritative format catalog, hash analysis, capability-gated Audit Jobs, Audit History, and persistent Wordlists. Rust exposes job lifecycle operations through explicit capability flags; Python currently advertises list-only job reads and retains its legacy single-job dashboard workflow. The adapter can be configured with a different API origin and an in-memory bearer token; credentials must not be persisted in browser storage or embedded in static assets. The adapter does not infer feature support from the backend label.

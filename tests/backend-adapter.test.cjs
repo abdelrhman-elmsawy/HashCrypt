@@ -19,6 +19,36 @@ function fakeFetch(payload, status = 200, capture = {}) {
   };
 }
 
+test("Python brute-force estimate uses the legacy server route and validates the full result", async () => {
+  const capture = {};
+  const response = {
+    enabled: true, algorithms: ["md5", "ntlm", "md4"], algorithm_count: 3,
+    charset_size: 2, min_length: 1, max_length: 3,
+    candidates_per_algorithm: 14, total_candidates: 42,
+    candidate_budget: 100, within_budget: true, warning_level: "none",
+    warning: "", note: "Dictionary phase is excluded."
+  };
+  const adapter = createBackendAdapter({ fetchImpl: fakeFetch(response, 200, capture) });
+  const result = await adapter.estimatePythonSession({
+    hash: "a".repeat(32), algorithm: "", charset: "ab",
+    min_length: 1, max_length: 3, candidate_budget: 100
+  });
+  assert.equal(capture.url, "/estimate");
+  assert.equal(capture.init.method, "POST");
+  assert.match(capture.init.headers["Content-Type"], /application\/x-www-form-urlencoded/);
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(capture.init.body).entries()), {
+    hash: "a".repeat(32), algo: "", charset: "ab", minlen: "1", maxlen: "3", candidate_budget: "100"
+  });
+  assert.equal(result.total_candidates, 42);
+  assert.deepEqual(result.algorithms, ["md5", "ntlm", "md4"]);
+  await assert.rejects(adapter.estimatePythonSession({ hash: "x", min_length: 4, max_length: 2 }), /candidate lengths/);
+  const malformed = createBackendAdapter({ fetchImpl: fakeFetch({ ...response, total_candidates: 41 }) });
+  await assert.rejects(malformed.estimatePythonSession({
+    hash: "a".repeat(32), algorithm: "", charset: "ab",
+    min_length: 1, max_length: 3, candidate_budget: 100
+  }), /invalid shape/);
+});
+
 test("format catalog is normalized without discarding backend capabilities", async () => {
   const adapter = createBackendAdapter({
     baseUrl: "http://127.0.0.1:8080/",

@@ -68,6 +68,24 @@
       return body;
     }
 
+    async function requestForm(path, values) {
+      const headers = { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" };
+      if (token) headers.Authorization = "Bearer " + token;
+      const body = new URLSearchParams();
+      Object.entries(values).forEach(([key, value]) => body.set(key, String(value)));
+      const response = await fetchImpl(baseUrl + path, { method: "POST", headers, body: body.toString() });
+      let payload;
+      try { payload = await response.json(); }
+      catch (_) { throw new Error("HashCrypt estimate returned a non-JSON response (HTTP " + response.status + ")"); }
+      if (!response.ok || (payload && typeof payload.error === "string")) {
+        const error = new Error(payload && typeof payload.error === "string"
+          ? payload.error : "HashCrypt estimate request failed (HTTP " + response.status + ")");
+        error.status = response.status;
+        throw error;
+      }
+      return payload;
+    }
+
     function validateEnvelope(payload, field) {
       if (!payload || payload.api_version !== 1) {
         throw new Error("Unsupported HashCrypt API version");
@@ -550,6 +568,47 @@
           throw new Error("HashCrypt Python checkpoint discard response has an invalid shape");
         }
         return Object.freeze({ discarded: payload.discarded });
+      },
+
+      async estimatePythonSession(options) {
+        if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError("Python estimate requires an options object");
+        if (typeof options.hash !== "string" || !options.hash.trim() || options.hash.trim().length > 512 ||
+            !Array.from(options.hash.trim()).every((char) => char.charCodeAt(0) >= 32)) {
+          throw new TypeError("hash must be printable and between 1 and 512 characters");
+        }
+        const algorithm = options.algorithm === undefined ? "" : options.algorithm;
+        const charset = options.charset === undefined ? "" : options.charset;
+        if (typeof algorithm !== "string" || algorithm.length > 64) throw new TypeError("algorithm must be a string of at most 64 characters");
+        if (typeof charset !== "string" || charset.length > 32) throw new TypeError("charset must contain at most 32 characters");
+        const minLength = options.min_length ?? 1;
+        const maxLength = options.max_length ?? 6;
+        const budget = options.candidate_budget ?? 1000000;
+        if (!Number.isSafeInteger(minLength) || minLength < 1 || minLength > 8 ||
+            !Number.isSafeInteger(maxLength) || maxLength < minLength || maxLength > 8) {
+          throw new RangeError("candidate lengths must satisfy 1 <= min <= max <= 8");
+        }
+        if (!Number.isSafeInteger(budget) || budget < 1 || budget > 10000000) {
+          throw new RangeError("candidate budget must be between 1 and 10,000,000");
+        }
+        const payload = await requestForm("/estimate", {
+          hash: options.hash.trim(), algo: algorithm, charset,
+          minlen: minLength, maxlen: maxLength, candidate_budget: budget
+        });
+        const count = (value) => Number.isSafeInteger(value) && value >= 0;
+        if (!payload || typeof payload.enabled !== "boolean" ||
+            !Array.isArray(payload.algorithms) || !payload.algorithms.every((item) => typeof item === "string") ||
+            !count(payload.algorithm_count) || payload.algorithm_count !== payload.algorithms.length ||
+            !count(payload.charset_size) || payload.charset_size !== Array.from(charset).length ||
+            payload.min_length !== minLength || payload.max_length !== maxLength ||
+            !count(payload.candidates_per_algorithm) || !count(payload.total_candidates) ||
+            payload.total_candidates !== payload.candidates_per_algorithm * payload.algorithm_count ||
+            payload.candidate_budget !== budget || typeof payload.within_budget !== "boolean" ||
+            payload.within_budget !== (payload.total_candidates <= budget) ||
+            !["none", "warning", "high"].includes(payload.warning_level) ||
+            typeof payload.warning !== "string" || typeof payload.note !== "string") {
+          throw new Error("HashCrypt Python estimate response has an invalid shape");
+        }
+        return Object.freeze({ ...payload, algorithms: Object.freeze([...payload.algorithms]) });
       },
 
       async runBenchmark(algorithms, seconds, backend) {
