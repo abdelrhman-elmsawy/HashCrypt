@@ -3171,7 +3171,7 @@ mod tests {
             let digest = hashcrypt_rs::salted_digest_hex(
                 "sha256_pass_salt", &value, "pepper").unwrap();
             format!("sha256_pass_salt:{digest}")
-        }).collect::<Vec<_>>().join("\\n");
+        }).collect::<Vec<_>>().join("\n");
         let salted_upload = router().oneshot(
             Request::builder().method("POST").uri("/api/v1/wordlists")
                 .header("content-type", "application/json")
