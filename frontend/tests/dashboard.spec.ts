@@ -2177,3 +2177,87 @@ test("blocks hashlist imports with malformed target rows before saving", async (
   await expect(page.getByRole("button", { name: "Save hashlist to backend library" })).toBeDisabled();
   expect(uploadRequests).toBe(0);
 });
+
+test("keeps a hashlist preview available after a backend save failure and allows retry", async ({ page }) => {
+  await mockApi(page);
+  await page.unroute("**/api/v1/wordlists");
+  const id = "fedcba9876543210fedcba9876543210";
+  let saveAttempts = 0;
+  await page.route("**/api/v1/wordlists", async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      await route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: [] })
+      });
+      return;
+    }
+    if (request.method() === "POST") {
+      saveAttempts += 1;
+      expect(request.postDataJSON()).toEqual({
+        name: "retry-targets.txt",
+        content: "sha256:aaaaaaaa\n"
+      });
+      if (saveAttempts === 1) {
+        await route.fulfill({
+          status: 503, contentType: "application/json",
+          body: JSON.stringify({ api_version: 1, backend: "rust", error: "Wordlist storage is temporarily unavailable." })
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 201, contentType: "application/json",
+        body: JSON.stringify({ api_version: 1, backend: "rust", id, name: "retry-targets.txt", bytes: 15, entries: 1 })
+      });
+      return;
+    }
+    await route.fulfill({ status: 405, body: "" });
+  });
+
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  await page.locator("#hashlist-import-file").setInputFiles({
+    name: "retry-targets.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("sha256:aaaaaaaa\n")
+  });
+  const importer = page.locator("#hashlist-import");
+  await expect(importer.getByText("Unique targets")).toBeVisible();
+  const saveButton = importer.getByRole("button", { name: "Save hashlist to backend library" });
+  await saveButton.click();
+  await expect(importer.getByRole("alert")).toContainText("Wordlist storage is temporarily unavailable.");
+  await expect(importer.getByText("Unique targets")).toBeVisible();
+  await expect(saveButton).toBeEnabled();
+  await saveButton.click();
+  await expect(importer.getByRole("status")).toContainText("Hashlist saved to the backend library");
+  expect(saveAttempts).toBe(2);
+});
+
+test("rejects empty and comment-only hashlists without uploading them", async ({ page }) => {
+  await mockApi(page);
+  let uploadRequests = 0;
+  await page.route("**/api/v1/wordlists", async (route) => {
+    if (route.request().method() === "POST") uploadRequests += 1;
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, backend: "rust", wordlists: [] })
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  const input = page.locator("#hashlist-import-file");
+  await input.setInputFiles({
+    name: "empty.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.alloc(0)
+  });
+  await expect(page.getByRole("alert")).toContainText("selected hashlist is empty");
+  await input.setInputFiles({
+    name: "comments-only.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("\n  # generated targets\n# no hashes here\n  \n")
+  });
+  await expect(page.getByRole("alert")).toContainText("No usable hash targets were found.");
+  await expect(page.locator("#hashlist-import .result-card")).toHaveCount(0);
+  expect(uploadRequests).toBe(0);
+});
