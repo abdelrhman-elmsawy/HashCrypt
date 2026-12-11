@@ -1,6 +1,6 @@
 # HashCrypt launch readiness roadmap
 
-Last reviewed: 2026-12-10
+Last reviewed: 2026-12-11
 Release: [HashCrypt v2.5.0](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.5.0) — published 2026-12-10
 Release commit: `fce00a84c3dc7c2881510c928a8f3f1315a79ed9`
 Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48447455514 (11/11 jobs successful)
@@ -10,7 +10,7 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- Latest verified implementation commit: `a277df08a406272125e081167347baa0cff87818`. CI run [48493543106](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48493543106) passed all 11 jobs, including Python 3.9–3.13, Windows compatibility, Rust on Windows/Ubuntu, Astro desktop/mobile browser tests, and source/wheel builds. Portable run [48493543208](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48493543208) passed Windows/Linux builds and both clean-runner verifications (4/4). CodeQL run [48493541844](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48493541844) passed Python, JavaScript/TypeScript, Rust, and Actions analysis (4/4). A follow-on local Python hashlist candidate milestone is documented below and awaits publication and remote workflows.
+- Latest fully verified implementation commit: `d32663545dabc41ecf541a5d002fc71024afeb85`. CI run [48711294636](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48711294636) passed all jobs, including desktop/mobile Astro tests, Python 3.9–3.13, Rust on Windows/Ubuntu, and distribution builds. Portable run [48711294670](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48711294670) passed Windows/Linux builds and both clean-runner verifications; publication was skipped because no release tag was created. CodeQL run [48711293940](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48711293940) passed Actions, JavaScript/TypeScript, Python, and Rust (4/4). Follow-on malformed-hashlist browser coverage is in commit `2991fc0` and awaits its own workflows.
 - No pull requests are currently open. Continue to integrate verified changes directly to `main`; do not force-update the branch or bypass failed checks.
 - Astro is now the production dashboard shell staged and served by Flask, with the legacy Flask template retained only as a fallback when Astro assets are unavailable. This runtime migration does not mean every legacy workflow or backend/storage operation has reached full parity.
 - The v2.4.0 release-source CI run `47984275863` passed all 11 jobs on commit `2f05d7be73ccd977d26035394d0d8ead54013966`: Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile Playwright tests, legacy-crypto boundary validation, source/wheel builds, and release metadata checks. This CI guard is not a CodeQL scan and does not establish that any CodeQL alerts were closed or resolved.
@@ -403,3 +403,9 @@ The Python portable archive's smoke tests cover wordlist library continuity, aud
 - Added a regression proving that an older delayed Python wordlist response cannot overwrite a more recent import/save selection. Updated the parity matrix to mark local Python hashlist candidates and out-of-order refresh handling as covered.
 - Verification: Astro production build succeeded; full Playwright desktop/mobile suite passed 100/100 using the configured Chrome executable and separately managed Astro dev server; focused local-hashlist and response-order tests passed 4/4 across both device projects. Earlier same-tree Python, adapter, packaging and cross-platform checks remain documented above; this milestone still requires its own CI, portable build, and CodeQL runs after push.
 - Remaining release blockers: dedicated hashlist upload/preview/validation and full malformed/mixed-format/end-to-end parsing parity; exhaustive Flask route disposition; broader backend error, recovery, security and accessibility coverage. Keep the release blocked until resolved or explicitly dispositioned with evidence.
+
+
+## Integration continuation — 2026-12-11 (hashlist malformed-row guard)
+
+- Added an Astro desktop/mobile browser regression that imports a target file containing an empty algorithm digest, an empty algorithm prefix, and whitespace inside a digest. The preview must report all three malformed rows, disable the save action, and send no upload request.
+- Commit `2991fc05e7203df7c74e9e22ccfca756469872bf` is directly on `main`. Its CI, portable, and CodeQL workflows are pending; the test remains unverified until all required checks complete successfully.
