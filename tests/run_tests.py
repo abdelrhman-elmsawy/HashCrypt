@@ -4887,6 +4887,34 @@ def t_dashboard_input_uploads():
                       and salted_session.get("target_count") == 1
                       and salted_session.get("match_count") == 1)
 
+                lm_target = cracker.compute_digest("alpha", "lm")[:16]
+                lm_hashlist_response = client.post(
+                    "/api/v1/wordlists",
+                    json={"name": "lm-targets.txt", "content": lm_target + "\n"},
+                    headers=origin,
+                )
+                lm_hashlist = lm_hashlist_response.get_json() or {}
+                many_candidate_content = "\n".join(
+                    f"candidate-{index}" for index in range(cracker.MAX_ADAPTIVE_CANDIDATES + 1)
+                ) + "\n"
+                many_candidates_response = client.post(
+                    "/api/v1/wordlists",
+                    json={"name": "many-candidates.txt", "content": many_candidate_content},
+                    headers=origin,
+                )
+                many_candidates = many_candidates_response.get_json() or {}
+                lm_over_limit = client.post(
+                    "/api/v1/session/hashlist/start",
+                    json={"hashlist_wordlist_id": lm_hashlist.get("id"),
+                          "wordlist_id": many_candidates.get("id"),
+                          "algorithm": "lm"},
+                    headers=origin,
+                )
+                check("v1 Python LM hashlist enforces the slow-format candidate cap",
+                      lm_hashlist_response.status_code == 201
+                      and many_candidates_response.status_code == 201
+                      and lm_over_limit.status_code == 400)
+
                 same_input = client.post(
                     "/api/v1/session/hashlist/start",
                     json={"hashlist_wordlist_id": saved.get("id"),
@@ -4919,6 +4947,10 @@ def t_dashboard_input_uploads():
                 f"/api/v1/wordlists/{adaptive_hashlist.get('id')}", headers=origin)
             salted_deleted = client.delete(
                 f"/api/v1/wordlists/{salted_hashlist.get('id')}", headers=origin)
+            lm_deleted = client.delete(
+                f"/api/v1/wordlists/{lm_hashlist.get('id')}", headers=origin)
+            many_candidates_deleted = client.delete(
+                f"/api/v1/wordlists/{many_candidates.get('id')}", headers=origin)
             response = client.delete(f"/api/v1/wordlists/{saved.get('id')}", headers=origin)
             after_delete = client.get("/api/v1/wordlists", headers=origin).get_json() or {}
             check("v1 wordlist library deletes only the selected opaque ids",
@@ -4927,6 +4959,8 @@ def t_dashboard_input_uploads():
                   and malformed_deleted.status_code == 204
                   and adaptive_deleted.status_code == 204
                   and salted_deleted.status_code == 204
+                  and lm_deleted.status_code == 204
+                  and many_candidates_deleted.status_code == 204
                   and response.status_code == 204
                   and after_delete.get("wordlists") == [])
 
