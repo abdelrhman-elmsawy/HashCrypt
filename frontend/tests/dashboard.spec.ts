@@ -2310,7 +2310,7 @@ test("surfaces Python hashlist validation errors without reporting a started ses
   await panel.getByLabel("Saved candidate wordlist").selectOption("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
   await panel.getByRole("button", { name: "Start Python hashlist audit" }).click();
   await expect(panel.getByRole("alert")).toContainText("Python adaptive hashlist mode is not supported.");
-  await expect(panel.getByRole("status")).not.toContainText("Python hashlist audit started");
+  await expect(panel.locator(".success-message")).toHaveCount(0);
   await expect(panel.getByLabel("Saved hashlist file")).toHaveValue("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 });
 
@@ -2337,6 +2337,6 @@ test("surfaces Rust hashlist target-limit errors without creating a job", async 
   await workspace.getByLabel("Saved candidate wordlist").selectOption("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
   await workspace.getByRole("button", { name: "Create hashlist job" }).click();
   await expect(workspace.getByRole("alert")).toContainText("Salted hashlists are limited to 128 targets.");
-  await expect(workspace.getByRole("status")).not.toContainText("Hashlist audit job created");
+  await expect(workspace.locator(".success-message")).toHaveCount(0);
   await expect(workspace.getByLabel("Saved hashlist file")).toHaveValue("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 });
