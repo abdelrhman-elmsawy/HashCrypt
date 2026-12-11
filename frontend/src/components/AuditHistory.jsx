@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 const emptyFilters = { algorithm: "all", status: "all", query: "", dateFrom: "", dateTo: "", limit: "25" };
 
@@ -22,6 +22,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
     () => Boolean(adapter && backend && adapter.isHistoryUnlocked?.(backend))
   );
   const [showPlaintext, setShowPlaintext] = useState(false);
+  const preserveErrorOnNextLoad = useRef(false);
 
   useEffect(() => {
     if (!adapter || !backend) {
@@ -50,7 +51,10 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
   const loadHistory = async (event) => {
     event?.preventDefault();
     if (!adapter || !backend) return;
-    setLoading(true); setError("");
+    const preserveError = preserveErrorOnNextLoad.current;
+    preserveErrorOnNextLoad.current = false;
+    setLoading(true);
+    if (!preserveError) setError("");
     try {
       const result = await adapter.getHistory(filters, backend, showPlaintext);
       setHistory(result.history);
@@ -133,6 +137,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Audit history export failed.");
       if (cause?.status === 401) {
+        preserveErrorOnNextLoad.current = true;
         setUnlocked(false);
         setShowPlaintext(false);
       }
@@ -171,6 +176,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Audit history CSV export failed.");
       if (cause?.status === 401) {
+        preserveErrorOnNextLoad.current = true;
         setUnlocked(false);
         setShowPlaintext(false);
       }
