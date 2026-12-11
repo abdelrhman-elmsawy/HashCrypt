@@ -2261,3 +2261,82 @@ test("rejects empty and comment-only hashlists without uploading them", async ({
   await expect(page.locator("#hashlist-import .result-card")).toHaveCount(0);
   expect(uploadRequests).toBe(0);
 });
+
+test("surfaces Python hashlist validation errors without reporting a started session", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      jobs: []
+    })
+  }));
+  await page.route("**/api/v1/session", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      session: { status: "idle", algorithm: null, mode: null, progress: { completed: 0, total: 0, percent: 0 },
+        attempts: 0, elapsed_seconds: 0, rate_per_second: 0, eta_seconds: null, workers: 1, found: false, error: null }
+    })
+  }));
+  await page.route("**/api/v1/session/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", checkpoint: { available: false } })
+  }));
+  await page.route("**/api/v1/wordlists", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      wordlists: [
+        { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "targets.txt", bytes: 80, entries: 2 },
+        { id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", name: "candidates.txt", bytes: 11, entries: 2 }
+      ]
+    })
+  }));
+  await page.route("**/api/v1/session/hashlist/start", (route) => route.fulfill({
+    status: 400, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", error: "Python adaptive hashlist mode is not supported." })
+  }));
+
+  await page.goto("/");
+  const panel = page.locator(".python-session-panel");
+  await panel.getByLabel("Audit mode").selectOption("hashlist");
+  await panel.getByLabel("Saved hashlist file").selectOption("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  await panel.getByLabel("Saved candidate wordlist").selectOption("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+  await panel.getByRole("button", { name: "Start Python hashlist audit" }).click();
+  await expect(panel.getByRole("alert")).toContainText("Python adaptive hashlist mode is not supported.");
+  await expect(panel.getByRole("status")).not.toContainText("Python hashlist audit started");
+  await expect(panel.getByLabel("Saved hashlist file")).toHaveValue("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+});
+
+test("surfaces Rust hashlist target-limit errors without creating a job", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/wordlists", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "rust",
+      wordlists: [
+        { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "salted-targets.txt", bytes: 120, entries: 130 },
+        { id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", name: "candidates.txt", bytes: 20, entries: 3 }
+      ]
+    })
+  }));
+  await page.route("**/api/v1/jobs/hashlist", (route) => route.fulfill({
+    status: 400, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "rust", error: "Salted hashlists are limited to 128 targets." })
+  }));
+  await page.goto("/");
+  const workspace = page.locator(".jobs-workspace");
+  await workspace.getByLabel("Audit mode").selectOption("hashlist");
+  await workspace.getByLabel("Saved hashlist file").selectOption("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  await workspace.getByLabel("Saved candidate wordlist").selectOption("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+  await workspace.getByRole("button", { name: "Create hashlist job" }).click();
+  await expect(workspace.getByRole("alert")).toContainText("Salted hashlists are limited to 128 targets.");
+  await expect(workspace.getByRole("status")).not.toContainText("Hashlist audit job created");
+  await expect(workspace.getByLabel("Saved hashlist file")).toHaveValue("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+});
