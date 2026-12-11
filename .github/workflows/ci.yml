@@ -354,7 +354,7 @@ jobs:
 
   distributions:
     name: Build release distributions
-    needs: [tests, frontend]
+    needs: [tests, frontend, live-backend-integration]
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -413,3 +413,48 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run desktop and mobile browser tests
         run: npm run test:e2e
+
+  live-backend-integration:
+    name: Live Python and Rust backend integration
+    needs: [frontend]
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      HASHCRYPT_PYTHON_DATA_DIR: ${{ runner.temp }}/hashcrypt-python-live
+      HASHCRYPT_RUST_DATA_DIR: ${{ runner.temp }}/hashcrypt-rust-live
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install Python dashboard backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[web,secure,server,adaptive]"
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22"
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Rust API server
+        run: cargo build --manifest-path rust/Cargo.toml
+      - name: Install Chromium for live browser tests
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run real Python and Rust backend browser workflows
+        working-directory: frontend
+        env:
+          HASHCRYPT_LIVE_BACKEND: "1"
+        run: npm run test:live
+      - name: Upload live browser traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hashcrypt-live-backend-playwright-results
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
