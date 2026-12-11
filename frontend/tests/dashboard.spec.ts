@@ -22,6 +22,19 @@ const jobs = {
 async function mockApi(page) {
   await page.route("**/api/v1/formats", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(formats) }));
   await page.route("**/api/v1/jobs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(jobs) }));
+  await page.route("**/api/v1/session", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", session: {
+      status: "idle", algorithm: null, mode: null,
+      progress: { completed: 0, total: 0, percent: 0 }, attempts: 0,
+      elapsed_seconds: 0, rate_per_second: 0, eta_seconds: null,
+      workers: null, found: false, error: null
+    } })
+  }));
+  await page.route("**/api/v1/session/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", checkpoint: { available: false } })
+  }));
   await page.route("**/api/v1/reports**", (route) => {
     const url = new URL(route.request().url());
     const days = Number(url.searchParams.get("days") || 30);
