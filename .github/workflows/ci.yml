@@ -422,8 +422,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      HASHCRYPT_PYTHON_DATA_DIR: ${{ runner.temp }}/hashcrypt-python-live
-      HASHCRYPT_RUST_DATA_DIR: ${{ runner.temp }}/hashcrypt-rust-live
+      HASHCRYPT_PYTHON_DATA_DIR: /tmp/hashcrypt-python-live
+      HASHCRYPT_RUST_DATA_DIR: /tmp/hashcrypt-rust-live
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
