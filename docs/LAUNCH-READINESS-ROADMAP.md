@@ -1,10 +1,10 @@
 # HashCrypt launch readiness roadmap
 
 Last reviewed: 2026-12-11
-Release: [HashCrypt v2.5.0](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.5.0) — published 2026-12-10
-Release commit: `fce00a84c3dc7c2881510c928a8f3f1315a79ed9`
-Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48447455514 (11/11 jobs successful)
-Portable builds, clean-runner verification, checksum generation/validation, and publication: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48448218762 (all 5 jobs successful)
+Release: [HashCrypt v2.5.3](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.5.3) — published 2026-12-10
+Release commit: `9fcaae701481ceed8f521305945966fe97b4d7d3`
+Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48468694129 (successful)
+Portable builds and clean-runner verification: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48468694378 (successful)
 GitHub Pages deployment: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275734 (1/1 job successful)
 Reference: https://github.com/xismail606/Hash-Cracker
 
@@ -409,3 +409,14 @@ The Python portable archive's smoke tests cover wordlist library continuity, aud
 
 - Added an Astro desktop/mobile browser regression that imports a target file containing an empty algorithm digest, an empty algorithm prefix, and whitespace inside a digest. The preview must report all three malformed rows, disable the save action, and send no upload request.
 - Commit `2991fc05e7203df7c74e9e22ccfca756469872bf` is directly on `main`. Its CI, portable, and CodeQL workflows are pending; the test remains unverified until all required checks complete successfully.
+
+
+## Integration continuation — 2026-12-11 (Hashlist import failure and empty-input coverage)
+
+- Extended Astro desktop/mobile browser coverage for empty files and comment-only files: neither can be saved to the backend library.
+- Added a save-retry regression: a temporary backend storage failure must preserve the inspected preview and allow a successful retry without re-importing the file.
+- Added Python and Rust audit-start error regressions: backend validation errors remain visible, selected saved inputs are retained, and the UI does not show a success notice or fabricate a started session/job.
+- The first CI attempt found a test-only assertion mistake: the negative assertion targeted a role=status element that is intentionally absent on an error path. The API error alert was already visible. Commit 24f3f84b270ce871df3b0d5bb29db44c24cb0d86 corrected the assertion to check that success-message is absent.
+- Final verification for 24f3f84: CI run [48716819568](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48716819568) passed all 11 jobs, including 136 desktop/mobile browser tests, Python 3.9–3.13, Rust Windows/Ubuntu, and source/wheel distribution builds. Portable run [48716819514](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48716819514) passed Windows/Linux builds and clean-runner verification (4/4); release publication was skipped.
+- The malformed-row, empty-input, save-retry, and backend-error browser cases are now verified. Remaining release blockers include live Python/Rust backend-process integration for hashlist flows, broader mixed/salted/adaptive validation and limit cases, restart recovery, exhaustive Flask route disposition, and broader backend/security/accessibility review. Do not publish a new release while these remain unresolved.
+- The CodeQL baseline on source commit 782949f passed all four analyses. Commits after that baseline in this hashlist continuation changed browser tests and documentation only; rerun CodeQL when the next source-code change is made.
