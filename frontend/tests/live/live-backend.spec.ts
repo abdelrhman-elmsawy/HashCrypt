@@ -50,6 +50,12 @@ test("Astro completes a real Python audit using a saved backend wordlist", async
   const panel = page.locator(".python-session-panel");
   await panel.getByLabel("Target hash").fill(digest);
   await panel.getByLabel("Hash format").fill("sha256");
+  await panel.getByLabel("Brute-force character set").fill("ab");
+  await panel.getByLabel("Minimum length").fill("1");
+  await panel.getByLabel("Maximum length").fill("2");
+  await panel.getByLabel("Candidate budget").fill("6");
+  await expect(panel.locator(".python-keyspace-preview")).toContainText("6 candidates");
+  await panel.getByLabel("Brute-force character set").fill("");
   await panel.getByRole("button", { name: "Start Python audit" }).click();
   await expect(panel.locator(".success-message")).toContainText("Python audit session started.");
   await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
