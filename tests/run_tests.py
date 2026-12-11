@@ -4913,11 +4913,20 @@ def t_dashboard_input_uploads():
                 f"/api/v1/wordlists/{hashlist_saved.get('id')}", headers=origin)
             candidates_deleted = client.delete(
                 f"/api/v1/wordlists/{candidate_saved.get('id')}", headers=origin)
+            malformed_deleted = client.delete(
+                f"/api/v1/wordlists/{malformed_hashlist.get('id')}", headers=origin)
+            adaptive_deleted = client.delete(
+                f"/api/v1/wordlists/{adaptive_hashlist.get('id')}", headers=origin)
+            salted_deleted = client.delete(
+                f"/api/v1/wordlists/{salted_hashlist.get('id')}", headers=origin)
             response = client.delete(f"/api/v1/wordlists/{saved.get('id')}", headers=origin)
             after_delete = client.get("/api/v1/wordlists", headers=origin).get_json() or {}
             check("v1 wordlist library deletes only the selected opaque ids",
                   hashlist_deleted.status_code == 204
                   and candidates_deleted.status_code == 204
+                  and malformed_deleted.status_code == 204
+                  and adaptive_deleted.status_code == 204
+                  and salted_deleted.status_code == 204
                   and response.status_code == 204
                   and after_delete.get("wordlists") == [])
 
