@@ -690,6 +690,50 @@ test("Astro completes a real Rust audit job through the live Axum API", async ({
 });
 
 
+test("Astro verifies Rust async audit jobs with both salted digest placements", async ({ page }) => {
+  test.setTimeout(60_000);
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const jobs = page.locator(".jobs-workspace");
+  const scenarios = [
+    {
+      algorithm: "sha256_pass_salt",
+      target: createHash("sha256").update("dragonpepper").digest("hex")
+    },
+    {
+      algorithm: "sha256_salt_pass",
+      target: createHash("sha256").update("pepperdragon").digest("hex")
+    }
+  ];
+
+  for (const scenario of scenarios) {
+    await jobs.getByLabel("Target digest").fill(scenario.target);
+    await jobs.getByLabel("Hash format").fill(scenario.algorithm);
+    await jobs.locator("#job-salt").fill("pepper");
+    await jobs.getByLabel("Candidate values").fill("wrong\\ndragon");
+
+    const requestPromise = page.waitForRequest((request) =>
+      request.url().includes("/api/v1/jobs") && request.method() === "POST"
+    );
+    await jobs.getByRole("button", { name: "Create job" }).click();
+    const request = await requestPromise;
+    const payload = request.postDataJSON();
+    expect(payload.algorithm).toBe(scenario.algorithm);
+    expect(payload.target).toBe(scenario.target);
+    expect(payload.salt).toBe("pepper");
+    expect(payload.candidates).toEqual(["wrong", "dragon"]);
+
+    await expect(jobs.locator(".success-message")).toContainText("Audit job created:");
+    const detail = jobs.locator(".job-detail");
+    const status = detail.locator(".detail-pair").filter({ hasText: "Status" });
+    await expect(status).toContainText("completed", { timeout: 45_000 });
+    await expect(detail).toContainText("Match found");
+    await expect(detail).toContainText("Yes");
+  }
+});
+
 test("Astro completes a real Python multi-target hashlist audit", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
