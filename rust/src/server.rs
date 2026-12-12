@@ -4167,7 +4167,10 @@ mod tests {
             let remaining: i64 = connection
                 .query_row("SELECT COUNT(*) FROM crack_sessions", [], |row| row.get(0))
                 .unwrap();
-            assert_eq!(remaining, 0, "clear must remove the committed terminal audit row");
+            assert_eq!(
+                remaining, 0,
+                "clear must remove the committed terminal audit row"
+            );
         }
 
         job_store().lock().await.remove(&id);
