@@ -34,6 +34,38 @@ async function selectSavedWordlist(select, name: string) {
   await select.selectOption(id);
 }
 
+test("Astro identifies a real digest and calculates a real SHA-256 digest with Python", async ({ page }) => {
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  await page.getByLabel("Hash value").fill("5d41402abc4b2a76b9719d911017c592");
+  await page.getByRole("button", { name: "Identify format" }).click();
+  const identifyResult = page.locator(".result-card").filter({ hasText: "Possible formats" });
+  await expect(identifyResult.locator("li").getByText("md5", { exact: true })).toBeVisible();
+
+  await page.locator("#hash-algorithm").selectOption("sha256");
+  await page.getByLabel("Input value").fill("hello");
+  await page.getByRole("button", { name: "Calculate digest" }).click();
+  await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", { exact: true })).toBeVisible();
+});
+
+test("Astro identifies a real digest and calculates a real SHA-256 digest with Rust", async ({ page }) => {
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  await page.getByLabel("Hash value").fill("5d41402abc4b2a76b9719d911017c592");
+  await page.getByRole("button", { name: "Identify format" }).click();
+  const identifyResult = page.locator(".result-card").filter({ hasText: "Possible formats" });
+  await expect(identifyResult.locator("li").getByText("md5", { exact: true })).toBeVisible();
+
+  await page.locator("#hash-algorithm").selectOption("sha256");
+  await page.getByLabel("Input value").fill("hello");
+  await page.getByRole("button", { name: "Calculate digest" }).click();
+  await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", { exact: true })).toBeVisible();
+});
+
 test("Astro completes a real Python audit using a saved backend wordlist", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
