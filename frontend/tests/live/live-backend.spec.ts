@@ -184,6 +184,81 @@ async function verifyRustHistoryClearActiveGuard(page: Page) {
   expect(result.cancelPayload.status).toBe("cancelled");
 }
 
+async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: string) {
+  const result = await page.evaluate(async ({ targetHash, timestamp }) => {
+    const day = timestamp.slice(0, 10);
+    const params = new URLSearchParams({
+      algo: "sha256",
+      status: "RECOVERED",
+      q: targetHash.slice(0, 12),
+      from: day,
+      to: day,
+      limit: "1",
+      include_plaintext: "false"
+    });
+    const filteredResponse = await fetch(`/api/v1/history?${params}`, { cache: "no-store" });
+    const filteredPayload = await filteredResponse.json();
+    const allResponse = await fetch("/api/v1/history?limit=25", { cache: "no-store" });
+    const allPayload = await allResponse.json();
+    const failedResponse = await fetch(
+      `/api/v1/history?algo=sha256&status=failed&q=${encodeURIComponent(targetHash.slice(0, 12))}&limit=25`,
+      { cache: "no-store" }
+    );
+    const failedPayload = await failedResponse.json();
+    const exportResponse = await fetch(`/api/v1/history/export?${params}`, { cache: "no-store" });
+    const exportPayload = await exportResponse.json();
+
+    const invalidQueries = [
+      "/api/v1/history?algo=not_a_real_hash_algorithm",
+      "/api/v1/history?status=unknown",
+      `/api/v1/history?q=${"x".repeat(129)}`,
+      "/api/v1/history?from=2026-02-30",
+      "/api/v1/history?from=2026-12-13&to=2026-12-12",
+      "/api/v1/history?limit=0",
+      "/api/v1/history?limit=101",
+      "/api/v1/history/export?limit=0",
+      "/api/v1/history/export?limit=1001"
+    ];
+    const invalidStatuses = [];
+    for (const path of invalidQueries) {
+      const response = await fetch(path, { cache: "no-store" });
+      invalidStatuses.push(response.status);
+    }
+    const row = filteredPayload.history?.[0] ?? null;
+    return {
+      filteredStatus: filteredResponse.status,
+      filteredPayload,
+      allStatus: allResponse.status,
+      allPayload,
+      failedStatus: failedResponse.status,
+      failedPayload,
+      exportStatus: exportResponse.status,
+      exportPayload,
+      invalidStatuses,
+      rowHasPlaintext: !!row && Object.prototype.hasOwnProperty.call(row, "plaintext")
+    };
+  }, { targetHash, timestamp });
+
+  expect(result.filteredStatus, JSON.stringify(result)).toBe(200);
+  expect(result.filteredPayload.api_version).toBe(1);
+  expect(result.filteredPayload.history).toHaveLength(1);
+  expect(result.filteredPayload.history[0].target_hash).toBe(targetHash);
+  expect(result.filteredPayload.history[0].hash_algo).toBe("sha256");
+  expect(result.filteredPayload.history[0].found).toBe(true);
+  expect(result.rowHasPlaintext).toBe(false);
+  expect(result.allStatus).toBe(200);
+  expect(result.allPayload.api_version).toBe(1);
+  expect(result.filteredPayload.stats).toEqual(result.allPayload.stats);
+  expect(result.failedStatus).toBe(200);
+  expect(result.failedPayload.history).toEqual([]);
+  expect(result.exportStatus).toBe(200);
+  expect(result.exportPayload.count).toBe(1);
+  expect(result.exportPayload.history).toHaveLength(1);
+  expect(result.exportPayload.history[0].target_hash).toBe(targetHash);
+  expect(result.exportPayload.history[0]).not.toHaveProperty("plaintext");
+  expect(result.invalidStatuses).toEqual(Array(9).fill(400));
+}
+
 async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | null, backend: "python" | "rust") {
   const history = page.locator(".history-workspace");
   await page.getByRole("link", { name: "Audit history" }).click();
@@ -203,6 +278,7 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   expect(record.found).toBe(true);
   if (expectedPlaintext) expect(record.plaintext).toBe(expectedPlaintext);
   else expect(Object.prototype.hasOwnProperty.call(record, "plaintext")).toBe(false);
+  await verifyHistoryFilters(page, digest, record.ts_utc);
   const table = history.locator(".history-table");
   await expect(table).toContainText(digest);
   if (expectedPlaintext) await expect(table).toContainText(expectedPlaintext);
