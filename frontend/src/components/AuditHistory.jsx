@@ -23,6 +23,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
   );
   const [showPlaintext, setShowPlaintext] = useState(false);
   const preserveErrorOnNextLoad = useRef(false);
+  const historyRequestRef = useRef(0);
 
   useEffect(() => {
     if (!adapter || !backend) {
@@ -51,23 +52,28 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
   const loadHistory = async (event) => {
     event?.preventDefault();
     if (!adapter || !backend) return;
+    const requestId = ++historyRequestRef.current;
     const preserveError = preserveErrorOnNextLoad.current;
     preserveErrorOnNextLoad.current = false;
     setLoading(true);
     if (!preserveError) setError("");
     try {
       const result = await adapter.getHistory(filters, backend, showPlaintext);
+      if (requestId !== historyRequestRef.current) return;
       setHistory(result.history);
       setStats(result.stats);
       setLoaded(true);
     } catch (cause) {
+      if (requestId !== historyRequestRef.current) return;
       setError(cause instanceof Error ? cause.message : "Audit history could not be loaded.");
       setHistory([]); setStats(null); setLoaded(true);
       if (cause?.status === 401) {
         setUnlocked(false);
         setShowPlaintext(false);
       }
-    } finally { setLoading(false); }
+    } finally {
+      if (requestId === historyRequestRef.current) setLoading(false);
+    }
   };
 
   useEffect(() => {
