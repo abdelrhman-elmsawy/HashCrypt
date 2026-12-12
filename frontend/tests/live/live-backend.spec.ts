@@ -1121,6 +1121,62 @@ test("Astro completes real Rust async jobs for all adaptive formats", async ({ p
   }
 });
 
+test("Astro completes one mixed Rust hashlist job for all adaptive and salted formats", async ({ page }) => {
+  test.setTimeout(120_000);
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const adaptiveTargets = digestVectors.adaptive.map((vector) =>
+    vector.algorithm + ":" + vector.target
+  );
+  const saltedTargets = digestVectors.salted.map((vector) =>
+    vector.algorithm + ":" + vector.salt + ":" + vector.digest
+  );
+  const targetEntries = adaptiveTargets.concat(saltedTargets);
+  const candidates = Array.from(new Set(
+    digestVectors.adaptive.map((vector) => vector.password)
+      .concat(digestVectors.salted.map((vector) => vector.password))
+      .concat(["wrong"])
+  ));
+
+  const targetsName = "live-rust-adaptive-salted-targets-" + Date.now() + ".txt";
+  const candidatesName = "live-rust-adaptive-salted-candidates-" + Date.now() + ".txt";
+  await page.locator("#hashlist-import-file").setInputFiles({
+    name: targetsName,
+    mimeType: "text/plain",
+    buffer: Buffer.from(targetEntries.join("\n") + "\n")
+  });
+  await expect(page.locator(".hashlist-import-panel .result-card")).toContainText(String(targetEntries.length));
+  await page.getByRole("button", { name: "Save hashlist to backend library" }).click();
+  await expect(page.locator(".hashlist-import-panel").getByRole("status")).toContainText("Hashlist saved to the backend library");
+
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name: candidatesName,
+    mimeType: "text/plain",
+    buffer: Buffer.from(candidates.join("\n") + "\n")
+  });
+  await page.getByRole("button", { name: "Save to server library" }).click();
+  await expect(page.locator(".wordlist-library-list")).toContainText(candidatesName);
+
+  const jobs = page.locator(".jobs-workspace");
+  await jobs.getByLabel("Audit mode").selectOption("hashlist");
+  await selectSavedWordlist(jobs.locator("#job-hashlist-file"), targetsName);
+  await selectSavedWordlist(jobs.locator("#job-hashlist-candidates"), candidatesName);
+  await jobs.locator("#job-algorithm").fill("");
+  await jobs.getByRole("button", { name: "Create hashlist job" }).click();
+  await expect(jobs.locator(".success-message")).toContainText(
+    "Hashlist audit job created for " + targetEntries.length + " targets:"
+  );
+
+  const detail = jobs.locator(".job-detail");
+  const status = detail.locator(".detail-pair").filter({ hasText: "Status" });
+  await expect(status).toContainText("completed", { timeout: 60_000 });
+  await expect(detail.getByText("Targets" + targetEntries.length, { exact: true })).toBeVisible();
+  await expect(detail.locator(".detail-pair").filter({ hasText: "Matched targets" }))
+    .toContainText(String(targetEntries.length));
+});
+
 test("Astro completes a real Python multi-target hashlist audit", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
