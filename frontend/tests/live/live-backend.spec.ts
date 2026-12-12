@@ -576,6 +576,45 @@ test("Astro identifies a real digest and calculates raw and salted SHA-256 diges
   await verifySaltedDigest(page);
 });
 
+async function verifyBenchmarkBoundaries(page: Page, backend: "python" | "rust") {
+  const endpoint = backend === "python" ? "/benchmark" : "/api/v1/benchmark";
+  const result = await page.evaluate(async (path) => {
+    const send = async (payload) => {
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      return { status: response.status, body: await response.json().catch(() => ({})) };
+    };
+    const eightAlgorithms = ["md4", "md5", "ntlm", "sha1", "sha224", "sha256", "sha384", "sha512"];
+    const valid = await send({ algorithms: eightAlgorithms, seconds: 0.05 });
+    const invalid = [];
+    for (const payload of [
+      { algorithms: [], seconds: 0.05 },
+      { algorithms: Array(9).fill("md5"), seconds: 0.05 },
+      { algorithms: ["not-a-real-hash"], seconds: 0.05 },
+      { algorithms: ["sha256_pass_salt"], seconds: 0.05 },
+      { algorithms: ["bcrypt"], seconds: 0.05 },
+      { algorithms: ["sha256"], seconds: 0.049 },
+      { algorithms: ["sha256"], seconds: 2.001 }
+    ]) {
+      const response = await send(payload);
+      invalid.push(response.status);
+    }
+    return { valid, invalid };
+  }, endpoint);
+
+  expect(result.valid.status).toBe(200);
+  expect(result.valid.body.count).toBe(8);
+  expect(result.valid.body.results).toHaveLength(8);
+  expect(result.valid.body.audit_saved).toBe(false);
+  expect(result.valid.body.results.map((row) => row.algorithm)).toEqual([
+    "md4", "md5", "ntlm", "sha1", "sha224", "sha256", "sha384", "sha512"
+  ]);
+  expect(result.invalid).toEqual(Array(7).fill(400));
+}
+
 async function verifyMutationAndBenchmark(page: Page, backend: "python" | "rust", port: number) {
   await forwardApiToBackend(page, port, backend === "python");
   await page.goto("/");
@@ -625,6 +664,7 @@ async function verifyMutationAndBenchmark(page: Page, backend: "python" | "rust"
   expect(benchmark.results[0].candidates).toBeGreaterThan(0);
   await expect(page.locator(".benchmark-results")).toContainText("SHA-256");
   await expect(page.getByRole("status").filter({ hasText: "Results were not saved to audit history" })).toBeVisible();
+  await verifyBenchmarkBoundaries(page, backend);
 }
 
 test("Astro runs real mutation and a non-persistent digest benchmark with Python", async ({ page }) => {
