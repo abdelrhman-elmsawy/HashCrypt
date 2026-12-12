@@ -1378,7 +1378,7 @@ else:
 
     @app.route("/api/v1/identify", methods=["POST"])
     def api_v1_identify():
-        """Return the versioned, backend-neutral raw-digest identification shape."""
+        """Identify raw digests and structurally recognized Python hash signatures."""
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             return jsonify(api_version=1, error="JSON object required"), 400
@@ -1388,18 +1388,61 @@ else:
         value = value.strip()
         if not value or len(value) > 512 or not value.isprintable():
             return jsonify(api_version=1, error="hash must be printable and contain 1 to 512 characters"), 400
-        if not re.fullmatch(r"[0-9a-fA-F]+", value):
-            return jsonify(api_version=1, error="v1 identification currently accepts raw hexadecimal digests only"), 400
-        # Keep this candidate ordering identical to Rust's identify_hash().
-        candidates_by_length = {
-            32: ["md5", "ntlm", "md4"],
-            40: ["sha1", "ripemd160"],
-            56: ["sha224", "sha512_224", "sha3_224"],
-            64: ["sha256", "sha512_256", "sha3_256", "blake2s"],
-            96: ["sha384", "sha3_384"],
-            128: ["sha512", "sha3_512", "blake2b"],
-        }
-        candidates = candidates_by_length.get(len(value), [])
+        if re.fullmatch(r"[0-9a-fA-F]+", value):
+            # Keep raw-digest candidate ordering identical to Rust's identify_hash().
+            candidates_by_length = {
+                32: ["md5", "ntlm", "md4"],
+                40: ["sha1", "ripemd160"],
+                56: ["sha224", "sha512_224", "sha3_224"],
+                64: ["sha256", "sha512_256", "sha3_256", "blake2s"],
+                96: ["sha384", "sha3_384"],
+                128: ["sha512", "sha3_512", "blake2b"],
+            }
+            candidates = candidates_by_length.get(len(value), [])
+        else:
+            # Preserve the legacy Flask identifier's high-confidence structured
+            # signatures in Astro without treating weak length/charset heuristics
+            # as a format match. Each result maps to a format exposed by the
+            # Python catalog; Rust intentionally remains raw-hex-only for now.
+            structured_formats = {
+                "bcrypt": "bcrypt",
+                "phpass": "phpass",
+                "MD5 crypt (md5crypt, Unix $1$)": "md5crypt",
+                "SHA-256 crypt (Unix $5$)": "sha256crypt",
+                "SHA-512 crypt (Unix $6$)": "sha512crypt",
+                "MD5 crypt (APR1, Apache)": "apr1",
+                "yescrypt": "yescrypt",
+                "PBKDF2-SHA1": "pbkdf2_sha1",
+                "PBKDF2-SHA256": "pbkdf2_sha256",
+                "PBKDF2-SHA512": "pbkdf2_sha512",
+                "Django PBKDF2-SHA256": "django_pbkdf2_sha256",
+                "Django PBKDF2-SHA1": "django_pbkdf2_sha1",
+                "Django SHA-1": "django_sha1",
+                "Joomla salted MD5": "joomla_md5",
+                "scrypt": "scrypt",
+                "Argon2 (id|i|d)": "argon2",
+                "Drupal 7": "drupal7",
+                "ASP.NET Identity V3": "aspnet_identity_v3",
+                "NetNTLMv1": "netntlmv1",
+                "NetNTLMv2": "netntlmv2",
+                "WPA PMKID (22000)": "wpa_pmkid",
+                "WPA EAPOL (22000)": "wpa_eapol",
+                "Kerberos 5 TGS-REP": "krb5tgs",
+                "Kerberos 5 AS-REP": "krb5asrep",
+                "MySQL 4.1+": "mysql41",
+                "MS Cache 2 (DCC2)": "ms_cache2",
+                "SCRAM-SHA-256": "scram_sha256",
+                "NTLM hash pair": "ntlm_hash_pair",
+                "NTLM (hashcat $NT$ form)": "ntlm",
+            }
+            analysis = identifier.analyze_hash(value)
+            matched_format = structured_formats.get(analysis.best)
+            if matched_format is None:
+                return jsonify(
+                    api_version=1,
+                    error="hash does not match a supported raw digest or recognized Python signature",
+                ), 400
+            candidates = [matched_format]
         return jsonify(
             input=value,
             candidates=candidates,
