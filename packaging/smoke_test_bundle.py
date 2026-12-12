@@ -424,6 +424,96 @@ def main() -> int:
                         or checkpoint_state.get("algorithm") != "md5"):
                     fail("saved Python checkpoint did not survive packaged restart validation", restarted)
 
+            def expect_checkpoint_rejected(request, expected_reason: str, label: str) -> None:
+                try:
+                    with urllib.request.urlopen(request, timeout=10) as response:
+                        fail(f"{label} unexpectedly returned HTTP {response.status}", restarted)
+                except urllib.error.HTTPError as error:
+                    try:
+                        payload = json.loads(error.read().decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        fail(f"{label} returned a non-JSON rejection", restarted)
+                    if error.code != 409 or expected_reason not in payload.get("error", ""):
+                        fail(
+                            f"{label} returned HTTP {error.code} with unexpected body {payload!r}",
+                            restarted,
+                        )
+
+            checkpoint_status_url = url + "api/v1/session/checkpoint"
+            checkpoint_resume_request = urllib.request.Request(
+                url + "resume-checkpoint", data=b"", method="POST",
+            )
+
+            # A missing original candidate source must make the checkpoint
+            # unavailable and must never start a replacement search.
+            missing_wordlist = checkpoint_wordlist.with_name(
+                checkpoint_wordlist.name + ".temporarily-missing"
+            )
+            checkpoint_wordlist.rename(missing_wordlist)
+            try:
+                expect_checkpoint_rejected(
+                    checkpoint_status_url,
+                    "wordlist is missing or has changed since the checkpoint",
+                    "missing-wordlist checkpoint inspection",
+                )
+                expect_checkpoint_rejected(
+                    checkpoint_resume_request,
+                    "wordlist is missing or has changed since the checkpoint",
+                    "missing-wordlist checkpoint resume",
+                )
+            finally:
+                missing_wordlist.rename(checkpoint_wordlist)
+
+            # A normal content edit changes the saved file signature. Restore
+            # the original bytes and mtime so the same checkpoint can be
+            # validated and resumed after this negative test.
+            original_wordlist_bytes = checkpoint_wordlist.read_bytes()
+            checkpoint_wordlist.write_bytes(b"changed-candidate-input\n")
+            try:
+                expect_checkpoint_rejected(
+                    checkpoint_status_url,
+                    "wordlist is missing or has changed since the checkpoint",
+                    "changed-wordlist checkpoint inspection",
+                )
+                expect_checkpoint_rejected(
+                    checkpoint_resume_request,
+                    "wordlist is missing or has changed since the checkpoint",
+                    "changed-wordlist checkpoint resume",
+                )
+            finally:
+                checkpoint_wordlist.write_bytes(original_wordlist_bytes)
+                restored_stat = checkpoint_wordlist.stat()
+                os.utime(
+                    checkpoint_wordlist,
+                    ns=(restored_stat.st_atime_ns, checkpoint_stat.st_mtime_ns),
+                )
+
+            with urllib.request.urlopen(checkpoint_status_url, timeout=10) as response:
+                restored_status = json.loads(response.read().decode("utf-8"))
+                if response.status != 200 or restored_status.get("checkpoint", {}).get("available") is not True:
+                    fail("restoring the original wordlist did not restore checkpoint availability", restarted)
+
+            # Malformed progress metadata is rejected without consuming the
+            # persisted checkpoint; re-seed the valid snapshot afterwards.
+            invalid_metadata_payload = dict(checkpoint_seed_payload)
+            invalid_metadata_payload["candidate_index"] = 2
+            checkpoint.save_checkpoint(str(checkpoint_path), invalid_metadata_payload)
+            expect_checkpoint_rejected(
+                checkpoint_status_url,
+                "checkpoint candidate offset is outside the wordlist",
+                "invalid candidate-offset checkpoint inspection",
+            )
+            expect_checkpoint_rejected(
+                checkpoint_resume_request,
+                "checkpoint candidate offset is outside the wordlist",
+                "invalid candidate-offset checkpoint resume",
+            )
+            checkpoint.save_checkpoint(str(checkpoint_path), checkpoint_seed_payload)
+            with urllib.request.urlopen(checkpoint_status_url, timeout=10) as response:
+                restored_metadata = json.loads(response.read().decode("utf-8"))
+                if response.status != 200 or restored_metadata.get("checkpoint", {}).get("available") is not True:
+                    fail("restoring valid checkpoint metadata did not restore checkpoint availability", restarted)
+
             resume_checkpoint = urllib.request.Request(
                 url + "resume-checkpoint",
                 data=b"",
