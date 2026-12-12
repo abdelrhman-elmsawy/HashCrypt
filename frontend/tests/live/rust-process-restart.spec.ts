@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -224,6 +225,183 @@ test("Rust job checkpoint survives a full process restart and resumes from the p
     expect(finalStatus?.status).toBe("completed");
     expect(finalStatus?.matched).toBe(true);
     expect(finalStatus?.matched_candidate).toBe(secret);
+    expect(finalStatus?.next_index).toBe(candidates.length);
+  } finally {
+    await stopProcess(server).catch(() => undefined);
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test("Rust salted mixed-hashlist checkpoint survives restart and resumes both salt placements", async () => {
+  test.skip(process.platform !== "linux", "the live backend process-restart check uses the Linux CI binary");
+  test.setTimeout(180_000);
+  const binary = resolve(process.cwd(), "../rust/target/debug/hashcrypt-rs");
+  expect(existsSync(binary), "Rust CI build should produce rust/target/debug/hashcrypt-rs").toBe(true);
+
+  const dataDir = mkdtempSync(join(tmpdir(), "hashcrypt-rust-salted-hashlist-restart-"));
+  const port = await freePort();
+  const baseUrl = "http://127.0.0.1:" + port;
+  const salt = "restart-salted-hashlist-pepper";
+  const appendDigest = createHash("sha256").update(secret + salt).digest("hex");
+  const prependDigest = createHash("sha256").update(salt + secret).digest("hex");
+  const hashlistContent = [
+    "sha256_pass_salt:" + salt + ":" + appendDigest,
+    "sha256_salt_pass:" + salt + ":" + prependDigest
+  ].join("\n") + "\n";
+  const candidates = [
+    ...Array.from({ length: 160_000 }, (_, index) =>
+      "wrong-candidate-" + String(index).padStart(6, "0")
+    ),
+    secret
+  ];
+  const candidateContent = candidates.join("\n") + "\n";
+
+  const start = () => spawn(binary, ["serve", "--bind", "127.0.0.1:" + port], {
+    cwd: resolve(process.cwd(), ".."),
+    env: { ...process.env, HASHCRYPT_DATA_DIR: dataDir },
+    stdio: "ignore",
+  });
+
+  let server = start();
+  try {
+    await waitForHealth(server, baseUrl);
+
+    const hashlistUpload = await jsonRequest(baseUrl, "/api/v1/wordlists", "POST", {
+      name: "salted-targets.txt",
+      content: hashlistContent,
+    });
+    expect(hashlistUpload.status).toBe(201);
+    expect(hashlistUpload.data.api_version).toBe(1);
+    expect(typeof hashlistUpload.data.id).toBe("string");
+
+    const candidateUpload = await jsonRequest(baseUrl, "/api/v1/wordlists", "POST", {
+      name: "salted-candidates.txt",
+      content: candidateContent,
+    });
+    expect(candidateUpload.status).toBe(201);
+    expect(candidateUpload.data.api_version).toBe(1);
+    expect(candidateUpload.data.entries).toBe(candidates.length);
+
+    const created = await jsonRequest(baseUrl, "/api/v1/jobs/hashlist", "POST", {
+      hashlist_wordlist_id: hashlistUpload.data.id,
+      wordlist_id: candidateUpload.data.id,
+    });
+    expect(created.status).toBe(200);
+    expect(created.data.api_version).toBe(1);
+    expect(created.data.backend).toBe("rust");
+    const originalJobId = created.data.id;
+    expect(typeof originalJobId).toBe("string");
+    expect(created.data.target_count).toBe(2);
+
+    const paused = await jsonRequest(
+      baseUrl,
+      "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/pause",
+      "POST",
+    );
+    expect(paused.status).toBe(200);
+    expect(paused.data.status).toBe("paused");
+
+    const checkpointBeforeRestart = await jsonRequest(
+      baseUrl,
+      "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint",
+    );
+    expect(checkpointBeforeRestart.status).toBe(200);
+    const savedCheckpoint = checkpointBeforeRestart.data.checkpoint;
+    expect(savedCheckpoint.algorithm).toBe("hashlist");
+    expect(savedCheckpoint.total_candidates).toBe(candidates.length);
+    expect(savedCheckpoint.candidate_fingerprint).toMatch(/^[a-f0-9]{64}$/i);
+    expect(savedCheckpoint.next_index).toBeLessThan(candidates.length);
+    expect(savedCheckpoint.hashlist.targets).toHaveLength(2);
+    expect(savedCheckpoint.hashlist.targets.map((item) => item.algorithm)).toEqual([
+      "sha256_pass_salt",
+      "sha256_salt_pass"
+    ]);
+    expect(savedCheckpoint.hashlist.matches).toEqual([]);
+
+    await stopProcess(server);
+    server = start();
+    await waitForHealth(server, baseUrl);
+
+    const persistedJobs = await jsonRequest(baseUrl, "/api/v1/jobs");
+    expect(persistedJobs.status).toBe(200);
+    const interruptedJob = persistedJobs.data.jobs.find((job) => job.id === originalJobId);
+    expect(interruptedJob).toBeTruthy();
+    expect(interruptedJob.status).toBe("interrupted");
+    expect(interruptedJob.target_count).toBe(2);
+    expect(interruptedJob.matched_count).toBe(0);
+
+    const persistedCheckpoint = await jsonRequest(
+      baseUrl,
+      "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint",
+    );
+    expect(persistedCheckpoint.status).toBe(200);
+    expect(persistedCheckpoint.data.checkpoint).toEqual(savedCheckpoint);
+
+    const duplicateTargetCheckpoint = {
+      ...savedCheckpoint,
+      hashlist: {
+        ...savedCheckpoint.hashlist,
+        targets: [
+          ...savedCheckpoint.hashlist.targets,
+          savedCheckpoint.hashlist.targets[0]
+        ]
+      }
+    };
+    const invalidTargetMetadata = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: duplicateTargetCheckpoint,
+      candidates,
+    });
+    expect(invalidTargetMetadata.status).toBe(400);
+    expect(invalidTargetMetadata.data.api_version).toBe(1);
+    expect(invalidTargetMetadata.data.error).toContain("canonical or contain duplicates");
+
+    const invalidCheckpointVersion = {
+      ...savedCheckpoint,
+      version: savedCheckpoint.version + 1,
+    };
+    const invalidVersionResume = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: invalidCheckpointVersion,
+      candidates,
+    });
+    expect(invalidVersionResume.status).toBe(400);
+    expect(invalidVersionResume.data.api_version).toBe(1);
+    expect(invalidVersionResume.data.error).toContain("version or progress metadata is invalid");
+
+    const checkpointAfterRejectedRequests = await jsonRequest(
+      baseUrl,
+      "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint",
+    );
+    expect(checkpointAfterRejectedRequests.status).toBe(200);
+    expect(checkpointAfterRejectedRequests.data.checkpoint).toEqual(savedCheckpoint);
+
+    const resumed = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: persistedCheckpoint.data.checkpoint,
+      candidates,
+    });
+    expect(resumed.status).toBe(200);
+    expect(resumed.data.api_version).toBe(1);
+    expect(resumed.data.backend).toBe("rust");
+    const resumedJobId = resumed.data.id;
+    expect(typeof resumedJobId).toBe("string");
+    expect(resumedJobId).not.toBe(originalJobId);
+
+    const deadline = Date.now() + 90_000;
+    let finalStatus: any = null;
+    while (Date.now() < deadline) {
+      const status = await jsonRequest(
+        baseUrl,
+        "/api/v1/jobs/" + encodeURIComponent(resumedJobId),
+      );
+      expect(status.status).toBe(200);
+      finalStatus = status.data;
+      if (["completed", "failed", "cancelled"].includes(finalStatus.status)) break;
+      await pause(100);
+    }
+    expect(finalStatus?.status).toBe("completed");
+    expect(finalStatus?.matched).toBe(true);
+    expect(finalStatus?.target_count).toBe(2);
+    expect(finalStatus?.matched_count).toBe(2);
     expect(finalStatus?.next_index).toBe(candidates.length);
   } finally {
     await stopProcess(server).catch(() => undefined);
