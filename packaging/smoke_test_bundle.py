@@ -614,11 +614,20 @@ def main() -> int:
                 "WHERE target_hash = ? AND user_note IS NULL",
                 (target,),
             ).fetchone()
+            try:
+                resumed_wordlist_matches = (
+                    resumed_stored is not None
+                    and isinstance(resumed_stored[3], str)
+                    and os.path.samefile(resumed_stored[3], checkpoint_wordlist)
+                )
+            except OSError:
+                resumed_wordlist_matches = False
             if (resumed_stored is None or resumed_stored[0] != 1
                     or resumed_stored[1] is not None or resumed_stored[2] != "dictionary"
-                    or resumed_stored[3] != str(checkpoint_wordlist)):
+                    or not resumed_wordlist_matches):
                 raise SystemExit(
-                    "restart-resumed dashboard audit record was not safely persisted"
+                    "restart-resumed dashboard audit record was not safely persisted: "
+                    f"{resumed_stored!r}"
                 )
             encrypted_stored = connection.execute(
                 "SELECT found, plaintext, plaintext_encrypted, user_note "
