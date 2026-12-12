@@ -156,6 +156,51 @@ test("Rust job checkpoint survives a full process restart and resumes from the p
     expect(persistedCheckpoint.status).toBe(200);
     expect(persistedCheckpoint.data.checkpoint).toEqual(savedCheckpoint);
 
+    const changedCandidates = [...candidates];
+    changedCandidates[0] = changedCandidates[0] + "-changed";
+    const changedListResume = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: savedCheckpoint,
+      candidates: changedCandidates,
+    });
+    expect(changedListResume.status).toBe(400);
+    expect(changedListResume.data.api_version).toBe(1);
+    expect(changedListResume.data.error).toContain("does not match the supplied ordered candidate list");
+
+    const missingCandidateResume = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: savedCheckpoint,
+      candidates: candidates.slice(0, -1),
+    });
+    expect(missingCandidateResume.status).toBe(400);
+    expect(missingCandidateResume.data.api_version).toBe(1);
+
+    const outOfRangeCheckpoint = {
+      ...savedCheckpoint,
+      next_index: savedCheckpoint.total_candidates + 1,
+    };
+    const outOfRangeResume = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: outOfRangeCheckpoint,
+      candidates,
+    });
+    expect(outOfRangeResume.status).toBe(400);
+    expect(outOfRangeResume.data.error).toContain("progress metadata is invalid");
+
+    const inconsistentAttemptsCheckpoint = {
+      ...savedCheckpoint,
+      attempts: savedCheckpoint.attempts + 1,
+    };
+    const inconsistentAttemptsResume = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: inconsistentAttemptsCheckpoint,
+      candidates,
+    });
+    expect(inconsistentAttemptsResume.status).toBe(400);
+    expect(inconsistentAttemptsResume.data.error).toContain("progress metadata is invalid");
+
+    const checkpointAfterRejectedRequests = await jsonRequest(
+      baseUrl, "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint",
+    );
+    expect(checkpointAfterRejectedRequests.status).toBe(200);
+    expect(checkpointAfterRejectedRequests.data.checkpoint).toEqual(savedCheckpoint);
+
     const resumed = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
       checkpoint: persistedCheckpoint.data.checkpoint,
       candidates,
