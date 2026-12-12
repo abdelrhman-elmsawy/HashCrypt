@@ -65,8 +65,33 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   const exported = await exportResponse.text();
   if (expectedPlaintext) expect(exported).toContain(expectedPlaintext);
   else expect(exported).not.toContain("dragon");
+
+  await expect(history.getByRole("button", { name: "Clear history" })).toBeDisabled();
+  const csvDownloadPromise = page.waitForEvent("download");
+  await history.getByRole("button", { name: "Export CSV" }).click();
+  const csvDownload = await csvDownloadPromise;
+  const csvStream = await csvDownload.createReadStream();
+  let csv = "";
+  for await (const chunk of csvStream) csv += chunk.toString("utf8");
+  expect(csv).toContain(digest);
+  if (expectedPlaintext) expect(csv).toContain(expectedPlaintext);
+  else expect(csv).not.toContain("dragon");
+
   await history.getByRole("button", { name: "Lock history" }).click();
   await expect(history.getByText("Locked", { exact: true })).toBeVisible();
+  const clearButton = history.getByRole("button", { name: "Clear history" });
+  await expect(clearButton).toBeEnabled();
+  const clearResponsePromise = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/history/clear") && response.request().method() === "POST"
+  );
+  page.once("dialog", (dialog) => dialog.accept());
+  await clearButton.click();
+  const clearResponse = await clearResponsePromise;
+  expect(clearResponse.status()).toBe(200);
+  const clearResult = await clearResponse.json();
+  expect(clearResult.sessions_deleted).toBeGreaterThanOrEqual(1);
+  await expect(history.getByRole("status")).toContainText("Cleared");
+  await expect(history.locator(".history-table")).toHaveCount(0);
 }
 
 test("Astro identifies a real digest and calculates a real SHA-256 digest with Python", async ({ page }) => {
