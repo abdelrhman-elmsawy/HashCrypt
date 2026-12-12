@@ -598,16 +598,28 @@ def main() -> int:
             session_count = connection.execute(
                 "SELECT COUNT(*) FROM crack_sessions"
             ).fetchone()[0]
-            if session_count != 2:
+            if session_count != 3:
                 raise SystemExit(
-                    f"portable audit database should retain exactly two smoke records, found {session_count}"
+                    f"portable audit database should retain the CLI, resumed-dashboard, and encrypted smoke records; found {session_count}"
                 )
             stored = connection.execute(
-                "SELECT found, plaintext, user_note FROM crack_sessions WHERE target_hash = ?",
-                (target,),
+                "SELECT found, plaintext, user_note FROM crack_sessions "
+                "WHERE target_hash = ? AND user_note = ?",
+                (target, "portable-smoke"),
             ).fetchone()
             if stored is None or stored[0] != 1 or stored[1] is not None or stored[2] != "portable-smoke":
-                raise SystemExit("portable audit record persistence or default plaintext redaction failed")
+                raise SystemExit("portable CLI audit record persistence or default plaintext redaction failed")
+            resumed_stored = connection.execute(
+                "SELECT found, plaintext, method, wordlist FROM crack_sessions "
+                "WHERE target_hash = ? AND user_note IS NULL",
+                (target,),
+            ).fetchone()
+            if (resumed_stored is None or resumed_stored[0] != 1
+                    or resumed_stored[1] is not None or resumed_stored[2] != "dictionary"
+                    or resumed_stored[3] != str(checkpoint_wordlist)):
+                raise SystemExit(
+                    "restart-resumed dashboard audit record was not safely persisted"
+                )
             encrypted_stored = connection.execute(
                 "SELECT found, plaintext, plaintext_encrypted, user_note "
                 "FROM crack_sessions WHERE target_hash = ?",
