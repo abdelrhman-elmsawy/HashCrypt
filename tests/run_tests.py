@@ -4635,6 +4635,35 @@ def t_dashboard_input_uploads():
         os.environ["HASHCRYPT_DATA_DIR"] = os.path.join(directory, "app-data")
         client = webapp.app.test_client()
         origin = {"Origin": "http://localhost"}
+
+        def wait_for_python_session(timeout=15.0, cleanup_timeout=10.0):
+            """Wait for a session to finish; stop timed-out work to isolate later checks."""
+            terminal_states = {"completed", "cancelled", "failed", "aborted", "error", "idle"}
+
+            def read_session():
+                response = client.get("/api/v1/session", headers=origin)
+                payload = response.get_json(silent=True) or {}
+                return payload.get("session", {})
+
+            deadline = time.monotonic() + timeout
+            session = {}
+            while time.monotonic() < deadline:
+                session = read_session()
+                if session.get("status") in terminal_states:
+                    return session
+                time.sleep(0.05)
+
+            # A slow CI worker must not leave the shared dashboard job active and
+            # make the following hashlist assertions fail with a secondary 409.
+            client.post("/stop", headers=origin)
+            cleanup_deadline = time.monotonic() + cleanup_timeout
+            while time.monotonic() < cleanup_deadline:
+                session = read_session()
+                if session.get("status") in terminal_states:
+                    break
+                time.sleep(0.05)
+            return session
+
         try:
             wordlist_payload = b"alpha\nbeta\ngamma\n"
             response = client.post(
@@ -4805,13 +4834,7 @@ def t_dashboard_input_uploads():
                     headers=origin,
                 )
                 started_payload = started.get_json() or {}
-                deadline = time.monotonic() + 3
-                live_session = {}
-                while time.monotonic() < deadline:
-                    live_session = (client.get("/api/v1/session", headers=origin).get_json() or {}).get("session", {})
-                    if live_session.get("status") == "completed":
-                        break
-                    time.sleep(0.02)
+                live_session = wait_for_python_session()
                 check("v1 Python session starts from an opaque trusted wordlist id",
                       started.status_code == 202
                       and started_payload.get("api_version") == 1
@@ -4857,13 +4880,7 @@ def t_dashboard_input_uploads():
                     headers=origin,
                 )
                 hashlist_payload = hashlist_started.get_json() or {}
-                deadline = time.monotonic() + 3
-                hashlist_session = {}
-                while time.monotonic() < deadline:
-                    hashlist_session = (client.get("/api/v1/session", headers=origin).get_json() or {}).get("session", {})
-                    if hashlist_session.get("status") == "completed":
-                        break
-                    time.sleep(0.02)
+                hashlist_session = wait_for_python_session()
                 check("v1 Python hashlist session starts from two opaque saved ids",
                       hashlist_saved_response.status_code == 201
                       and hashlist_started.status_code == 202
@@ -4931,14 +4948,7 @@ def t_dashboard_input_uploads():
                     headers=origin,
                 )
                 salted_payload = salted_start.get_json() or {}
-                deadline = time.monotonic() + 3
-                salted_session = {}
-                while time.monotonic() < deadline:
-                    salted_session = (client.get(
-                        "/api/v1/session", headers=origin).get_json() or {}).get("session", {})
-                    if salted_session.get("status") == "completed":
-                        break
-                    time.sleep(0.02)
+                salted_session = wait_for_python_session()
                 check("v1 Python hashlist session supports a single-format salted target list",
                       salted_hashlist_response.status_code == 201
                       and salted_start.status_code == 202
