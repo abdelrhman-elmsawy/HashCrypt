@@ -136,13 +136,16 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
 
 async function verifyRustHistoryClearActiveGuard(page: Page) {
   const result = await page.evaluate(async () => {
-    const candidates = Array.from({ length: 128 }, (_, index) => `history-clear-guard-${index}`);
+    const candidates = Array.from(
+      { length: 250_000 },
+      (_, index) => `history-clear-guard-${index}-${"x".repeat(160)}`
+    );
     const startResponse = await fetch("/api/v1/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        algorithm: "bcrypt",
-        target: "$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234",
+        algorithm: "sha512",
+        target: "0".repeat(128),
         candidates
       })
     });
