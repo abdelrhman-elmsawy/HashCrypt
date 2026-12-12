@@ -3973,7 +3973,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let status = job_status(Path(created.id.clone())).await.unwrap().0.status;
-            if matches!(status.as_str(), "completed" | "failed" | "cancelled") {
+            if matches!(status, JobStatus::Completed | JobStatus::Failed | JobStatus::Cancelled) {
                 break;
             }
             assert!(
@@ -4040,7 +4040,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             let status = job_status(Path(created.id.clone())).await.unwrap().0.status;
-            if matches!(status.as_str(), "completed" | "failed" | "cancelled") {
+            if matches!(status, JobStatus::Completed | JobStatus::Failed | JobStatus::Cancelled) {
                 break;
             }
             assert!(
