@@ -2010,24 +2010,28 @@ def t_webapp():
               and invalid_payload.get("api_version") == 1
               and isinstance(invalid_payload.get("error"), str))
     structured_identification_cases = (
-        ("$y$j9T$salt$" + "a" * 43, "yescrypt"),
-        ("$apr1$salt$" + "a" * 22, "apr1"),
-        ("SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:a2V5", "scram_sha256"),
-        ("$DCC2$10240#tom#domain#e4e938d12fe5974dc42a90120bd9c90f", "ms_cache2"),
-        ("*" + "A" * 40, "mysql41"),
-        ("a" * 32 + ":" + "b" * 32, "ntlm_hash_pair"),
-        ("$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234", "bcrypt"),
+        ("$y$j9T$salt$" + "a" * 43, ["yescrypt"], False),
+        ("$apr1$salt$" + "a" * 22, ["apr1"], False),
+        ("SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:a2V5", ["scram_sha256"], False),
+        ("$DCC2$10240#tom#domain#e4e938d12fe5974dc42a90120bd9c90f", ["ms_cache2"], False),
+        ("*" + "A" * 40, ["mysql41"], False),
+        ("a" * 32 + ":" + "b" * 32, ["ntlm_hash_pair"], False),
+        ("$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234", ["bcrypt"], False),
+        ("$lm$" + "a" * 32, ["lm"], False),
+        ("$NT$" + "a" * 32, ["ntlm"], False),
+        ("$pbkdf2$10000$c2FsdA==$aGFzaA==",
+         ["pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512"], True),
     )
-    for structured_hash, expected_format in structured_identification_cases:
+    for structured_hash, expected_candidates, expected_ambiguous in structured_identification_cases:
         structured_response = client.post(
             "/api/v1/identify", json={"hash": structured_hash},
         )
         structured_payload = structured_response.get_json(silent=True) or {}
-        check(f"v1 identify recognizes structured Python signature {expected_format}",
+        check(f"v1 identify recognizes structured Python signature {expected_candidates[0]}",
               structured_response.status_code == 200
               and structured_payload.get("input") == structured_hash
-              and structured_payload.get("candidates") == [expected_format]
-              and structured_payload.get("ambiguous") is False
+              and structured_payload.get("candidates") == expected_candidates
+              and structured_payload.get("ambiguous") is expected_ambiguous
               and set(structured_payload) == {"input", "candidates", "ambiguous"},
               str(structured_payload))
     invalid_v1_response = client.post("/api/v1/identify", json={"hash": "not-a-digest"})
