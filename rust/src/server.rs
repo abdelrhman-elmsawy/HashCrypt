@@ -390,6 +390,9 @@ struct JobRecord {
     pending_targets: Arc<Vec<hashcrypt_rs::HashTarget>>,
     matches: Vec<hashcrypt_rs::HashMatch>,
     status: JobStatus,
+    // A terminal state remains active for History-clear purposes until its
+    // final async-job snapshot and audit event are committed atomically.
+    persistence_pending: bool,
     error: Option<String>,
 }
 
@@ -401,7 +404,8 @@ fn is_active_job_status(status: JobStatus) -> bool {
 }
 
 fn has_active_jobs(jobs: &HashMap<String, JobRecord>) -> bool {
-    jobs.values().any(|job| is_active_job_status(job.status))
+    jobs.values()
+        .any(|job| job.persistence_pending || is_active_job_status(job.status))
 }
 
 fn job_status_name(status: JobStatus) -> &'static str {
@@ -846,6 +850,11 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
         let store = job_store().lock().await;
         store.get(&id).cloned().unwrap_or(job)
     };
+    let persisted_status = job.status.clone();
+    let terminal_write = matches!(
+        &persisted_status,
+        JobStatus::Completed | JobStatus::Cancelled | JobStatus::Failed
+    );
     let mut checkpoint = checkpoint_for_job(&job)?;
     // Never persist a recovered candidate in the job database. The live API
     // can still return it to the local caller while the process is running.
@@ -860,11 +869,12 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
         JobStatus::Cancelled => "cancelled",
         JobStatus::Failed => "failed",
     };
+    let persist_id = id.clone();
     tokio::task::spawn_blocking(move || {
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
         crate::db::save_job_snapshot_with_audit(
             &connection,
-            &id,
+            &persist_id,
             status,
             &job.algorithm,
             &job.target,
@@ -879,7 +889,19 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
         .map_err(|error| error.to_string())
     })
     .await
-    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())??;
+
+    // History clear treats a terminal job with an uncommitted audit row as
+    // active. Release that guard only after the snapshot + audit event commit.
+    if terminal_write {
+        let mut store = job_store().lock().await;
+        if let Some(current) = store.get_mut(&id) {
+            if current.status == persisted_status {
+                current.persistence_pending = false;
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, String)> {
@@ -1697,6 +1719,7 @@ async fn run_job(id: String) {
                         || (!job.targets.is_empty() && job.pending_targets.is_empty())
                     {
                         job.status = JobStatus::Completed;
+                        job.persistence_pending = true;
                         let snapshot = job.clone();
                         drop(store);
                         let _ = persist_job_snapshot(id.clone(), snapshot).await;
@@ -1755,6 +1778,7 @@ async fn run_job(id: String) {
                                 item.candidate_index = index;
                                 job.matched = Some(item);
                                 job.status = JobStatus::Completed;
+                                job.persistence_pending = true;
                             }
                         } else {
                             if !found.is_empty() {
@@ -1780,15 +1804,18 @@ async fn run_job(id: String) {
                             }
                             if job.pending_targets.is_empty() {
                                 job.status = JobStatus::Completed;
+                                job.persistence_pending = true;
                             }
                         }
                         if job.next_index >= job.candidates.len() {
                             job.status = JobStatus::Completed;
+                            job.persistence_pending = true;
                         }
                     }
                     Err(error) => {
                         job.error = Some(error);
                         job.status = JobStatus::Failed;
+                        job.persistence_pending = true;
                     }
                 }
                 let finished = matches!(job.status, JobStatus::Completed | JobStatus::Failed);
@@ -1806,6 +1833,7 @@ async fn run_job(id: String) {
                         return;
                     };
                     job.status = JobStatus::Failed;
+                    job.persistence_pending = true;
                     job.error = Some(format!("checkpoint persistence failed: {error}"));
                     job.clone()
                 };
@@ -1826,6 +1854,7 @@ async fn run_job(id: String) {
                 };
                 job.error = Some("job exceeded the one-hour execution ceiling".to_string());
                 job.status = JobStatus::Failed;
+                job.persistence_pending = true;
                 job.clone()
             };
             if let Err(error) = persist_job_snapshot(id.clone(), snapshot).await {
@@ -1835,6 +1864,7 @@ async fn run_job(id: String) {
                         return;
                     };
                     job.status = JobStatus::Failed;
+                    job.persistence_pending = true;
                     job.error = Some(format!("checkpoint persistence failed: {error}"));
                     job.clone()
                 };
@@ -1881,10 +1911,11 @@ async fn insert_job(
     let mut store = job_store().lock().await;
     if store.len() >= 1000 {
         store.retain(|_, job| {
-            matches!(
-                job.status,
-                JobStatus::Queued | JobStatus::Running | JobStatus::Paused
-            )
+            job.persistence_pending
+                || matches!(
+                    job.status,
+                    JobStatus::Queued | JobStatus::Running | JobStatus::Paused
+                )
         });
     }
     if store.len() >= 1000 {
@@ -1918,6 +1949,7 @@ async fn insert_job(
         targets,
         matches,
         status: status.clone(),
+        persistence_pending: status == JobStatus::Completed,
         error: None,
     };
     store.insert(id.clone(), record.clone());
@@ -2072,7 +2104,8 @@ async fn control_job(
                 JobStatus::Queued | JobStatus::Running | JobStatus::Paused
             ) =>
         {
-            job.status = JobStatus::Cancelled
+            job.status = JobStatus::Cancelled;
+            job.persistence_pending = true;
         }
         _ => {
             return Err((
@@ -3867,6 +3900,7 @@ mod tests {
             pending_targets: Arc::new(Vec::new()),
             matches: Vec::new(),
             status: JobStatus::Paused,
+            persistence_pending: false,
             error: None,
         };
         let mut delayed = current.clone();
@@ -4062,6 +4096,81 @@ mod tests {
         );
         job_store().lock().await.remove(&created.id);
 
+        match previous {
+            Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
+            None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
+        }
+    }
+
+    #[tokio::test]
+    async fn terminal_audit_commit_remains_active_until_persisted() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let id = format!(
+            "terminal-pending-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let record = JobRecord {
+            algorithm: "sha256".to_string(),
+            target: hashcrypt_rs::digest_hex("sha256", b"not-found").unwrap(),
+            salt: None,
+            candidates: vec!["different-candidate".to_string()],
+            next_index: 1,
+            attempts: 1,
+            elapsed_sec: 0.01,
+            started_at: Instant::now(),
+            attempts_at_start: 0,
+            matched: None,
+            targets: Vec::new(),
+            pending_targets: Arc::new(Vec::new()),
+            matches: Vec::new(),
+            status: JobStatus::Completed,
+            persistence_pending: true,
+            error: None,
+        };
+        job_store().lock().await.insert(id.clone(), record.clone());
+
+        let mut pending = HashMap::new();
+        pending.insert(id.clone(), record.clone());
+        assert!(
+            has_active_jobs(&pending),
+            "terminal state with an uncommitted audit event must block History clear"
+        );
+
+        persist_job_snapshot(id.clone(), record).await.unwrap();
+        let persisted_record = job_store().lock().await.get(&id).cloned().unwrap();
+        assert!(
+            !persisted_record.persistence_pending,
+            "successful terminal snapshot transaction must release the History-clear guard"
+        );
+        let mut committed = HashMap::new();
+        committed.insert(id.clone(), persisted_record);
+        assert!(
+            !has_active_jobs(&committed),
+            "History clear may proceed after the terminal audit commit"
+        );
+
+        {
+            let connection = crate::db::open(None).unwrap();
+            let audit_rows: i64 = connection
+                .query_row("SELECT COUNT(*) FROM crack_sessions", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(audit_rows, 1, "terminal snapshot must write its audit row");
+            let (deleted, _) = crate::db::clear_history(&connection).unwrap();
+            assert_eq!(deleted, 1);
+            let remaining: i64 = connection
+                .query_row("SELECT COUNT(*) FROM crack_sessions", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(remaining, 0, "clear must remove the committed terminal audit row");
+        }
+
+        job_store().lock().await.remove(&id);
         match previous {
             Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
             None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
@@ -7159,6 +7268,7 @@ mod tests {
             pending_targets: Arc::new(Vec::new()),
             matches: Vec::new(),
             status: JobStatus::Running,
+            persistence_pending: false,
             error: None,
         };
         job_store().lock().await.insert(live_id.clone(), live_job);
