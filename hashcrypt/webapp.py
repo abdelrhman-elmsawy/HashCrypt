@@ -2958,6 +2958,10 @@ else:
     @app.route("/api/v1/history/clear", methods=["POST"])
     def api_v1_clear_history():
         """Clear audit rows and cached wordlist metadata when no job is active."""
+        # Keep the job lock through the database transaction. A new audit must
+        # either register first (and make this request return 409) or start only
+        # after the history clear has committed; checking and then unlocking
+        # before deletion permits a start/clear race that can erase fresh rows.
         with _job_lock:
             if _job.get("state") in ("starting", "running", "stopping", "paused"):
                 return jsonify(
@@ -2965,55 +2969,57 @@ else:
                     error="cannot clear audit history while an audit is active",
                 ), 409
 
-        db = None
-        try:
-            db = storage.AuditDB()
-            result = db.clear_history()
-        except Exception:
-            app.logger.exception("Versioned audit-history clear failed")
-            return jsonify(
-                api_version=1,
-                error="audit history could not be cleared",
-            ), 503
-        finally:
-            if db is not None:
-                try:
-                    db.close()
-                except Exception:
-                    app.logger.exception("Versioned audit-history database close failed")
-                    return jsonify(
-                        api_version=1,
-                        error="audit history could not be cleared",
-                    ), 503
+            db = None
+            try:
+                db = storage.AuditDB()
+                result = db.clear_history()
+            except Exception:
+                app.logger.exception("Versioned audit-history clear failed")
+                return jsonify(
+                    api_version=1,
+                    error="audit history could not be cleared",
+                ), 503
+            finally:
+                if db is not None:
+                    try:
+                        db.close()
+                    except Exception:
+                        app.logger.exception("Versioned audit-history database close failed")
+                        return jsonify(
+                            api_version=1,
+                            error="audit history could not be cleared",
+                        ), 503
 
-        response = jsonify(api_version=1, backend="python", **result)
-        response.cache_control.no_store = True
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        return response
+            response = jsonify(api_version=1, backend="python", **result)
+            response.cache_control.no_store = True
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            return response
 
 
     @app.route("/history/clear", methods=["POST"])
     def clear_history():
         """Clear audit rows and cached wordlist metadata when no job is active."""
+        # Serialize the complete check-and-delete operation with the same lock
+        # used when an audit registers its starting state.
         with _job_lock:
             if _job.get("state") in ("starting", "running", "stopping", "paused"):
                 return jsonify(error="cannot clear audit history while an audit is active"), 409
 
-        db = None
-        try:
-            db = storage.AuditDB()
-            result = db.clear_history()
-        except Exception:
-            app.logger.exception("Dashboard audit-history clear failed")
-            return jsonify(error="audit history could not be cleared"), 503
-        finally:
-            if db is not None:
-                try:
-                    db.close()
-                except Exception:
-                    app.logger.exception("Dashboard audit-history database close failed")
-                    return jsonify(error="audit history could not be cleared"), 503
-        return jsonify(ok=True, **result)
+            db = None
+            try:
+                db = storage.AuditDB()
+                result = db.clear_history()
+            except Exception:
+                app.logger.exception("Dashboard audit-history clear failed")
+                return jsonify(error="audit history could not be cleared"), 503
+            finally:
+                if db is not None:
+                    try:
+                        db.close()
+                    except Exception:
+                        app.logger.exception("Audit-history database close failed")
+                        return jsonify(error="audit history could not be cleared"), 503
+            return jsonify(ok=True, **result)
 
 
     @app.route("/history/export.json")

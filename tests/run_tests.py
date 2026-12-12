@@ -4574,6 +4574,108 @@ def t_dashboard_formats_and_clear_history():
             verify_v1_db.close()
             check("versioned clear-history API removes audit rows from SQLite",
                   v1_no_rows == [])
+
+            # Hold the database clear after it enters the critical section. A new
+            # session request must remain blocked until the clear commits; its
+            # audit row must then be written after the clear rather than erased.
+            original_clear_history = original_audit_db.clear_history
+            clear_entered = threading.Event()
+            release_clear = threading.Event()
+            start_finished = threading.Event()
+            clear_outcome = {}
+            start_outcome = {}
+            race_target = hashlib.sha256(b"a").hexdigest()
+
+            def blocking_clear_history(db_instance):
+                clear_entered.set()
+                if not release_clear.wait(5):
+                    raise RuntimeError("test did not release the blocked History clear")
+                return original_clear_history(db_instance)
+
+            def clear_worker():
+                with webapp.app.test_client() as worker_client:
+                    response = worker_client.post(
+                        "/api/v1/history/clear",
+                        base_url="http://127.0.0.1",
+                        headers=headers,
+                    )
+                    clear_outcome["status"] = response.status_code
+                    clear_outcome["payload"] = response.get_json() or {}
+
+            def start_worker():
+                with webapp.app.test_client() as worker_client:
+                    response = worker_client.post(
+                        "/api/v1/session/start",
+                        base_url="http://127.0.0.1",
+                        headers=headers,
+                        json={
+                            "hash": race_target,
+                            "algorithm": "sha256",
+                            "charset": "a",
+                            "min_length": 1,
+                            "max_length": 1,
+                            "max_candidates": 1,
+                            "threads": 1,
+                        },
+                    )
+                    start_outcome["status"] = response.status_code
+                    start_outcome["payload"] = response.get_json() or {}
+                start_finished.set()
+
+            original_audit_db.clear_history = blocking_clear_history
+            clear_thread = threading.Thread(target=clear_worker, daemon=True)
+            start_thread = threading.Thread(target=start_worker, daemon=True)
+            try:
+                clear_thread.start()
+                clear_entered_ok = clear_entered.wait(5)
+                if clear_entered_ok:
+                    start_thread.start()
+                    start_finished_during_clear = start_finished.wait(0.35)
+                else:
+                    start_finished_during_clear = True
+                release_clear.set()
+                clear_thread.join(5)
+                if start_thread.ident is not None:
+                    start_thread.join(5)
+
+                deadline = time.monotonic() + 5
+                race_rows = []
+                while time.monotonic() < deadline:
+                    race_db = original_audit_db(db_path)
+                    try:
+                        race_rows = race_db.history(limit=None)
+                    finally:
+                        race_db.close()
+                    if any(
+                        (row.get("target_hash") if isinstance(row, dict)
+                         else getattr(row, "target_hash", None)) == race_target
+                        for row in race_rows
+                    ):
+                        break
+                    time.sleep(0.02)
+
+                race_record_exists = any(
+                    (row.get("target_hash") if isinstance(row, dict)
+                     else getattr(row, "target_hash", None)) == race_target
+                    for row in race_rows
+                )
+                check(
+                    "versioned History clear serializes with a concurrently starting Python session",
+                    clear_entered_ok
+                    and not start_finished_during_clear
+                    and clear_outcome.get("status") == 200
+                    and start_outcome.get("status") == 202
+                    and race_record_exists,
+                    f"clear={clear_outcome!r}, start={start_outcome!r}, "
+                    f"start_during_clear={start_finished_during_clear}, row={race_record_exists}",
+                )
+            finally:
+                release_clear.set()
+                clear_thread.join(5)
+                if start_thread.ident is not None:
+                    start_thread.join(5)
+                original_audit_db.clear_history = original_clear_history
+
         finally:
             webapp.storage.AuditDB = original_audit_db
             webapp._job.clear()

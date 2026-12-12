@@ -1083,6 +1083,7 @@ async fn require_api_token(
 type JobStore = Arc<Mutex<HashMap<String, JobRecord>>>;
 static JOBS: OnceLock<JobStore> = OnceLock::new();
 static JOB_PERSIST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static JOB_LIFECYCLE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static NEXT_JOB_ID: AtomicU64 = AtomicU64::new(1);
 
 fn job_store() -> &'static JobStore {
@@ -1091,6 +1092,10 @@ fn job_store() -> &'static JobStore {
 
 fn job_persist_lock() -> &'static Mutex<()> {
     JOB_PERSIST_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn job_lifecycle_lock() -> &'static Mutex<()> {
+    JOB_LIFECYCLE_LOCK.get_or_init(|| Mutex::new(()))
 }
 
 fn canonical_job_algorithm(value: &str) -> Result<String, (StatusCode, String)> {
@@ -1851,6 +1856,9 @@ async fn insert_job(
     targets: Vec<hashcrypt_rs::HashTarget>,
     matches: Vec<hashcrypt_rs::HashMatch>,
 ) -> Result<JobCreatedResponse, (StatusCode, String)> {
+    // Share a lifecycle gate with history clearing. The gate is held until the
+    // initial durable snapshot is committed and the worker is registered.
+    let _lifecycle_guard = job_lifecycle_lock().lock().await;
     let epoch_nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
@@ -2323,6 +2331,10 @@ async fn api_v1_history_lock(
 
 async fn api_v1_clear_history(
 ) -> Result<(HeaderMap, Json<V1HistoryClearResponse>), (StatusCode, Json<ApiV1Error>)> {
+    // Serialize the active-job check and SQLite clear with job creation. Without
+    // this guard, a new job can register after the check but before its audit row
+    // is deleted, losing the row for a job that has just started.
+    let _lifecycle_guard = job_lifecycle_lock().lock().await;
     let active = {
         let jobs = job_store().lock().await;
         has_active_jobs(&jobs)
@@ -3912,6 +3924,123 @@ mod tests {
                 !is_active_job_status(status),
                 "{status:?} must not block history clearing"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn history_clear_serializes_before_job_creation() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let lifecycle_guard = job_lifecycle_lock().lock().await;
+        let clear_first = tokio::spawn(api_v1_clear_history());
+        tokio::task::yield_now().await;
+        let target = hashcrypt_rs::digest_hex("sha256", b"dragon").unwrap();
+        let create_after_clear = tokio::spawn(async move {
+            insert_job(
+                "sha256".to_string(),
+                target,
+                None,
+                vec!["dragon".to_string()],
+                0,
+                0,
+                None,
+                Vec::new(),
+                Vec::new(),
+            )
+            .await
+        });
+        tokio::task::yield_now().await;
+        drop(lifecycle_guard);
+
+        let cleared = clear_first.await.unwrap();
+        assert!(cleared.is_ok(), "clear-first ordering should commit successfully");
+        let created = create_after_clear.await.unwrap().unwrap();
+        let persisted = {
+            let connection = crate::db::open(None).unwrap();
+            crate::db::get_job_history(&connection, &created.id).unwrap()
+        };
+        assert!(persisted.is_some(), "job created after clear must have a durable row");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let status = job_status(Path(created.id.clone())).await.unwrap().0.status;
+            if matches!(status.as_str(), "completed" | "failed" | "cancelled") {
+                break;
+            }
+            assert!(Instant::now() < deadline, "test job did not reach a terminal state");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let clear_after_completion = api_v1_clear_history().await;
+        assert!(clear_after_completion.is_ok(), "an idle/terminal job must allow clearing");
+        job_store().lock().await.remove(&created.id);
+
+        match previous {
+            Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
+            None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
+        }
+    }
+
+    #[tokio::test]
+    async fn new_job_registration_precedes_a_later_history_clear() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let lifecycle_guard = job_lifecycle_lock().lock().await;
+        let target = bcrypt::hash("history-clear-race-secret", 12).unwrap();
+        let create_first = tokio::spawn(async move {
+            insert_job(
+                "bcrypt".to_string(),
+                target,
+                None,
+                vec![
+                    "wrong-candidate-one".to_string(),
+                    "wrong-candidate-two".to_string(),
+                    "wrong-candidate-three".to_string(),
+                ],
+                0,
+                0,
+                None,
+                Vec::new(),
+                Vec::new(),
+            )
+            .await
+        });
+        tokio::task::yield_now().await;
+        let clear_after_job = tokio::spawn(api_v1_clear_history());
+        tokio::task::yield_now().await;
+        drop(lifecycle_guard);
+
+        let created = create_first.await.unwrap().unwrap();
+        let clear_result = clear_after_job.await.unwrap();
+        match clear_result {
+            Err((status, error)) => {
+                assert_eq!(status, StatusCode::CONFLICT);
+                assert_eq!(error.0.api_version, API_VERSION);
+            }
+            Ok(_) => panic!("History clear must conflict when a newly registered job is active"),
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let status = job_status(Path(created.id.clone())).await.unwrap().0.status;
+            if matches!(status.as_str(), "completed" | "failed" | "cancelled") {
+                break;
+            }
+            assert!(Instant::now() < deadline, "bcrypt test job did not finish in time");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let clear_after_completion = api_v1_clear_history().await;
+        assert!(clear_after_completion.is_ok(), "History clear should succeed after job completion");
+        job_store().lock().await.remove(&created.id);
+
+        match previous {
+            Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
+            None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
         }
     }
 
