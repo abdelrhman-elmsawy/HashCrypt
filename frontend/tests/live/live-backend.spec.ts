@@ -34,7 +34,7 @@ async function selectSavedWordlist(select, name: string) {
   await select.selectOption(id);
 }
 
-async function verifyEncryptedHistory(page: Page) {
+async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | null) {
   const history = page.locator(".history-workspace");
   await page.getByRole("link", { name: "Audit history" }).click();
   await history.getByLabel("Encryption passphrase").fill("hashcrypt-live-history-passphrase-2026");
@@ -42,13 +42,18 @@ async function verifyEncryptedHistory(page: Page) {
   await expect(history.getByText("Unlocked", { exact: true })).toBeVisible();
   await history.getByLabel("Reveal recovered values and include them in JSON export").check();
   await history.getByRole("button", { name: "Refresh history" }).click();
-  await expect(history.locator(".history-table")).toContainText("dragon");
+  const table = history.locator(".history-table");
+  await expect(table).toContainText(digest);
+  if (expectedPlaintext) await expect(table).toContainText(expectedPlaintext);
+  else await expect(table).toContainText("Not retained");
   const exportResponsePromise = page.waitForResponse((response) =>
     response.url().includes("/api/v1/history/export") && response.status() === 200
   );
   await history.getByRole("button", { name: "Export JSON" }).click();
   const exportResponse = await exportResponsePromise;
-  expect(await exportResponse.text()).toContain("dragon");
+  const exported = await exportResponse.text();
+  if (expectedPlaintext) expect(exported).toContain(expectedPlaintext);
+  else expect(exported).not.toContain("dragon");
   await history.getByRole("button", { name: "Lock history" }).click();
   await expect(history.getByText("Locked", { exact: true })).toBeVisible();
 }
@@ -119,7 +124,7 @@ test("Astro completes a real Python audit using a saved backend wordlist", async
   await expect(panel.locator(".success-message")).toContainText("Python audit session started.");
   await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
   await expect(panel.locator(".python-session-metrics")).toContainText("Yes");
-  await verifyEncryptedHistory(page);
+  await verifyEncryptedHistory(page, "dragon");
 });
 
 test("Astro completes a real Rust audit job through the live Axum API", async ({ page }) => {
@@ -146,7 +151,7 @@ test("Astro completes a real Rust audit job through the live Axum API", async ({
   await expect(status).toContainText("completed", { timeout: 45_000 });
   await expect(jobs.locator(".job-detail")).toContainText("Match found");
   await expect(jobs.locator(".job-detail")).toContainText("Yes");
-  await verifyEncryptedHistory(page);
+  await verifyEncryptedHistory(page, null);
 });
 
 

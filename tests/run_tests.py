@@ -3452,6 +3452,12 @@ def t_history_unlock_api():
             total_candidates=2, elapsed_sec=0.1, rate_hps=20.0,
             workers=1, engine="sequential",
         ))
+        db.log_session(storage.AuditRecord(
+            algorithm="sha256", target_hash="d" * 64, method="dictionary",
+            found=False, plaintext=None, attempts=1,
+            total_candidates=1, elapsed_sec=0.05, rate_hps=20.0,
+            workers=1, engine="sequential",
+        ))
         db.close()
         webapp.storage.AuditDB = lambda *args, **kwargs: original_audit_db(
             db_path, *args, **kwargs
@@ -3502,22 +3508,32 @@ def t_history_unlock_api():
             history = client.get(
                 "/api/v1/history?include_plaintext=true", headers=headers,
             )
-            history_row = (history.get_json() or {}).get("history", [{}])[0]
+            history_rows = (history.get_json() or {}).get("history", [])
+            history_row = next((row for row in history_rows if row.get("target_hash") == "c" * 64), {})
+            unretained_row = next((row for row in history_rows if row.get("target_hash") == "d" * 64), {})
             check("Python v1 history decrypts plaintext only with explicit opt-in",
                   history.status_code == 200
                   and history.headers.get("Cache-Control", "").find("no-store") >= 0
                   and history.headers.get("X-Content-Type-Options") == "nosniff"
                   and history_row.get("plaintext") == "session-unlocked-value")
+            check("Python v1 history omits plaintext when no value was retained",
+                  unretained_row.get("plaintext_encrypted") is False
+                  and "plaintext" not in unretained_row)
 
             exported = client.get(
                 "/api/v1/history/export?include_plaintext=true", headers=headers,
             )
-            export_row = (exported.get_json() or {}).get("history", [{}])[0]
+            export_rows = (exported.get_json() or {}).get("history", [])
+            export_row = next((row for row in export_rows if row.get("target_hash") == "c" * 64), {})
+            export_unretained = next((row for row in export_rows if row.get("target_hash") == "d" * 64), {})
             check("Python v1 export shares the unlock session and explicit plaintext opt-in",
                   exported.status_code == 200
                   and exported.headers.get("Cache-Control", "").find("no-store") >= 0
                   and exported.headers.get("X-Content-Type-Options") == "nosniff"
                   and export_row.get("plaintext") == "session-unlocked-value")
+            check("Python v1 export omits plaintext when no value was retained",
+                  export_unretained.get("plaintext_encrypted") is False
+                  and "plaintext" not in export_unretained)
 
             locked_again = client.post(
                 "/api/v1/history/lock", headers={**headers, **origin},

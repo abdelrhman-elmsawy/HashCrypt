@@ -29,14 +29,24 @@ export default defineConfig({
       url: "http://127.0.0.1:5001/healthz",
       reuseExistingServer: false,
       timeout: 30_000,
-      env: { HASHCRYPT_DATA_DIR: pythonDataDir }
+      env: {
+        HASHCRYPT_DATA_DIR: pythonDataDir,
+        ...(process.env.HASHCRYPT_ENCRYPTION_PASSPHRASE
+          ? { HASHCRYPT_ENCRYPTION_PASSPHRASE: process.env.HASHCRYPT_ENCRYPTION_PASSPHRASE }
+          : {})
+      }
     },
     {
       command: "cargo run --manifest-path ../rust/Cargo.toml -- serve --bind 127.0.0.1:5002",
       url: "http://127.0.0.1:5002/healthz",
       reuseExistingServer: false,
       timeout: 120_000,
-      env: { HASHCRYPT_DATA_DIR: rustDataDir }
+      env: {
+        HASHCRYPT_DATA_DIR: rustDataDir,
+        ...(process.env.HASHCRYPT_ENCRYPTION_PASSPHRASE
+          ? { HASHCRYPT_ENCRYPTION_PASSPHRASE: process.env.HASHCRYPT_ENCRYPTION_PASSPHRASE }
+          : {})
+      }
     }
   ]
 });

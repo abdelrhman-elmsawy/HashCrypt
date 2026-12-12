@@ -2785,8 +2785,8 @@ else:
         source = dict(row)
         result = {key: source.get(key) for key in fields}
         result["plaintext_encrypted"] = bool(source.get("plaintext_encrypted"))
-        if include_plaintext:
-            result["plaintext"] = source.get("plaintext")
+        if include_plaintext and isinstance(source.get("plaintext"), str):
+            result["plaintext"] = source["plaintext"]
         return result
 
 
