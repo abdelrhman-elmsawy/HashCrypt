@@ -1437,18 +1437,24 @@ else:
                 "NTLM (hashcat $NT$ form)": "ntlm",
                 "LAN Manager (LM)": "lm",
             }
-            analysis = identifier.analyze_hash(value)
-            matched_formats = structured_formats.get(analysis.best)
-            if matched_formats is None:
-                return jsonify(
-                    api_version=1,
-                    error="hash does not match a supported raw digest or recognized Python signature",
-                ), 400
-            candidates = (
-                [matched_formats]
-                if isinstance(matched_formats, str)
-                else list(matched_formats)
-            )
+            # A 32-hex:32-hex pair is structurally compatible with both
+            # Joomla salted-MD5 and an NTLM hash pair. Return both candidates
+            # instead of allowing the legacy marker order to imply certainty.
+            if re.fullmatch(r"[0-9a-fA-F]{32}:[0-9a-fA-F]{32}", value):
+                candidates = ["joomla_md5", "ntlm_hash_pair"]
+            else:
+                analysis = identifier.analyze_hash(value)
+                matched_formats = structured_formats.get(analysis.best)
+                if matched_formats is None:
+                    return jsonify(
+                        api_version=1,
+                        error="hash does not match a supported raw digest or recognized Python signature",
+                    ), 400
+                candidates = (
+                    [matched_formats]
+                    if isinstance(matched_formats, str)
+                    else list(matched_formats)
+                )
         return jsonify(
             input=value,
             candidates=candidates,
