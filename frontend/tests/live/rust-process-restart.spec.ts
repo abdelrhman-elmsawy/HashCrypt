@@ -245,14 +245,20 @@ test("Rust salted mixed-hashlist checkpoint survives restart and resumes both sa
   const salt = "restart-salted-hashlist-pepper";
   const appendDigest = createHash("sha256").update(secret + salt).digest("hex");
   const prependDigest = createHash("sha256").update(salt + secret).digest("hex");
+  const bcryptTarget = execFileSync("python", [
+    "-c",
+    "from passlib.hash import bcrypt; print(bcrypt.using(rounds=12).hash(" + JSON.stringify(secret) + "))",
+  ], { encoding: "utf8" }).trim();
+  expect(bcryptTarget.startsWith("$2")).toBe(true);
   const hashlistContent = [
     "sha256_pass_salt:" + salt + ":" + appendDigest,
-    "sha256_salt_pass:" + salt + ":" + prependDigest
+    "sha256_salt_pass:" + salt + ":" + prependDigest,
+    "bcrypt:" + bcryptTarget
   ].join("\n") + "\n";
   const candidates = [
-    ...Array.from({ length: 160_000 }, (_, index) =>
-      "wrong-candidate-" + String(index).padStart(6, "0")
-    ),
+    "wrong-candidate-one",
+    "wrong-candidate-two",
+    "wrong-candidate-three",
     secret
   ];
   const candidateContent = candidates.join("\n") + "\n";
@@ -292,7 +298,7 @@ test("Rust salted mixed-hashlist checkpoint survives restart and resumes both sa
     expect(created.data.backend).toBe("rust");
     const originalJobId = created.data.id;
     expect(typeof originalJobId).toBe("string");
-    expect(created.data.target_count).toBe(2);
+    expect(created.data.target_count).toBe(3);
 
     const paused = await jsonRequest(
       baseUrl,
@@ -301,6 +307,9 @@ test("Rust salted mixed-hashlist checkpoint survives restart and resumes both sa
     );
     expect(paused.status).toBe(200);
     expect(paused.data.status).toBe("paused");
+    // Let any in-flight bounded bcrypt verification finish before reading the
+    // durability checkpoint; the worker remains paused afterwards.
+    await pause(900);
 
     const checkpointBeforeRestart = await jsonRequest(
       baseUrl,
@@ -312,10 +321,11 @@ test("Rust salted mixed-hashlist checkpoint survives restart and resumes both sa
     expect(savedCheckpoint.total_candidates).toBe(candidates.length);
     expect(savedCheckpoint.candidate_fingerprint).toMatch(/^[a-f0-9]{64}$/i);
     expect(savedCheckpoint.next_index).toBeLessThan(candidates.length);
-    expect(savedCheckpoint.hashlist.targets).toHaveLength(2);
+    expect(savedCheckpoint.hashlist.targets).toHaveLength(3);
     expect(savedCheckpoint.hashlist.targets.map((item) => item.algorithm)).toEqual([
       "sha256_pass_salt",
-      "sha256_salt_pass"
+      "sha256_salt_pass",
+      "bcrypt"
     ]);
     expect(savedCheckpoint.hashlist.matches).toEqual([]);
 
@@ -328,7 +338,7 @@ test("Rust salted mixed-hashlist checkpoint survives restart and resumes both sa
     const interruptedJob = persistedJobs.data.jobs.find((job) => job.id === originalJobId);
     expect(interruptedJob).toBeTruthy();
     expect(interruptedJob.status).toBe("interrupted");
-    expect(interruptedJob.target_count).toBe(2);
+    expect(interruptedJob.target_count).toBe(3);
     expect(interruptedJob.matched_count).toBe(0);
 
     const persistedCheckpoint = await jsonRequest(
@@ -400,8 +410,8 @@ test("Rust salted mixed-hashlist checkpoint survives restart and resumes both sa
     }
     expect(finalStatus?.status).toBe("completed");
     expect(finalStatus?.matched).toBe(true);
-    expect(finalStatus?.target_count).toBe(2);
-    expect(finalStatus?.matched_count).toBe(2);
+    expect(finalStatus?.target_count).toBe(3);
+    expect(finalStatus?.matched_count).toBe(3);
     expect(finalStatus?.next_index).toBe(candidates.length);
   } finally {
     await stopProcess(server).catch(() => undefined);
