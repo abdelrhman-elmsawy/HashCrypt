@@ -166,6 +166,81 @@ async function verifySaltedDigest(page: Page) {
   }
 }
 
+test("Astro identifies structured Python signatures and labels identification-only formats", async ({ page }) => {
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+  const hashInput = page.getByLabel("Hash value");
+  await expect(hashInput).toHaveAttribute("placeholder", "Paste a digest or recognized encoded hash");
+
+  const cases = [
+    { hash: "$y$j9T$salt$" + "a".repeat(43), candidates: ["yescrypt"], tag: "Identification only", ambiguous: false },
+    { hash: "$apr1$salt$" + "a".repeat(22), candidates: ["apr1"], tag: "Identification only", ambiguous: false },
+    { hash: "SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:a2V5", candidates: ["scram_sha256"], tag: "Identification only", ambiguous: false },
+    { hash: "$DCC2$10240#tom#domain#e4e938d12fe5974dc42a90120bd9c90f", candidates: ["ms_cache2"], tag: "Identification only", ambiguous: false },
+    { hash: "*" + "A".repeat(40), candidates: ["mysql41"], tag: "Identification only", ambiguous: false },
+    { hash: "a".repeat(32) + ":" + "b".repeat(32), candidates: ["ntlm_hash_pair"], tag: "Identification only", ambiguous: false },
+    { hash: "$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234", candidates: ["bcrypt"], tag: "Candidate search supported", ambiguous: false },
+    { hash: "$lm$" + "a".repeat(32), candidates: ["lm"], tag: "Candidate search supported", ambiguous: false },
+    { hash: "$NT$" + "a".repeat(32), candidates: ["ntlm"], tag: "Candidate search supported", ambiguous: false },
+    { hash: "$pbkdf2$10000$c2FsdA==$aGFzaA==", candidates: ["pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512"], tag: "Candidate search supported", ambiguous: true }
+  ];
+
+  for (const scenario of cases) {
+    await hashInput.fill(scenario.hash);
+    const responsePromise = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/identify") && response.request().method() === "POST"
+    );
+    await page.getByRole("button", { name: "Identify format" }).click();
+    const response = await responsePromise;
+    expect(response.status()).toBe(200);
+    const payload = await response.json();
+    expect(payload.input).toBe(scenario.hash);
+    expect(payload.candidates).toEqual(scenario.candidates);
+    expect(payload.ambiguous).toBe(scenario.ambiguous);
+
+    const result = page.locator(".result-card").filter({ hasText: "Possible formats" });
+    const rows = result.locator(".identify-result-item");
+    await expect(rows).toHaveCount(scenario.candidates.length);
+    for (const candidate of scenario.candidates) {
+      const row = rows.filter({ hasText: candidate }).first();
+      await expect(row.locator(".identify-result-heading")).toContainText(candidate);
+      await expect(row.locator(".tag")).toHaveText(scenario.tag);
+    }
+    if (scenario.ambiguous) {
+      await expect(result.getByText("Ambiguous", { exact: true })).toBeVisible();
+    }
+  }
+
+  await hashInput.fill("$DCC2$10240#tom#e4e938d12fe5974dc42");
+  const malformedResponsePromise = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/identify") && response.request().method() === "POST"
+  );
+  await page.getByRole("button", { name: "Identify format" }).click();
+  const malformedResponse = await malformedResponsePromise;
+  expect(malformedResponse.status()).toBe(400);
+  await expect(page.getByRole("alert")).toContainText("does not match");
+});
+
+test("Astro keeps Rust identification explicitly limited to raw hexadecimal digests", async ({ page }) => {
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  const hashInput = page.getByLabel("Hash value");
+  await expect(hashInput).toHaveAttribute("placeholder", "Paste a hexadecimal digest");
+  await hashInput.fill("$y$j9T$salt$" + "a".repeat(43));
+  const responsePromise = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/identify") && response.request().method() === "POST"
+  );
+  await page.getByRole("button", { name: "Identify format" }).click();
+  const response = await responsePromise;
+  expect(response.status()).toBe(400);
+  const payload = await response.json();
+  expect(payload.api_version).toBe(1);
+  expect(payload.error).toContain("hexadecimal");
+  await expect(page.getByRole("alert")).toContainText("hexadecimal");
+});
+
 test("Astro identifies a real digest and calculates raw and salted SHA-256 digests with Python", async ({ page }) => {
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
