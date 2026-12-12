@@ -30,11 +30,11 @@ def mutate_candidates(words: Iterable[str], rules: Iterable[str],
     if not 1 <= max_candidates <= MAX_CANDIDATES:
         raise ValueError(f"candidate limit must be between 1 and {MAX_CANDIDATES}")
     selected = list(dict.fromkeys(rules))
-    if "all" in selected:
-        selected = list(RULES)
-    unknown = [rule for rule in selected if rule not in RULES]
+    unknown = [rule for rule in selected if rule != "all" and rule not in RULES]
     if unknown:
         raise ValueError("unknown mutation rule(s): " + ", ".join(unknown))
+    if "all" in selected:
+        selected = list(RULES)
     results: list[str] = []
     seen: set[str] = set()
     def add(candidate: str) -> None:
