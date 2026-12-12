@@ -3956,13 +3956,19 @@ mod tests {
         drop(lifecycle_guard);
 
         let cleared = clear_first.await.unwrap();
-        assert!(cleared.is_ok(), "clear-first ordering should commit successfully");
+        assert!(
+            cleared.is_ok(),
+            "clear-first ordering should commit successfully"
+        );
         let created = create_after_clear.await.unwrap().unwrap();
         let persisted = {
             let connection = crate::db::open(None).unwrap();
             crate::db::get_job_history(&connection, &created.id).unwrap()
         };
-        assert!(persisted.is_some(), "job created after clear must have a durable row");
+        assert!(
+            persisted.is_some(),
+            "job created after clear must have a durable row"
+        );
 
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -3970,11 +3976,17 @@ mod tests {
             if matches!(status.as_str(), "completed" | "failed" | "cancelled") {
                 break;
             }
-            assert!(Instant::now() < deadline, "test job did not reach a terminal state");
+            assert!(
+                Instant::now() < deadline,
+                "test job did not reach a terminal state"
+            );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         let clear_after_completion = api_v1_clear_history().await;
-        assert!(clear_after_completion.is_ok(), "an idle/terminal job must allow clearing");
+        assert!(
+            clear_after_completion.is_ok(),
+            "an idle/terminal job must allow clearing"
+        );
         job_store().lock().await.remove(&created.id);
 
         match previous {
@@ -4031,11 +4043,17 @@ mod tests {
             if matches!(status.as_str(), "completed" | "failed" | "cancelled") {
                 break;
             }
-            assert!(Instant::now() < deadline, "bcrypt test job did not finish in time");
+            assert!(
+                Instant::now() < deadline,
+                "bcrypt test job did not finish in time"
+            );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let clear_after_completion = api_v1_clear_history().await;
-        assert!(clear_after_completion.is_ok(), "History clear should succeed after job completion");
+        assert!(
+            clear_after_completion.is_ok(),
+            "History clear should succeed after job completion"
+        );
         job_store().lock().await.remove(&created.id);
 
         match previous {
