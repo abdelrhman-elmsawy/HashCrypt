@@ -54,7 +54,7 @@ async function selectSavedWordlist(select, name: string) {
 }
 
 async function verifyPythonHistoryClearActiveGuard(page: Page) {
-  const result = await page.evaluate(async () => {
+  const started = await page.evaluate(async () => {
     const target = "$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234";
     const startResponse = await fetch("/api/v1/session/start", {
       method: "POST",
@@ -71,7 +71,7 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
     });
     const startPayload = await startResponse.json();
     if (startResponse.status !== 202) {
-      return { startStatus: startResponse.status, startPayload };
+      return { startStatus: startResponse.status, startPayload, activeState: "unknown", pauseStatus: 0, pausedState: "unknown" };
     }
 
     const deadline = Date.now() + 8_000;
@@ -90,21 +90,53 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
     if (activeState === "running") {
       const pauseResponse = await fetch("/pause", { method: "POST" });
       pauseStatus = pauseResponse.status;
-      const pausedResponse = await fetch("/api/v1/session", { cache: "no-store" });
-      const pausedPayload = await pausedResponse.json();
-      pausedState = pausedPayload.session?.status ?? "unknown";
+      const pauseDeadline = Date.now() + 5_000;
+      while (Date.now() < pauseDeadline) {
+        const pausedResponse = await fetch("/api/v1/session", { cache: "no-store" });
+        const pausedPayload = await pausedResponse.json();
+        pausedState = pausedPayload.session?.status ?? "unknown";
+        if (pausedState === "paused") break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
     }
+    return {
+      startStatus: startResponse.status,
+      activeState,
+      pauseStatus,
+      pausedState
+    };
+  });
 
+  expect(started.startStatus, JSON.stringify(started)).toBe(202);
+  expect(started.activeState, JSON.stringify(started)).toBe("running");
+  expect(started.pauseStatus, JSON.stringify(started)).toBe(200);
+  expect(started.pausedState, JSON.stringify(started)).toBe("paused");
+
+  let injectedPollFailure = false;
+  await page.route("**/api/v1/session", async (route, request) => {
+    if (request.method() === "GET" && !injectedPollFailure) {
+      injectedPollFailure = true;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "temporary session polling failure" })
+      });
+      return;
+    }
+    await route.fallback();
+  });
+
+  const pollingAlert = page.locator(".python-session-panel .form-error[role='alert']");
+  await expect(pollingAlert).toBeVisible({ timeout: 5_000 });
+  await expect(pollingAlert).toBeHidden({ timeout: 5_000 });
+  expect(injectedPollFailure).toBe(true);
+  await page.unroute("**/api/v1/session");
+
+  const result = await page.evaluate(async () => {
     const clearResponse = await fetch("/api/v1/history/clear", { method: "POST" });
     const clearPayload = await clearResponse.json();
-
-    let resumeStatus = 0;
-    if (pausedState === "paused") {
-      const resumeResponse = await fetch("/resume", { method: "POST" });
-      resumeStatus = resumeResponse.status;
-    }
+    const resumeResponse = await fetch("/resume", { method: "POST" });
     const stopResponse = await fetch("/stop", { method: "POST" });
-    const stopStatus = stopResponse.status;
 
     const stopDeadline = Date.now() + 8_000;
     let finalState = "unknown";
@@ -116,22 +148,14 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     return {
-      startStatus: startResponse.status,
-      activeState,
-      pauseStatus,
-      pausedState,
       clearStatus: clearResponse.status,
       clearPayload,
-      resumeStatus,
-      stopStatus,
+      resumeStatus: resumeResponse.status,
+      stopStatus: stopResponse.status,
       finalState
     };
   });
 
-  expect(result.startStatus, JSON.stringify(result)).toBe(202);
-  expect(result.activeState, JSON.stringify(result)).toBe("running");
-  expect(result.pauseStatus, JSON.stringify(result)).toBe(200);
-  expect(result.pausedState, JSON.stringify(result)).toBe("paused");
   expect(result.clearStatus, JSON.stringify(result)).toBe(409);
   expect(result.clearPayload.api_version).toBe(1);
   expect(result.clearPayload.error).toContain("active");
