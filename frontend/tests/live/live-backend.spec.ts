@@ -23,7 +23,10 @@ async function forwardApiToBackend(page: Page, port: number, includePythonEstima
     await route.fulfill({ response });
   };
   await page.route("**/api/**", forward);
-  if (includePythonEstimate) await page.route("**/estimate", forward);
+  if (includePythonEstimate) {
+    await page.route("**/estimate", forward);
+    await page.route("**/benchmark", forward);
+  }
 }
 
 async function selectSavedWordlist(select, name: string) {
@@ -124,6 +127,65 @@ test("Astro identifies a real digest and calculates a real SHA-256 digest with R
   await page.getByLabel("Input value").fill("hello");
   await page.getByRole("button", { name: "Calculate digest" }).click();
   await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", { exact: true })).toBeVisible();
+});
+
+async function verifyMutationAndBenchmark(page: Page, backend: "python" | "rust", port: number) {
+  await forwardApiToBackend(page, port, backend === "python");
+  await page.goto("/");
+  await expect(page.getByText(`Connected · ${backend}`)).toBeVisible();
+
+  await page.locator("#mutation-words").fill("hash");
+  const mutationResponsePromise = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/mutate") && response.request().method() === "POST"
+  );
+  await page.getByRole("button", { name: "Expand candidates" }).click();
+  const mutationResponse = await mutationResponsePromise;
+  expect(mutationResponse.status()).toBe(200);
+  const mutation = await mutationResponse.json();
+  expect(mutation.api_version).toBe(1);
+  expect(mutation.candidate_count).toBe(mutation.candidates.length);
+  expect(mutation.candidates).toContain("hash");
+  expect(mutation.candidates).toContain("Hash");
+  await expect(page.locator(".mutation-result")).toContainText("Generated 2 unique candidates from 1 input words.");
+  await expect(page.locator(".mutation-result")).toContainText("Hash");
+
+  const algorithms = page.locator(".benchmark-algorithm");
+  let selectedSha256 = false;
+  for (let index = 0; index < await algorithms.count(); index += 1) {
+    const item = algorithms.nth(index);
+    const checkbox = item.locator("input");
+    const isSha256 = (await item.innerText()).includes("SHA-256");
+    if (isSha256) {
+      await checkbox.check();
+      selectedSha256 = true;
+    } else {
+      await checkbox.uncheck().catch(() => undefined);
+    }
+  }
+  expect(selectedSha256).toBe(true);
+  await page.locator("#benchmark-duration").selectOption("0.1");
+  const benchmarkResponsePromise = page.waitForResponse((response) =>
+    response.url().includes("/benchmark") && response.request().method() === "POST"
+  );
+  await page.getByRole("button", { name: "Run benchmark" }).click();
+  const benchmarkResponse = await benchmarkResponsePromise;
+  expect(benchmarkResponse.status()).toBe(200);
+  const benchmark = await benchmarkResponse.json();
+  expect(benchmark.audit_saved).toBe(false);
+  expect(benchmark.count).toBe(1);
+  expect(benchmark.results).toHaveLength(1);
+  expect(benchmark.results[0].algorithm).toBe("sha256");
+  expect(benchmark.results[0].candidates).toBeGreaterThan(0);
+  await expect(page.locator(".benchmark-results")).toContainText("SHA-256");
+  await expect(page.getByRole("status").filter({ hasText: "Results were not saved to audit history" })).toBeVisible();
+}
+
+test("Astro runs real mutation and a non-persistent digest benchmark with Python", async ({ page }) => {
+  await verifyMutationAndBenchmark(page, "python", 5001);
+});
+
+test("Astro runs real mutation and a non-persistent digest benchmark with Rust", async ({ page }) => {
+  await verifyMutationAndBenchmark(page, "rust", 5002);
 });
 
 test("Astro completes a real Python audit using a saved backend wordlist", async ({ page }) => {
