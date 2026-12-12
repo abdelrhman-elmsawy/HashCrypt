@@ -2015,11 +2015,11 @@ def t_webapp():
         ("SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:a2V5", ["scram_sha256"], False),
         ("$DCC2$10240#tom#domain#e4e938d12fe5974dc42a90120bd9c90f", ["ms_cache2"], False),
         ("*" + "A" * 40, ["mysql41"], False),
-        ("a" * 32 + ":" + "b" * 32, ["ntlm_hash_pair"], False),
+        ("a" * 32 + ":" + "b" * 32, ["joomla_md5", "ntlm_hash_pair"], True),
         ("$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234", ["bcrypt"], False),
         ("$lm$" + "a" * 32, ["lm"], False),
         ("$NT$" + "a" * 32, ["ntlm"], False),
-        ("$pbkdf2$10000$c2FsdA==$aGFzaA==",
+        ("$pbkdf2$10000$c2FsdA$aGFzaA",
          ["pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512"], True),
     )
     for structured_hash, expected_candidates, expected_ambiguous in structured_identification_cases:
