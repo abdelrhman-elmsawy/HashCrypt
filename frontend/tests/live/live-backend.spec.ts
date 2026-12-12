@@ -1099,6 +1099,28 @@ test("Astro verifies Rust async audit jobs with both salted digest placements", 
   }
 });
 
+test("Astro completes real Rust async jobs for all adaptive formats", async ({ page }) => {
+  test.setTimeout(120_000);
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const jobs = page.locator(".jobs-workspace");
+  for (const vector of digestVectors.adaptive) {
+    await jobs.getByLabel("Target digest").fill(vector.target);
+    await jobs.getByLabel("Hash format").fill(vector.algorithm);
+    await jobs.locator("#job-salt").fill("");
+    await jobs.getByLabel("Candidate values").fill("wrong\n" + vector.password);
+
+    await jobs.getByRole("button", { name: "Create job" }).click();
+    await expect(jobs.locator(".success-message")).toContainText("Audit job created:");
+    const detail = jobs.locator(".job-detail");
+    const status = detail.locator(".detail-pair").filter({ hasText: "Status" });
+    await expect(status).toContainText("completed", { timeout: 45_000 });
+    await expect(detail.locator(".detail-pair").filter({ hasText: "Match found" })).toContainText("Yes");
+  }
+});
+
 test("Astro completes a real Python multi-target hashlist audit", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
