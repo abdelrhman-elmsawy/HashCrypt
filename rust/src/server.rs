@@ -4101,11 +4101,32 @@ mod tests {
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let clear_after_completion = api_v1_clear_history().await;
+        let completed_record = job_store()
+            .lock()
+            .await
+            .get(&created.id)
+            .cloned()
+            .expect("completed job should remain available until its audit is committed");
         assert!(
-            clear_after_completion.is_ok(),
-            "History clear should succeed after job completion"
+            !completed_record.persistence_pending,
+            "terminal job should release the History-clear guard after its audit commit"
         );
+        let mut completed_only = HashMap::new();
+        completed_only.insert(created.id.clone(), completed_record);
+        assert!(
+            !has_active_jobs(&completed_only),
+            "a durably completed job must not block History clear"
+        );
+        {
+            let connection = crate::db::open(None).unwrap();
+            let persisted = crate::db::get_job_history(&connection, &created.id).unwrap();
+            assert!(
+                persisted.is_some(),
+                "terminal job snapshot and audit event must be durable before clearing"
+            );
+            let (deleted, _) = crate::db::clear_history(&connection).unwrap();
+            assert_eq!(deleted, 1, "the terminal audit row should be clearable");
+        }
         job_store().lock().await.remove(&created.id);
 
         match previous {
