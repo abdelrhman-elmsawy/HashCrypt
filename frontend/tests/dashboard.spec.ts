@@ -1714,6 +1714,69 @@ test("unlocks, reveals and locks encrypted audit history through the session tok
   await expect(page.getByText("revealed-session-value")).toHaveCount(0);
 });
 
+test("ignores stale history responses when plaintext visibility changes quickly", async ({ page }) => {
+  await mockApi(page);
+  const token = "test-history-race-token-000000000000000000";
+  await page.route("**/api/v1/history/unlock", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "rust", unlocked: true, session_token: token, expires_in_seconds: 900 })
+  }));
+
+  let releaseStaleResponse;
+  let markStaleRequestStarted;
+  const staleResponseGate = new Promise((resolve) => { releaseStaleResponse = resolve; });
+  const staleRequestStarted = new Promise((resolve) => { markStaleRequestStarted = resolve; });
+  let historyRead = 0;
+  await page.route("**/api/v1/history**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname !== "/api/v1/history") return route.fallback();
+    const revealing = url.searchParams.get("include_plaintext") === "true";
+    historyRead += 1;
+    if (historyRead === 1) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        api_version: 1, backend: "rust", limit: 25,
+        stats: { sessions: 1, recovered: 1, attempts: 2, average_elapsed: 1, best_rate: 2, wordlists_tracked: 0 },
+        history: [{ id: 1, ts_utc: "2026-12-12 10:00:00 UTC", hash_algo: "sha256", target_hash: "initial-safe-target",
+          method: "async-job", found: true, attempts: 2, total_candidates: 2, elapsed_sec: 1, rate_hps: 2, workers: 1, engine: "rust" }]
+      }) });
+      return;
+    }
+    if (revealing) {
+      markStaleRequestStarted();
+      await staleResponseGate;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        api_version: 1, backend: "rust", limit: 25,
+        stats: { sessions: 1, recovered: 1, attempts: 2, average_elapsed: 1, best_rate: 2, wordlists_tracked: 0 },
+        history: [{ id: 2, ts_utc: "2026-12-12 10:01:00 UTC", hash_algo: "sha256", target_hash: "stale-revealed-target",
+          method: "async-job", found: true, attempts: 2, total_candidates: 2, elapsed_sec: 1, rate_hps: 2, workers: 1, engine: "rust",
+          plaintext: "stale-plaintext-value" }]
+      }) });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, backend: "rust", limit: 25,
+      stats: { sessions: 1, recovered: 1, attempts: 3, average_elapsed: 1, best_rate: 3, wordlists_tracked: 0 },
+      history: [{ id: 3, ts_utc: "2026-12-12 10:02:00 UTC", hash_algo: "sha256", target_hash: "latest-hidden-target",
+        method: "async-job", found: true, attempts: 3, total_candidates: 3, elapsed_sec: 1, rate_hps: 3, workers: 1, engine: "rust" }]
+    }) });
+  });
+
+  await page.goto("/");
+  await expect(page.getByText("initial-safe-target")).toBeVisible();
+  await page.getByLabel("Encryption passphrase").fill("correct-history-passphrase");
+  await page.getByRole("button", { name: "Unlock history" }).click();
+  const reveal = page.getByLabel("Reveal recovered values and include them in JSON export");
+  await expect(reveal).toBeVisible();
+  await reveal.check();
+  await staleRequestStarted;
+  await reveal.uncheck();
+  await expect(page.getByText("latest-hidden-target")).toBeVisible();
+  releaseStaleResponse();
+  await expect(page.getByText("latest-hidden-target")).toBeVisible();
+  await expect(page.getByText("stale-revealed-target")).toHaveCount(0);
+  await expect(page.getByText("stale-plaintext-value")).toHaveCount(0);
+});
+
 test("re-locks history when JSON or CSV export reports an expired unlock session", async ({ page }) => {
   await mockApi(page);
   const token = "test-history-export-expired-session-token-000000000000";
