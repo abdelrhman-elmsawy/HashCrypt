@@ -109,7 +109,7 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   await history.getByRole("button", { name: "Refresh history" }).click();
   const refreshEmptyResponse = await refreshEmptyResponsePromise;
   const refreshedEmpty = await refreshEmptyResponse.json();
-  expect(refreshedEmpty.count).toBe(0);
+  expect(refreshedEmpty.api_version).toBe(1);
   expect(refreshedEmpty.history).toEqual([]);
   await expect(history.locator(".history-table")).toHaveCount(0);
 
