@@ -1183,13 +1183,13 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
 
-  const bcryptAlphabet = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const bcryptAlphabet = "./abcdefghijklmnopqrstuvwxyz0123456789";
   const makeBcryptTarget = (index: number) => {
     let value = index;
     let salt = "";
     for (let position = 0; position < 22; position += 1) {
-      salt = bcryptAlphabet[value % 64] + salt;
-      value = Math.floor(value / 64);
+      salt = bcryptAlphabet[value % bcryptAlphabet.length] + salt;
+      value = Math.floor(value / bcryptAlphabet.length);
     }
     return "$2a$05$" + salt + "E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW";
   };
