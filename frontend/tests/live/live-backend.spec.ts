@@ -147,7 +147,7 @@ async function verifyRustHistoryClearActiveGuard(page: Page) {
       })
     });
     const startPayload = await startResponse.json();
-    const id = startPayload.job?.id;
+    const id = startPayload.id ?? startPayload.job?.id;
     if (!id) {
       return { startStatus: startResponse.status, startPayload };
     }
