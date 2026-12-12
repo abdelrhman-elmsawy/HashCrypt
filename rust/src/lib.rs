@@ -1415,32 +1415,37 @@ mod tests {
     }
 
     #[test]
-    fn salted_targets_work_in_hashlist_and_bruteforce_search() {
+    fn both_salted_placements_work_in_hashlist_and_bruteforce_search() {
         let vectors = legacy_protocol_vectors();
         let salt = vectors["salted"]["salt"].as_str().unwrap();
         let candidate = vectors["salted"]["candidate"].as_str().unwrap();
-        let digest = salted_digest_hex("sha256_pass_salt", candidate, salt).unwrap();
-        let input = format!("sha256_pass_salt:{salt}:{digest}");
-        let targets = parse_hashlist(&input, None).unwrap();
-        assert_eq!(targets.len(), 1);
-        assert_eq!(targets[0].target, format!("{salt}:{digest}"));
-
         let words = vec!["wrong".to_string(), candidate.to_string()];
-        let list_result = search_hashlist(&targets, &words).unwrap();
-        assert_eq!(list_result.matches.len(), 1);
-        assert_eq!(list_result.matches[0].candidate, candidate);
 
-        let brute_result = search_bruteforce(
-            "sha256_pass_salt",
-            &format!("{salt}:{digest}"),
-            candidate,
-            1,
-            2,
-            6,
-        )
-        .unwrap();
-        assert_eq!(brute_result.matches.len(), 1);
-        assert_eq!(brute_result.matches[0].candidate, candidate);
+        for algorithm in ["sha256_pass_salt", "sha256_salt_pass"] {
+            let digest = salted_digest_hex(algorithm, candidate, salt).unwrap();
+            let input = format!("{algorithm}:{salt}:{digest}");
+            let targets = parse_hashlist(&input, None)
+                .unwrap_or_else(|error| panic!("{algorithm} hashlist parse failed: {error}"));
+            assert_eq!(targets.len(), 1);
+            assert_eq!(targets[0].target, format!("{salt}:{digest}"));
+
+            let list_result = search_hashlist(&targets, &words)
+                .unwrap_or_else(|error| panic!("{algorithm} hashlist search failed: {error}"));
+            assert_eq!(list_result.matches.len(), 1, "{algorithm} hashlist match");
+            assert_eq!(list_result.matches[0].candidate, candidate);
+
+            let brute_result = search_bruteforce(
+                algorithm,
+                &format!("{salt}:{digest}"),
+                candidate,
+                1,
+                2,
+                6,
+            )
+            .unwrap_or_else(|error| panic!("{algorithm} brute-force search failed: {error}"));
+            assert_eq!(brute_result.matches.len(), 1, "{algorithm} brute-force match");
+            assert_eq!(brute_result.matches[0].candidate, candidate);
+        }
     }
 
     #[test]
@@ -1716,22 +1721,67 @@ mod tests {
     }
 
     #[test]
-    fn adaptive_targets_work_in_hashlist_and_bruteforce_search() {
-        let target = bcrypt::hash("ab", 4).unwrap();
-        let targets = parse_hashlist(&format!("bcrypt:{target}"), None).unwrap();
-        assert_eq!(targets.len(), 1);
-        let words = vec!["wrong".to_string(), "ab".to_string()];
-        let list_result = search_hashlist(&targets, &words).unwrap();
-        assert_eq!(list_result.matches.len(), 1);
-        assert_eq!(list_result.matches[0].candidate, "ab");
+    fn every_adaptive_format_works_in_hashlist_and_bruteforce_search() {
+        use sha_crypt::PasswordHasher;
 
-        let brute_result = search_bruteforce("bcrypt", &target, "ab", 1, 2, 6).unwrap();
-        assert_eq!(brute_result.matches.len(), 1);
-        assert_eq!(brute_result.matches[0].candidate, "ab");
+        let candidate = "ab";
+        let bcrypt_target = bcrypt::hash(candidate, 4).unwrap();
+        let md5crypt_target = "$1$salt$".to_string()
+            + &md5crypt_checksum(candidate.as_bytes(), b"salt");
+        let sha256crypt_target = ShaCrypt::SHA256
+            .hash_password_with_salt(candidate.as_bytes(), b"salt")
+            .unwrap()
+            .to_string();
+        let sha512crypt_target = ShaCrypt::SHA512
+            .hash_password_with_salt(candidate.as_bytes(), b"salt")
+            .unwrap()
+            .to_string();
+
+        let phpass_salt = "12345678";
+        let mut initial = Md5::new();
+        initial.update(phpass_salt.as_bytes());
+        initial.update(candidate.as_bytes());
+        let mut phpass_digest = initial.finalize().to_vec();
+        for _ in 0..(1u32 << 7) {
+            let mut state = Md5::new();
+            state.update(&phpass_digest);
+            state.update(candidate.as_bytes());
+            phpass_digest = state.finalize().to_vec();
+        }
+        let phpass_target = format!(
+            "$P$5{}{}",
+            phpass_salt,
+            encode_phpass64(&phpass_digest)
+        );
+        let lm_target = compute_lm_hash(candidate).unwrap();
+
+        let cases = [
+            ("bcrypt", bcrypt_target),
+            ("md5crypt", md5crypt_target),
+            ("sha256crypt", sha256crypt_target),
+            ("sha512crypt", sha512crypt_target),
+            ("phpass", phpass_target),
+            ("lm", lm_target),
+        ];
+        let words = vec!["wrong".to_string(), candidate.to_string()];
+        for (algorithm, target) in cases {
+            let targets = parse_hashlist(&format!("{algorithm}:{target}"), None)
+                .unwrap_or_else(|error| panic!("{algorithm} hashlist parse failed: {error}"));
+            let list_result = search_hashlist(&targets, &words)
+                .unwrap_or_else(|error| panic!("{algorithm} hashlist search failed: {error}"));
+            assert_eq!(list_result.matches.len(), 1, "{algorithm} hashlist match");
+            assert_eq!(list_result.matches[0].candidate, candidate, "{algorithm} hashlist candidate");
+
+            let brute_result = search_bruteforce(algorithm, &target, "ab", 1, 2, 6)
+                .unwrap_or_else(|error| panic!("{algorithm} brute-force search failed: {error}"));
+            assert_eq!(brute_result.matches.len(), 1, "{algorithm} brute-force match");
+            assert_eq!(brute_result.matches[0].candidate, candidate, "{algorithm} brute-force candidate");
+        }
 
         let oversized = vec!["candidate".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
-        assert!(search_hashlist(&targets, &oversized).is_err());
-        assert!(search_bruteforce("bcrypt", &target, "ab", 1, 7, 254,).is_err());
+        let adaptive_targets = parse_hashlist(&format!("bcrypt:{bcrypt_target}"), None).unwrap();
+        assert!(search_hashlist(&adaptive_targets, &oversized).is_err());
+        assert!(search_bruteforce("bcrypt", &bcrypt_target, "ab", 1, 7, 254).is_err());
     }
 
     #[test]
