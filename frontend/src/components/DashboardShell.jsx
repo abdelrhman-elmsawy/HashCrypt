@@ -156,7 +156,7 @@ export default function DashboardShell() {
           <div className="analysis-grid">
             <section className="panel" aria-labelledby="identify-heading"><div className="panel-head"><h2 id="identify-heading">Identify a hash</h2><span className="tag">Read-only</span></div><div className="panel-body">
               <form className="tool-form" onSubmit={runIdentify}>
-                <label htmlFor="identify-hash">Hash value</label><textarea id="identify-hash" rows="3" value={identifyInput} onChange={(event) => setIdentifyInput(event.target.value)} placeholder="Paste a hexadecimal digest" required maxLength={512} />
+                <label htmlFor="identify-hash">Hash value</label><textarea id="identify-hash" rows="3" value={identifyInput} onChange={(event) => setIdentifyInput(event.target.value)} placeholder={data.backend === "python" ? "Paste a digest or recognized encoded hash" : "Paste a hexadecimal digest"} required maxLength={512} />
                 <button className="refresh-button" type="submit" disabled={!adapter || data.loading || !!data.error || identifyLoading || !identifyInput.trim()}>{identifyLoading ? "Identifying…" : "Identify format"}</button>
               </form>
               {identifyError && <p className="form-error" role="alert">{identifyError}</p>}
