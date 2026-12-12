@@ -615,6 +615,63 @@ async function verifyBenchmarkBoundaries(page: Page, backend: "python" | "rust")
   expect(result.invalid).toEqual(Array(7).fill(400));
 }
 
+async function verifyMutationBoundaries(page: Page, backend: "python" | "rust", port: number) {
+  await forwardApiToBackend(page, port);
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    const send = async (payload) => {
+      const response = await fetch("/api/v1/mutate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      return { status: response.status, body: await response.json().catch(() => ({})) };
+    };
+    const rules = ["capitalize", "upper", "lower", "leetspeak", "append-digits", "append-years"];
+    const explicit = await send({ words: ["hash", "hash"], rules, max_candidates: 50000 });
+    const all = await send({ words: ["hash"], rules: ["all"], max_candidates: 50000 });
+    const exactBudget = await send({ words: ["x"], rules: ["append-digits"], max_candidates: 101 });
+    const invalid = [];
+    for (const payload of [
+      { words: ["x"], rules: ["unknown"] },
+      { words: ["x"], rules: ["unknown", "all"] },
+      { words: ["x"], rules: ["all", "unknown"] },
+      { words: ["x"], rules: ["append-digits"], max_candidates: 100 },
+      { words: ["x"], rules: ["upper"], max_candidates: 0 },
+      { words: ["x"], rules: ["upper"], max_candidates: 50001 },
+      { words: ["x".repeat(257)], rules: ["upper"] },
+      { words: Array(10001).fill("x"), rules: ["upper"] }
+    ]) {
+      invalid.push((await send(payload)).status);
+    }
+    const tooMuchInput = await send({
+      words: Array(4097).fill("x".repeat(256)), rules: ["upper"]
+    });
+    const largeOutputWords = Array.from({ length: 495 }, (_, index) =>
+      "w" + String(index).padStart(4, "0") + "x".repeat(251)
+    );
+    const tooMuchOutput = await send({
+      words: largeOutputWords, rules: ["append-digits"], max_candidates: 50000
+    });
+    return { explicit, all, exactBudget, invalid,
+      inputStatus: tooMuchInput.status, outputStatus: tooMuchOutput.status };
+  });
+
+  expect(result.explicit.status).toBe(200);
+  expect(result.explicit.body.candidate_count).toBe(135);
+  expect(result.explicit.body.candidates[0]).toBe("hash");
+  expect(result.explicit.body.candidates).toContain("h45h");
+  expect(result.explicit.body.candidates).toContain("hash99");
+  expect(result.explicit.body.candidates).toContain("hash2030");
+  expect(result.all.status).toBe(200);
+  expect(result.all.body.candidates).toEqual(result.explicit.body.candidates);
+  expect(result.exactBudget.status).toBe(200);
+  expect(result.exactBudget.body.candidate_count).toBe(101);
+  expect(result.invalid).toEqual(Array(8).fill(400));
+  expect(result.inputStatus).toBe(413);
+  expect(result.outputStatus).toBe(413);
+}
+
 async function verifyMutationAndBenchmark(page: Page, backend: "python" | "rust", port: number) {
   await forwardApiToBackend(page, port, backend === "python");
   await page.goto("/");
@@ -665,6 +722,7 @@ async function verifyMutationAndBenchmark(page: Page, backend: "python" | "rust"
   await expect(page.locator(".benchmark-results")).toContainText("SHA-256");
   await expect(page.getByRole("status").filter({ hasText: "Results were not saved to audit history" })).toBeVisible();
   await verifyBenchmarkBoundaries(page, backend);
+  await verifyMutationBoundaries(page, backend, port);
 }
 
 test("Astro runs real mutation and a non-persistent digest benchmark with Python", async ({ page }) => {
