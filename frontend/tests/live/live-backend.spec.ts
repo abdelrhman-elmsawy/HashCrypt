@@ -4,9 +4,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 const digest = createHash("sha256").update("dragon").digest("hex");
 
-const rawDigestVectors = JSON.parse(
+const digestVectors = JSON.parse(
   readFileSync(new URL("../../../test-vectors/hash-digests.json", import.meta.url), "utf8")
-).raw;
+);
+const rawDigestVectors = digestVectors.raw;
 
 test.afterEach(async ({ page }) => {
   // Let in-flight background dashboard requests settle before the page fixture
