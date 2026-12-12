@@ -1752,7 +1752,7 @@ mod tests {
         let lm_target = compute_lm_hash(candidate).unwrap();
 
         let cases = [
-            ("bcrypt", bcrypt_target),
+            ("bcrypt", bcrypt_target.clone()),
             ("md5crypt", md5crypt_target),
             ("sha256crypt", sha256crypt_target),
             ("sha512crypt", sha512crypt_target),
