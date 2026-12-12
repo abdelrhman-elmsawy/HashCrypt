@@ -174,16 +174,16 @@ test("Astro identifies structured Python signatures and labels identification-on
   await expect(hashInput).toHaveAttribute("placeholder", "Paste a digest or recognized encoded hash");
 
   const cases = [
-    { hash: "$y$j9T$salt$" + "a".repeat(43), candidates: ["yescrypt"], tag: "Identification only", ambiguous: false },
-    { hash: "$apr1$salt$" + "a".repeat(22), candidates: ["apr1"], tag: "Identification only", ambiguous: false },
-    { hash: "SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:a2V5", candidates: ["scram_sha256"], tag: "Identification only", ambiguous: false },
-    { hash: "$DCC2$10240#tom#domain#e4e938d12fe5974dc42a90120bd9c90f", candidates: ["ms_cache2"], tag: "Identification only", ambiguous: false },
-    { hash: "*" + "A".repeat(40), candidates: ["mysql41"], tag: "Identification only", ambiguous: false },
-    { hash: "a".repeat(32) + ":" + "b".repeat(32), candidates: ["ntlm_hash_pair"], tag: "Identification only", ambiguous: false },
-    { hash: "$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234", candidates: ["bcrypt"], tag: "Candidate search supported", ambiguous: false },
-    { hash: "$lm$" + "a".repeat(32), candidates: ["lm"], tag: "Candidate search supported", ambiguous: false },
-    { hash: "$NT$" + "a".repeat(32), candidates: ["ntlm"], tag: "Candidate search supported", ambiguous: false },
-    { hash: "$pbkdf2$10000$c2FsdA==$aGFzaA==", candidates: ["pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512"], tag: "Candidate search supported", ambiguous: true }
+    { hash: "$y$j9T$salt$" + "a".repeat(43), candidates: ["yescrypt"], tags: ["Identification only"], ambiguous: false },
+    { hash: "$apr1$salt$" + "a".repeat(22), candidates: ["apr1"], tags: ["Identification only"], ambiguous: false },
+    { hash: "SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:a2V5", candidates: ["scram_sha256"], tags: ["Identification only"], ambiguous: false },
+    { hash: "$DCC2$10240#tom#domain#e4e938d12fe5974dc42a90120bd9c90f", candidates: ["ms_cache2"], tags: ["Identification only"], ambiguous: false },
+    { hash: "*" + "A".repeat(40), candidates: ["mysql41"], tags: ["Identification only"], ambiguous: false },
+    { hash: "a".repeat(32) + ":" + "b".repeat(32), candidates: ["joomla_md5", "ntlm_hash_pair"], tags: ["Candidate search supported", "Identification only"], ambiguous: true },
+    { hash: "$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234", candidates: ["bcrypt"], tags: ["Candidate search supported"], ambiguous: false },
+    { hash: "$lm$" + "a".repeat(32), candidates: ["lm"], tags: ["Candidate search supported"], ambiguous: false },
+    { hash: "$NT$" + "a".repeat(32), candidates: ["ntlm"], tags: ["Candidate search supported"], ambiguous: false },
+    { hash: "$pbkdf2$10000$c2FsdA$aGFzaA", candidates: ["pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512"], tags: ["Candidate search supported", "Candidate search supported", "Candidate search supported"], ambiguous: true }
   ];
 
   for (const scenario of cases) {
@@ -202,10 +202,10 @@ test("Astro identifies structured Python signatures and labels identification-on
     const result = page.locator(".result-card").filter({ hasText: "Possible formats" });
     const rows = result.locator(".identify-result-item");
     await expect(rows).toHaveCount(scenario.candidates.length);
-    for (const candidate of scenario.candidates) {
+    for (const [candidateIndex, candidate] of scenario.candidates.entries()) {
       const row = rows.filter({ hasText: candidate }).first();
       await expect(row.locator(".identify-result-heading")).toContainText(candidate);
-      await expect(row.locator(".tag")).toHaveText(scenario.tag);
+      await expect(row.locator(".tag")).toHaveText(scenario.tags[candidateIndex]);
     }
     if (scenario.ambiguous) {
       await expect(result.getByText("Ambiguous", { exact: true })).toBeVisible();
