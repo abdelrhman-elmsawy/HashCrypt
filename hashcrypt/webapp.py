@@ -1415,6 +1415,7 @@ else:
                 "PBKDF2-SHA1": "pbkdf2_sha1",
                 "PBKDF2-SHA256": "pbkdf2_sha256",
                 "PBKDF2-SHA512": "pbkdf2_sha512",
+                "PBKDF2": ("pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512"),
                 "Django PBKDF2-SHA256": "django_pbkdf2_sha256",
                 "Django PBKDF2-SHA1": "django_pbkdf2_sha1",
                 "Django SHA-1": "django_sha1",
@@ -1432,17 +1433,22 @@ else:
                 "MySQL 4.1+": "mysql41",
                 "MS Cache 2 (DCC2)": "ms_cache2",
                 "SCRAM-SHA-256": "scram_sha256",
-                "NTLM hash pair": "ntlm_hash_pair",
+                "NTLM hash pair (32-hex:32-hex)": "ntlm_hash_pair",
                 "NTLM (hashcat $NT$ form)": "ntlm",
+                "LAN Manager (LM)": "lm",
             }
             analysis = identifier.analyze_hash(value)
-            matched_format = structured_formats.get(analysis.best)
-            if matched_format is None:
+            matched_formats = structured_formats.get(analysis.best)
+            if matched_formats is None:
                 return jsonify(
                     api_version=1,
                     error="hash does not match a supported raw digest or recognized Python signature",
                 ), 400
-            candidates = [matched_format]
+            candidates = (
+                [matched_formats]
+                if isinstance(matched_formats, str)
+                else list(matched_formats)
+            )
         return jsonify(
             input=value,
             candidates=candidates,
