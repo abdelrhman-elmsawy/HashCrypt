@@ -375,6 +375,93 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   if (expectedPlaintext) expect(emptyCsv).not.toContain(expectedPlaintext);
 }
 
+const structuredIdentificationVectors = [
+  ...digestVectors.adaptive.map((vector) => ({
+    hash: vector.algorithm === "lm" ? `$lm${vector.target}` : vector.target,
+    candidates: [vector.algorithm]
+  })),
+  ...digestVectors.encoded.map((vector) => ({
+    hash: vector.target,
+    candidates: vector.algorithm === "pbkdf2_sha1"
+      ? ["pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512"]
+      : [vector.algorithm]
+  })),
+  { hash: "$krb5tgs$23$realm$user$spn$checksum$" + "a".repeat(32), candidates: ["krb5tgs"] },
+  { hash: "$krb5asrep$23$user@realm:" + "a".repeat(32), candidates: ["krb5asrep"] },
+  { hash: "$y$j9T$salt$" + "a".repeat(43), candidates: ["yescrypt"] },
+  { hash: "$apr1$salt$" + "a".repeat(22), candidates: ["apr1"] },
+  { hash: "SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:a2V5", candidates: ["scram_sha256"] },
+  { hash: "$DCC2$10240#tom#domain#" + "a".repeat(32), candidates: ["ms_cache2"] },
+  { hash: "*" + "a".repeat(40), candidates: ["mysql41"] },
+  { hash: "a".repeat(32) + ":" + "b".repeat(32), candidates: ["joomla_md5", "ntlm_hash_pair"] },
+  { hash: "$NT$" + "a".repeat(32), candidates: ["ntlm"] },
+  { hash: "$lm$" + "a".repeat(32), candidates: ["lm"] },
+  { hash: "$pbkdf2$10000$c2FsdA$aGFzaA", candidates: ["pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512"] }
+];
+
+async function verifyIdentificationCatalog(page: Page, backend: "python" | "rust") {
+  const result = await page.evaluate(async ({ raw, structured }) => {
+    const candidatesByLength = {
+      32: ["md5", "ntlm", "md4"],
+      40: ["sha1", "ripemd160"],
+      56: ["sha224", "sha512_224", "sha3_224"],
+      64: ["sha256", "sha512_256", "sha3_256", "blake2s"],
+      96: ["sha384", "sha3_384"],
+      128: ["sha512", "sha3_512", "blake2b"]
+    };
+    const identify = async (hash) => {
+      const response = await fetch("/api/v1/identify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hash })
+      });
+      return { status: response.status, payload: await response.json() };
+    };
+    const rawResults = [];
+    for (const vector of raw) rawResults.push(await identify(vector.digest));
+    const noMatch = [];
+    for (const hash of ["a", "a".repeat(30), "a".repeat(129)]) noMatch.push(await identify(hash));
+    const invalid = [];
+    for (const hash of ["", "x".repeat(513), "not-a-hash", "g".repeat(32)]) {
+      invalid.push((await identify(hash)).status);
+    }
+    const structuredResults = [];
+    for (const item of structured) structuredResults.push(await identify(item.hash));
+    return { candidatesByLength, rawResults, noMatch, invalid, structuredResults };
+  }, { raw: rawDigestVectors, structured: structuredIdentificationVectors });
+
+  expect(result.rawResults).toHaveLength(17);
+  for (let index = 0; index < rawDigestVectors.length; index += 1) {
+    const response = result.rawResults[index];
+    const vector = rawDigestVectors[index];
+    const expected = result.candidatesByLength[vector.digest.length] || [];
+    expect(response.status).toBe(200);
+    expect(response.payload.input).toBe(vector.digest);
+    expect(response.payload.candidates).toEqual(expected);
+    expect(response.payload.ambiguous).toBe(expected.length > 1);
+  }
+  expect(result.noMatch).toHaveLength(3);
+  for (const response of result.noMatch) {
+    expect(response.status).toBe(200);
+    expect(response.payload.candidates).toEqual([]);
+    expect(response.payload.ambiguous).toBe(false);
+  }
+  expect(result.invalid).toEqual(Array(4).fill(400));
+
+  expect(result.structuredResults).toHaveLength(structuredIdentificationVectors.length);
+  for (let index = 0; index < structuredIdentificationVectors.length; index += 1) {
+    const response = result.structuredResults[index];
+    const expected = structuredIdentificationVectors[index].candidates;
+    if (backend === "python") {
+      expect(response.status).toBe(200);
+      expect(response.payload.candidates).toEqual(expected);
+      expect(response.payload.ambiguous).toBe(expected.length > 1);
+    } else {
+      expect(response.status).toBe(400);
+    }
+  }
+}
+
 async function verifyRawDigestVectors(page: Page) {
   const result = await page.evaluate(async (vectors) => {
     const responses = [];
@@ -606,6 +693,7 @@ test("Astro identifies a real digest and calculates raw and salted SHA-256 diges
   await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", { exact: true })).toBeVisible();
   await verifySaltedDigest(page);
   await verifyRawDigestVectors(page);
+  await verifyIdentificationCatalog(page, "python");
 });
 
 test("Astro identifies a real digest and calculates raw and salted SHA-256 digests with Rust", async ({ page }) => {
@@ -624,6 +712,7 @@ test("Astro identifies a real digest and calculates raw and salted SHA-256 diges
   await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", { exact: true })).toBeVisible();
   await verifySaltedDigest(page);
   await verifyRawDigestVectors(page);
+  await verifyIdentificationCatalog(page, "rust");
 });
 
 async function verifyBenchmarkBoundaries(page: Page, backend: "python" | "rust") {
