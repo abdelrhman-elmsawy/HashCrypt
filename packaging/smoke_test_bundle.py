@@ -319,10 +319,16 @@ def main() -> int:
 
         from hashcrypt import checkpoint
 
-        checkpoint_wordlist = Path(data_dir) / "dashboard_uploads" / f"wordlist-{saved_wordlist_id}.txt"
+        # Use a dedicated trusted upload-root input containing the known candidate.
+        # The earlier uploaded-library fixture intentionally contains unrelated
+        # words, so it must not be reused for a successful restart-resume check.
+        checkpoint_wordlist = Path(data_dir) / "dashboard_uploads" / "checkpoint-resume-wordlist.txt"
+        checkpoint_wordlist.write_text(known_plaintext + "\n", encoding="utf-8")
+        if os.name == "posix":
+            os.chmod(checkpoint_wordlist, 0o600)
         checkpoint_stat = checkpoint_wordlist.stat()
         checkpoint_path = Path(data_dir) / "dashboard_checkpoint.json"
-        checkpoint_payload = {
+        checkpoint_seed_payload = {
             "config": {
                 "hash": target,
                 "algo": "md5",
@@ -345,7 +351,7 @@ def main() -> int:
                 "mtime_ns": checkpoint_stat.st_mtime_ns,
             },
         }
-        checkpoint.save_checkpoint(str(checkpoint_path), checkpoint_payload)
+        checkpoint.save_checkpoint(str(checkpoint_path), checkpoint_seed_payload)
 
         history_passphrase = "portable-smoke-passphrase-2026"
         encrypted_plaintext = "portable-encrypted-secret"
@@ -409,9 +415,9 @@ def main() -> int:
                     fail("saved wordlist did not survive a packaged application restart", restarted)
 
             with urllib.request.urlopen(url + "api/v1/session/checkpoint", timeout=10) as response:
-                checkpoint_payload = json.loads(response.read().decode("utf-8"))
-                checkpoint_state = checkpoint_payload.get("checkpoint", {})
-                if (response.status != 200 or checkpoint_payload.get("backend") != "python"
+                checkpoint_status_payload = json.loads(response.read().decode("utf-8"))
+                checkpoint_state = checkpoint_status_payload.get("checkpoint", {})
+                if (response.status != 200 or checkpoint_status_payload.get("backend") != "python"
                         or checkpoint_state.get("available") is not True
                         or checkpoint_state.get("phase") != "dictionary"
                         or checkpoint_state.get("next_index") != 0
@@ -445,14 +451,15 @@ def main() -> int:
                 )
             with urllib.request.urlopen(url + "api/v1/session/checkpoint", timeout=10) as response:
                 resumed_checkpoint = json.loads(response.read().decode("utf-8"))
-                if resumed_checkpoint.get("checkpoint", {}).get("available") is not False:
+                if (response.status != 200
+                        or resumed_checkpoint.get("checkpoint", {}).get("available") is not False):
                     fail("completed restart-resumed Python audit did not clear its checkpoint", restarted)
             if checkpoint_path.exists():
                 fail("completed restart-resumed Python checkpoint file remains on disk", restarted)
 
             # Re-seed a validated snapshot to independently verify the
             # explicit discard endpoint on the restarted process.
-            checkpoint.save_checkpoint(str(checkpoint_path), checkpoint_payload)
+            checkpoint.save_checkpoint(str(checkpoint_path), checkpoint_seed_payload)
             discard_checkpoint = urllib.request.Request(
                 url + "api/v1/session/checkpoint/discard",
                 data=b"",
@@ -464,7 +471,8 @@ def main() -> int:
                     fail("packaged Python checkpoint discard returned an unexpected response", restarted)
             with urllib.request.urlopen(url + "api/v1/session/checkpoint", timeout=10) as response:
                 remaining_checkpoint = json.loads(response.read().decode("utf-8"))
-                if remaining_checkpoint.get("checkpoint", {}).get("available") is not False:
+                if (response.status != 200
+                        or remaining_checkpoint.get("checkpoint", {}).get("available") is not False):
                     fail("discarded Python checkpoint remains available after restart", restarted)
             if checkpoint_path.exists():
                 fail("discarded Python checkpoint file remains on disk", restarted)
