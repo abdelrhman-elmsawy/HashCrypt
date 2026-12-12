@@ -33,6 +33,9 @@ async function forwardApiToBackend(page: Page, port: number, includePythonEstima
   if (includePythonEstimate) {
     await page.route("**/estimate", forward);
     await page.route("**/benchmark", forward);
+    await page.route("**/pause", forward);
+    await page.route("**/resume", forward);
+    await page.route("**/stop", forward);
   }
 }
 
@@ -44,7 +47,141 @@ async function selectSavedWordlist(select, name: string) {
   await select.selectOption(id);
 }
 
-async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | null) {
+async function verifyPythonHistoryClearActiveGuard(page: Page) {
+  const result = await page.evaluate(async () => {
+    const target = "$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234";
+    const startResponse = await fetch("/api/v1/session/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hash: target,
+        algorithm: "bcrypt",
+        charset: "abc",
+        min_length: 8,
+        max_length: 8,
+        max_candidates: 6_561,
+        threads: 1
+      })
+    });
+    const startPayload = await startResponse.json();
+    if (startResponse.status !== 202) {
+      return { startStatus: startResponse.status, startPayload };
+    }
+
+    const deadline = Date.now() + 8_000;
+    let activeState = "unknown";
+    while (Date.now() < deadline) {
+      const sessionResponse = await fetch("/api/v1/session", { cache: "no-store" });
+      const sessionPayload = await sessionResponse.json();
+      activeState = sessionPayload.session?.status ?? "unknown";
+      if (activeState === "running") break;
+      if (["completed", "cancelled", "failed"].includes(activeState)) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    let pauseStatus = 0;
+    let pausedState = "not-paused";
+    if (activeState === "running") {
+      const pauseResponse = await fetch("/pause", { method: "POST" });
+      pauseStatus = pauseResponse.status;
+      const pausedResponse = await fetch("/api/v1/session", { cache: "no-store" });
+      const pausedPayload = await pausedResponse.json();
+      pausedState = pausedPayload.session?.status ?? "unknown";
+    }
+
+    const clearResponse = await fetch("/api/v1/history/clear", { method: "POST" });
+    const clearPayload = await clearResponse.json();
+
+    let resumeStatus = 0;
+    if (pausedState === "paused") {
+      const resumeResponse = await fetch("/resume", { method: "POST" });
+      resumeStatus = resumeResponse.status;
+    }
+    const stopResponse = await fetch("/stop", { method: "POST" });
+    const stopStatus = stopResponse.status;
+
+    const stopDeadline = Date.now() + 8_000;
+    let finalState = "unknown";
+    while (Date.now() < stopDeadline) {
+      const sessionResponse = await fetch("/api/v1/session", { cache: "no-store" });
+      const sessionPayload = await sessionResponse.json();
+      finalState = sessionPayload.session?.status ?? "unknown";
+      if (["completed", "cancelled", "failed", "idle"].includes(finalState)) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return {
+      startStatus: startResponse.status,
+      activeState,
+      pauseStatus,
+      pausedState,
+      clearStatus: clearResponse.status,
+      clearPayload,
+      resumeStatus,
+      stopStatus,
+      finalState
+    };
+  });
+
+  expect(result.startStatus, JSON.stringify(result)).toBe(202);
+  expect(result.activeState, JSON.stringify(result)).toBe("running");
+  expect(result.pauseStatus, JSON.stringify(result)).toBe(200);
+  expect(result.pausedState, JSON.stringify(result)).toBe("paused");
+  expect(result.clearStatus, JSON.stringify(result)).toBe(409);
+  expect(result.clearPayload.api_version).toBe(1);
+  expect(result.clearPayload.error).toContain("active");
+  expect(result.resumeStatus, JSON.stringify(result)).toBe(200);
+  expect(result.stopStatus, JSON.stringify(result)).toBe(200);
+  expect(["cancelled", "completed", "idle"]).toContain(result.finalState);
+}
+
+async function verifyRustHistoryClearActiveGuard(page: Page) {
+  const result = await page.evaluate(async () => {
+    const candidates = Array.from({ length: 128 }, (_, index) => `history-clear-guard-${index}`);
+    const startResponse = await fetch("/api/v1/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        algorithm: "bcrypt",
+        target: "$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234",
+        candidates
+      })
+    });
+    const startPayload = await startResponse.json();
+    const id = startPayload.job?.id;
+    if (!id) {
+      return { startStatus: startResponse.status, startPayload };
+    }
+    const pauseResponse = await fetch(`/api/v1/jobs/${id}/pause`, { method: "POST" });
+    const pausePayload = await pauseResponse.json();
+    const clearResponse = await fetch("/api/v1/history/clear", { method: "POST" });
+    const clearPayload = await clearResponse.json();
+    const cancelResponse = await fetch(`/api/v1/jobs/${id}/cancel`, { method: "POST" });
+    const cancelPayload = await cancelResponse.json();
+    return {
+      startStatus: startResponse.status,
+      startPayload,
+      pauseStatus: pauseResponse.status,
+      pausePayload,
+      clearStatus: clearResponse.status,
+      clearPayload,
+      cancelStatus: cancelResponse.status,
+      cancelPayload
+    };
+  });
+
+  expect(result.startStatus, JSON.stringify(result)).toBe(200);
+  expect(result.startPayload.api_version).toBe(1);
+  expect(result.startPayload.backend).toBe("rust");
+  expect(result.pauseStatus, JSON.stringify(result)).toBe(200);
+  expect(result.pausePayload.status).toBe("paused");
+  expect(result.clearStatus, JSON.stringify(result)).toBe(409);
+  expect(result.clearPayload.api_version).toBe(1);
+  expect(result.clearPayload.error).toContain("active");
+  expect(result.cancelStatus, JSON.stringify(result)).toBe(200);
+  expect(result.cancelPayload.status).toBe("cancelled");
+}
+
+async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | null, backend: "python" | "rust") {
   const history = page.locator(".history-workspace");
   await page.getByRole("link", { name: "Audit history" }).click();
   await history.getByLabel("Encryption passphrase").fill("hashcrypt-live-history-passphrase-2026");
@@ -89,6 +226,13 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
 
   await history.getByRole("button", { name: "Lock history" }).click();
   await expect(history.getByText("Locked", { exact: true })).toBeVisible();
+
+  if (backend === "python") {
+    await verifyPythonHistoryClearActiveGuard(page);
+  } else {
+    await verifyRustHistoryClearActiveGuard(page);
+  }
+
   const clearButton = history.getByRole("button", { name: "Clear history" });
   await expect(clearButton).toBeEnabled();
   const clearResponsePromise = page.waitForResponse((response) =>
@@ -401,7 +545,7 @@ test("Astro completes a real Python audit using a saved backend wordlist", async
   await expect(panel.locator(".success-message")).toContainText("Python audit session started.");
   await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
   await expect(panel.locator(".python-session-metrics")).toContainText("Yes");
-  await verifyEncryptedHistory(page, "dragon");
+  await verifyEncryptedHistory(page, "dragon", "python");
 });
 
 test("Astro completes a real Rust audit job through the live Axum API", async ({ page }) => {
@@ -428,7 +572,7 @@ test("Astro completes a real Rust audit job through the live Axum API", async ({
   await expect(status).toContainText("completed", { timeout: 45_000 });
   await expect(jobs.locator(".job-detail")).toContainText("Match found");
   await expect(jobs.locator(".job-detail")).toContainText("Yes");
-  await verifyEncryptedHistory(page, null);
+  await verifyEncryptedHistory(page, null, "rust");
 });
 
 
