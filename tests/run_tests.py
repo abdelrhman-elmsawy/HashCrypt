@@ -3663,8 +3663,13 @@ def t_mutations():
     all_rules = mutate_candidates(["test"], ["all"], max_candidates=5000)
     check("all expands to every declared rule", all(rule in RULES for rule in RULES)
           and len(all_rules) > len(digits))
-    for words, rules, limit in [(["x"], ["bad"], 10), (["x"], ["append-digits"], 10),
-                                (["x"], [], MAX_CANDIDATES + 1)]:
+    for words, rules, limit in [
+        (["x"], ["bad"], 10),
+        (["x"], ["bad", "all"], 500),
+        (["x"], ["all", "bad"], 500),
+        (["x"], ["append-digits"], 10),
+        (["x"], [], MAX_CANDIDATES + 1),
+    ]:
         try:
             mutate_candidates(words, rules, max_candidates=limit)
         except ValueError:
