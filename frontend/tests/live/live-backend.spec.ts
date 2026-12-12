@@ -1177,6 +1177,88 @@ test("Astro completes one mixed Rust hashlist job for all adaptive and salted fo
     .toContainText(String(targetEntries.length));
 });
 
+test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ page }) => {
+  test.setTimeout(120_000);
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const bcryptAlphabet = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const makeBcryptTarget = (index: number) => {
+    let value = index;
+    let salt = "";
+    for (let position = 0; position < 22; position += 1) {
+      salt = bcryptAlphabet[value % 64] + salt;
+      value = Math.floor(value / 64);
+    }
+    return "$2a$05$" + salt + "E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW";
+  };
+
+  const adaptiveTargets = Array.from({ length: 129 }, (_, index) =>
+    "bcrypt:" + makeBcryptTarget(index)
+  );
+  const saltedTargets = Array.from({ length: 129 }, (_, index) =>
+    "sha256_pass_salt:pepper:" + index.toString(16).padStart(64, "0")
+  );
+  const oneAdaptiveTarget = ["bcrypt:" + digestVectors.adaptive.find((item) => item.algorithm === "bcrypt").target];
+  const malformedAdaptiveTarget = ["bcrypt:not-a-valid-bcrypt"];
+  const smallCandidates = ["not-a-match"];
+  const oversizedCandidates = Array.from({ length: 129 }, (_, index) => "candidate-" + index);
+
+  const saveHashlist = async (name: string, lines: string[]) => {
+    await page.locator("#hashlist-import-file").setInputFiles({
+      name,
+      mimeType: "text/plain",
+      buffer: Buffer.from(lines.join("\n") + "\n")
+    });
+    await expect(page.locator(".hashlist-import-panel .result-card")).toContainText(String(lines.length));
+    await page.getByRole("button", { name: "Save hashlist to backend library" }).click();
+    await expect(page.locator(".hashlist-import-panel").getByRole("status"))
+      .toContainText("Hashlist saved to the backend library");
+  };
+  const saveCandidates = async (name: string, lines: string[]) => {
+    await page.locator(".wordlist-dropzone input").setInputFiles({
+      name,
+      mimeType: "text/plain",
+      buffer: Buffer.from(lines.join("\n") + "\n")
+    });
+    await page.getByRole("button", { name: "Save to server library" }).click();
+    await expect(page.locator(".wordlist-library-list")).toContainText(name);
+  };
+
+  const adaptiveLimitName = "live-rust-adaptive-target-limit-" + Date.now() + ".txt";
+  const saltedLimitName = "live-rust-salted-target-limit-" + Date.now() + ".txt";
+  const adaptiveOneName = "live-rust-adaptive-one-target-" + Date.now() + ".txt";
+  const malformedName = "live-rust-malformed-adaptive-" + Date.now() + ".txt";
+  const smallCandidatesName = "live-rust-small-candidates-" + Date.now() + ".txt";
+  const largeCandidatesName = "live-rust-large-candidates-" + Date.now() + ".txt";
+
+  await saveHashlist(adaptiveLimitName, adaptiveTargets);
+  await saveHashlist(saltedLimitName, saltedTargets);
+  await saveHashlist(adaptiveOneName, oneAdaptiveTarget);
+  await saveHashlist(malformedName, malformedAdaptiveTarget);
+  await saveCandidates(smallCandidatesName, smallCandidates);
+  await saveCandidates(largeCandidatesName, oversizedCandidates);
+
+  const jobs = page.locator(".jobs-workspace");
+  await jobs.getByLabel("Audit mode").selectOption("hashlist");
+  const submitHashlist = async (targetName: string, candidateName: string) => {
+    await selectSavedWordlist(jobs.locator("#job-hashlist-file"), targetName);
+    await selectSavedWordlist(jobs.locator("#job-hashlist-candidates"), candidateName);
+    await jobs.locator("#job-algorithm").fill("");
+    const responsePromise = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/jobs") && response.request().method() === "POST"
+    );
+    await jobs.getByRole("button", { name: "Create hashlist job" }).click();
+    return (await responsePromise).status();
+  };
+
+  expect(await submitHashlist(adaptiveLimitName, smallCandidatesName)).toBe(400);
+  expect(await submitHashlist(saltedLimitName, smallCandidatesName)).toBe(400);
+  expect(await submitHashlist(adaptiveOneName, largeCandidatesName)).toBe(400);
+  expect(await submitHashlist(malformedName, smallCandidatesName)).toBe(400);
+});
+
 test("Astro completes a real Python multi-target hashlist audit", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
