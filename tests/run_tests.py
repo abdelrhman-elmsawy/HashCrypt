@@ -3632,14 +3632,16 @@ def t_benchmark():
         else:
             valid = False
         check(f"benchmark rejects invalid duration {duration!r}", valid)
-    for selected in ([], ["not-an-algorithm"]):
+    for selected in (
+        [], ["not-an-algorithm"], ["sha256_pass_salt"], ["bcrypt"], ["lm"]
+    ):
         try:
             run_benchmark(selected, seconds=0.01)
         except ValueError:
             valid = True
         else:
             valid = False
-        check(f"benchmark rejects invalid selection {selected!r}", valid)
+        check(f"benchmark rejects invalid or non-raw selection {selected!r}", valid)
 
 
 
