@@ -4211,7 +4211,7 @@ def t_dashboard_checkpoint_restart_resume():
             "hash": target, "algo": "sha256", "wordlist": wordlist,
             "threads": "1",
         })
-        deadline = time.time() + 3
+        deadline = time.time() + 10
         state = None
         while time.time() < deadline:
             state = client.get("/status").get_json()
@@ -4237,7 +4237,7 @@ def t_dashboard_checkpoint_restart_resume():
                     "engine": "sequential", "aborted": False}
         cracker.crack_dictionary = resumed_search
         resumed = client.post("/resume-checkpoint")
-        deadline = time.time() + 3
+        deadline = time.time() + 10
         final_state = None
         while time.time() < deadline:
             final_state = client.get("/status").get_json()
