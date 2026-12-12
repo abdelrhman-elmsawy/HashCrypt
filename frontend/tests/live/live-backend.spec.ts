@@ -378,7 +378,7 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
 
 const structuredIdentificationVectors = [
   ...digestVectors.adaptive.map((vector) => ({
-    hash: vector.algorithm === "lm" ? `$lm${vector.target}` : vector.target,
+    hash: vector.algorithm === "lm" ? `$lm$${vector.target}` : vector.target,
     candidates: [vector.algorithm]
   })),
   ...digestVectors.encoded.map((vector) => ({
