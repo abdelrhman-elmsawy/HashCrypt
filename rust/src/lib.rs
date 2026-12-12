@@ -1726,8 +1726,8 @@ mod tests {
 
         let candidate = "ab";
         let bcrypt_target = bcrypt::hash(candidate, 4).unwrap();
-        let md5crypt_target = "$1$salt$".to_string()
-            + &md5crypt_checksum(candidate.as_bytes(), b"salt");
+        let md5crypt_target =
+            "$1$salt$".to_string() + &md5crypt_checksum(candidate.as_bytes(), b"salt");
         let sha256crypt_target = ShaCrypt::SHA256
             .hash_password_with_salt(candidate.as_bytes(), b"salt")
             .unwrap()
@@ -1748,11 +1748,7 @@ mod tests {
             state.update(candidate.as_bytes());
             phpass_digest = state.finalize().to_vec();
         }
-        let phpass_target = format!(
-            "$P$5{}{}",
-            phpass_salt,
-            encode_phpass64(&phpass_digest)
-        );
+        let phpass_target = format!("$P$5{}{}", phpass_salt, encode_phpass64(&phpass_digest));
         let lm_target = compute_lm_hash(candidate).unwrap();
 
         let cases = [
@@ -1770,12 +1766,22 @@ mod tests {
             let list_result = search_hashlist(&targets, &words)
                 .unwrap_or_else(|error| panic!("{algorithm} hashlist search failed: {error}"));
             assert_eq!(list_result.matches.len(), 1, "{algorithm} hashlist match");
-            assert_eq!(list_result.matches[0].candidate, candidate, "{algorithm} hashlist candidate");
+            assert_eq!(
+                list_result.matches[0].candidate, candidate,
+                "{algorithm} hashlist candidate"
+            );
 
             let brute_result = search_bruteforce(algorithm, &target, "ab", 1, 2, 6)
                 .unwrap_or_else(|error| panic!("{algorithm} brute-force search failed: {error}"));
-            assert_eq!(brute_result.matches.len(), 1, "{algorithm} brute-force match");
-            assert_eq!(brute_result.matches[0].candidate, candidate, "{algorithm} brute-force candidate");
+            assert_eq!(
+                brute_result.matches.len(),
+                1,
+                "{algorithm} brute-force match"
+            );
+            assert_eq!(
+                brute_result.matches[0].candidate, candidate,
+                "{algorithm} brute-force candidate"
+            );
         }
 
         let oversized = vec!["candidate".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
