@@ -438,7 +438,11 @@ def main() -> int:
             if (resumed_state.get("state") != "done"
                     or resumed_state.get("found") is not True
                     or resumed_state.get("plaintext") != known_plaintext):
-                fail("Python checkpoint did not complete the original audit after process restart", restarted)
+                fail(
+                    "Python checkpoint did not complete the original audit after process restart: "
+                    f"resume={resume_started!r}; final_status={resumed_state!r}",
+                    restarted,
+                )
             with urllib.request.urlopen(url + "api/v1/session/checkpoint", timeout=10) as response:
                 resumed_checkpoint = json.loads(response.read().decode("utf-8"))
                 if resumed_checkpoint.get("checkpoint", {}).get("available") is not False:
