@@ -635,6 +635,81 @@ test("Astro runs real mutation and a non-persistent digest benchmark with Rust",
   await verifyMutationAndBenchmark(page, "rust", 5002);
 });
 
+async function verifyLiveReportPeriods(page: Page, backend: "python" | "rust", port: number) {
+  await forwardApiToBackend(page, port);
+  await page.goto("/");
+  await expect(page.getByText(\`Connected · \${backend}\`)).toBeVisible();
+
+  const analytics = page.locator(".analytics-workspace");
+  await expect(analytics.getByRole("heading", { name: "Daily audit activity" })).toBeVisible();
+  const period = analytics.getByLabel("Reporting period");
+  await expect(period).toBeEnabled();
+
+  for (const days of [7, 90, 30]) {
+    const responsePromise = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/v1/reports" &&
+        url.searchParams.get("days") === String(days) &&
+        response.request().method() === "GET" &&
+        response.status() === 200;
+    });
+    await period.selectOption(String(days));
+    const response = await responsePromise;
+    const payload = await response.json();
+    expect(payload.api_version).toBe(1);
+    expect(payload.backend).toBe(backend);
+
+    const report = payload.report;
+    expect(report.days).toBe(days);
+    expect(report.daily).toHaveLength(days);
+    expect(Array.isArray(report.algorithms)).toBe(true);
+    const start = Date.parse(report.from + "T00:00:00.000Z");
+    const end = Date.parse(report.to + "T00:00:00.000Z");
+    expect(Number.isFinite(start)).toBe(true);
+    expect(Number.isFinite(end)).toBe(true);
+    expect(end - start).toBe((days - 1) * 24 * 60 * 60 * 1000);
+
+    const expectedDays = Array.from({ length: days }, (_, index) =>
+      new Date(start + index * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    );
+    expect(report.daily.map((row) => row.day)).toEqual(expectedDays);
+    for (const row of report.daily) {
+      for (const key of ["passes", "recovered", "failed", "attempts"]) {
+        expect(Number.isSafeInteger(row[key])).toBe(true);
+        expect(row[key]).toBeGreaterThanOrEqual(0);
+      }
+      expect(row.recovered).toBeLessThanOrEqual(row.passes);
+      expect(row.failed).toBe(row.passes - row.recovered);
+    }
+    for (const row of report.algorithms) {
+      expect(row.recovered).toBeLessThanOrEqual(row.passes);
+      expect(row.failed).toBe(row.passes - row.recovered);
+    }
+
+    await expect(analytics.getByRole("table", { name: "Daily totals (accessible data table)" }).locator("tbody tr")).toHaveCount(days);
+    await expect(analytics.getByText(\`Across \${days} days\`)).toBeVisible();
+    await expect(period).toBeEnabled();
+  }
+
+  const invalidPeriod = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/reports?days=14", { cache: "no-store" });
+    return { status: response.status, payload: await response.json() };
+  });
+  expect(invalidPeriod.status).toBe(400);
+  expect(invalidPeriod.payload.api_version).toBe(1);
+  expect(invalidPeriod.payload.error).toContain("7, 30, or 90 days");
+}
+
+test("Astro validates live report periods and date boundaries through Python", async ({ page }) => {
+  test.setTimeout(60_000);
+  await verifyLiveReportPeriods(page, "python", 5001);
+});
+
+test("Astro validates live report periods and date boundaries through Rust", async ({ page }) => {
+  test.setTimeout(60_000);
+  await verifyLiveReportPeriods(page, "rust", 5002);
+});
+
 test("Astro completes a real Python audit using a saved backend wordlist", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);

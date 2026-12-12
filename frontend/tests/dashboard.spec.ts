@@ -173,6 +173,50 @@ test("loads audit analytics and switches reporting periods", async ({ page }) =>
   await expect(analytics.getByRole("table", { name: "Daily totals (accessible data table)" }).locator("tbody tr")).toHaveCount(7);
 });
 
+test("renders empty analytics reports without inventing activity", async ({ page }) => {
+  await mockApi(page);
+  const start = new Date("2026-11-13T00:00:00.000Z");
+  const daily = Array.from({ length: 30 }, (_, index) => {
+    const day = new Date(start);
+    day.setUTCDate(day.getUTCDate() + index);
+    return {
+      day: day.toISOString().slice(0, 10),
+      passes: 0, recovered: 0, failed: 0, attempts: 0
+    };
+  });
+  await page.route("**/api/v1/reports**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "rust",
+      report: {
+        days: 30, from: daily[0].day, to: daily[daily.length - 1].day,
+        algorithms: [], daily
+      }
+    })
+  }));
+
+  await page.goto("/");
+  const analytics = page.locator(".analytics-workspace");
+  await expect(analytics.locator(".metric-value")).toHaveText(["0", "0", "0"]);
+  await expect(analytics.getByText("No audit activity was recorded during this period.")).toBeVisible();
+  await expect(analytics.getByText("No algorithm audit records have been collected yet.")).toBeVisible();
+  await expect(analytics.getByRole("table", { name: "Daily totals (accessible data table)" }).locator("tbody tr")).toHaveCount(30);
+});
+
+test("shows an accessible analytics error when the reports backend is unavailable", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/reports**", (route) => route.fulfill({
+    status: 503, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, error: "audit reports are temporarily unavailable" })
+  }));
+
+  await page.goto("/");
+  const analytics = page.locator(".analytics-workspace");
+  await expect(analytics.getByRole("alert")).toContainText("audit reports are temporarily unavailable");
+  await expect(analytics.getByText("Analytics are unavailable until the reports API is reachable.")).toBeVisible();
+  await expect(analytics.getByRole("heading", { name: "Daily audit activity" })).toHaveCount(0);
+});
+
 test("shows an accessible analytics error when the reports API returns an invalid date range", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/reports**", (route) => route.fulfill({
