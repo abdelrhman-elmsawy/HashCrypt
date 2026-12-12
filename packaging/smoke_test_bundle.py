@@ -322,7 +322,7 @@ def main() -> int:
         checkpoint_wordlist = Path(data_dir) / "dashboard_uploads" / f"wordlist-{saved_wordlist_id}.txt"
         checkpoint_stat = checkpoint_wordlist.stat()
         checkpoint_path = Path(data_dir) / "dashboard_checkpoint.json"
-        checkpoint.save_checkpoint(str(checkpoint_path), {
+        checkpoint_payload = {
             "config": {
                 "hash": target,
                 "algo": "md5",
@@ -344,7 +344,8 @@ def main() -> int:
                 "size": checkpoint_stat.st_size,
                 "mtime_ns": checkpoint_stat.st_mtime_ns,
             },
-        })
+        }
+        checkpoint.save_checkpoint(str(checkpoint_path), checkpoint_payload)
 
         history_passphrase = "portable-smoke-passphrase-2026"
         encrypted_plaintext = "portable-encrypted-secret"
@@ -417,6 +418,37 @@ def main() -> int:
                         or checkpoint_state.get("algorithm") != "md5"):
                     fail("saved Python checkpoint did not survive packaged restart validation", restarted)
 
+            resume_checkpoint = urllib.request.Request(
+                url + "resume-checkpoint",
+                data=b"",
+                method="POST",
+            )
+            with urllib.request.urlopen(resume_checkpoint, timeout=15) as response:
+                resume_started = json.loads(response.read().decode("utf-8"))
+                if response.status != 200 or resume_started.get("error"):
+                    fail("packaged Python checkpoint could not resume after process restart", restarted)
+            resume_deadline = time.monotonic() + 30
+            resumed_state = {}
+            while time.monotonic() < resume_deadline:
+                with urllib.request.urlopen(url + "status", timeout=5) as response:
+                    resumed_state = json.loads(response.read().decode("utf-8"))
+                if resumed_state.get("state") in ("done", "error", "aborted"):
+                    break
+                time.sleep(0.1)
+            if (resumed_state.get("state") != "done"
+                    or resumed_state.get("found") is not True
+                    or resumed_state.get("plaintext") != known_plaintext):
+                fail("Python checkpoint did not complete the original audit after process restart", restarted)
+            with urllib.request.urlopen(url + "api/v1/session/checkpoint", timeout=10) as response:
+                resumed_checkpoint = json.loads(response.read().decode("utf-8"))
+                if resumed_checkpoint.get("checkpoint", {}).get("available") is not False:
+                    fail("completed restart-resumed Python audit did not clear its checkpoint", restarted)
+            if checkpoint_path.exists():
+                fail("completed restart-resumed Python checkpoint file remains on disk", restarted)
+
+            # Re-seed a validated snapshot to independently verify the
+            # explicit discard endpoint on the restarted process.
+            checkpoint.save_checkpoint(str(checkpoint_path), checkpoint_payload)
             discard_checkpoint = urllib.request.Request(
                 url + "api/v1/session/checkpoint/discard",
                 data=b"",
@@ -574,7 +606,7 @@ def main() -> int:
                     or encrypted_stored[3] != "portable-encrypted-smoke"):
                 raise SystemExit("encrypted portable audit record was not safely retained")
 
-    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, Astro dashboard/assets/changelog, persistent wordlists, Python checkpoint inspect/discard after restart, audit-history continuity, encrypted-history unlock/lock after restart, and safe default plaintext redaction.")
+    print("Portable bundle smoke tests passed: version, identify, multiprocessing, adaptive bcrypt, launcher checks, Astro dashboard/assets/changelog, persistent wordlists, Python checkpoint resume and discard after process restart, audit-history continuity, encrypted-history unlock/lock after restart, and safe default plaintext redaction.")
     return 0
 
 
