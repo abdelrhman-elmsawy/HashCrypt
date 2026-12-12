@@ -2784,6 +2784,9 @@ else:
         )
         source = dict(row)
         result = {key: source.get(key) for key in fields}
+        # SQLite returns INTEGER for BOOLEAN columns; normalize the public API
+        # contract so every backend emits a JSON boolean for `found`.
+        result["found"] = bool(source.get("found"))
         result["plaintext_encrypted"] = bool(source.get("plaintext_encrypted"))
         if include_plaintext and isinstance(source.get("plaintext"), str):
             result["plaintext"] = source["plaintext"]

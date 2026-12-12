@@ -3472,6 +3472,8 @@ def t_history_unlock_api():
                   locked.status_code == 200
                   and locked.get_json().get("backend") == "python"
                   and locked_row.get("plaintext_encrypted") is True
+                  and type(locked_row.get("found")) is bool
+                  and locked_row.get("found") is True
                   and "plaintext" not in locked_row)
             check("Python v1 locked history omits plaintext for unretained entries",
                   locked_unretained.get("plaintext_encrypted") is False
@@ -3520,6 +3522,8 @@ def t_history_unlock_api():
                   history.status_code == 200
                   and history.headers.get("Cache-Control", "").find("no-store") >= 0
                   and history.headers.get("X-Content-Type-Options") == "nosniff"
+                  and type(history_row.get("found")) is bool
+                  and history_row.get("found") is True
                   and history_row.get("plaintext") == "session-unlocked-value")
             check("Python v1 history omits plaintext when no value was retained",
                   unretained_row.get("plaintext_encrypted") is False
