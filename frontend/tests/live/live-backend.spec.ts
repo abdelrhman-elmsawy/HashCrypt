@@ -104,7 +104,69 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   await expect(history.locator(".history-table")).toHaveCount(0);
 }
 
-test("Astro identifies a real digest and calculates a real SHA-256 digest with Python", async ({ page }) => {
+async function verifySaltedDigest(page: Page) {
+  const algorithm = page.locator("#hash-algorithm");
+  const saltInput = page.locator("#hash-salt");
+  const calculate = page.getByRole("button", { name: "Calculate digest" });
+  const salt = "pepper";
+  const input = "hello";
+  const scenarios = [
+    {
+      algorithm: "sha256_pass_salt",
+      hint: "Salt is combined after the input by this format.",
+      expected: createHash("sha256").update(input + salt).digest("hex")
+    },
+    {
+      algorithm: "sha256_salt_pass",
+      hint: "Salt is combined before the input by this format.",
+      expected: createHash("sha256").update(salt + input).digest("hex")
+    }
+  ];
+
+  for (const scenario of scenarios) {
+    await algorithm.selectOption(scenario.algorithm);
+    await expect(saltInput).toBeVisible();
+    await expect(page.locator(".salt-hint")).toHaveText(scenario.hint);
+    await expect(calculate).toBeDisabled();
+    await saltInput.fill(salt);
+
+    const responsePromise = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/hash") && response.request().method() === "POST"
+    );
+    await calculate.click();
+    const response = await responsePromise;
+    expect(response.status()).toBe(200);
+    const payload = await response.json();
+    expect(payload.api_version).toBe(1);
+    expect(payload.algorithm).toBe(scenario.algorithm);
+    expect(payload.digest).toBe(scenario.expected);
+    await expect(page.locator(".result-card code")).toHaveText(scenario.expected);
+
+    await saltInput.fill("");
+    await expect(calculate).toBeDisabled();
+  }
+
+  const invalidCases = [
+    { algorithm: "sha256_pass_salt", value: input, salt: "" },
+    { algorithm: "sha256_pass_salt", value: input, salt: "x".repeat(1025) },
+    { algorithm: "sha256", value: input, salt }
+  ];
+  for (const body of invalidCases) {
+    const result = await page.evaluate(async (requestBody) => {
+      const response = await fetch("/api/v1/hash", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(requestBody)
+      });
+      return { status: response.status, payload: await response.json() };
+    }, body);
+    expect(result.status).toBe(400);
+    expect(result.payload.api_version).toBe(1);
+    expect(result.payload.error).toEqual(expect.any(String));
+  }
+}
+
+test("Astro identifies a real digest and calculates raw and salted SHA-256 digests with Python", async ({ page }) => {
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
@@ -118,9 +180,10 @@ test("Astro identifies a real digest and calculates a real SHA-256 digest with P
   await page.getByLabel("Input value").fill("hello");
   await page.getByRole("button", { name: "Calculate digest" }).click();
   await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", { exact: true })).toBeVisible();
+  await verifySaltedDigest(page);
 });
 
-test("Astro identifies a real digest and calculates a real SHA-256 digest with Rust", async ({ page }) => {
+test("Astro identifies a real digest and calculates raw and salted SHA-256 digests with Rust", async ({ page }) => {
   await forwardApiToBackend(page, 5002);
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
@@ -134,6 +197,7 @@ test("Astro identifies a real digest and calculates a real SHA-256 digest with R
   await page.getByLabel("Input value").fill("hello");
   await page.getByRole("button", { name: "Calculate digest" }).click();
   await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", { exact: true })).toBeVisible();
+  await verifySaltedDigest(page);
 });
 
 async function verifyMutationAndBenchmark(page: Page, backend: "python" | "rust", port: number) {
