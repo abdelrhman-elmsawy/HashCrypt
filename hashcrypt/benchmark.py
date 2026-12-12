@@ -27,9 +27,13 @@ def run_benchmark(algorithms: Iterable[str] | None = None,
     if not selected:
         raise ValueError("select at least one algorithm")
 
+    raw_algorithms = set(cracker.HASHLIB_ALGOS) - set(cracker.SALTED_ALGORITHMS)
+    raw_algorithms.add("ntlm")
     normalized: list[str] = []
     for name in selected:
         algo = cracker.resolve_algorithm(name)
+        if algo not in raw_algorithms:
+            raise ValueError("benchmark supports raw digest algorithms only")
         if algo not in normalized:
             normalized.append(algo)
 
