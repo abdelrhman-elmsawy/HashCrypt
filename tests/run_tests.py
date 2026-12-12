@@ -2009,11 +2009,42 @@ def t_webapp():
               invalid_hash_response.status_code == 400
               and invalid_payload.get("api_version") == 1
               and isinstance(invalid_payload.get("error"), str))
+    structured_identification_cases = (
+        ("$y$j9T$salt$" + "a" * 43, "yescrypt"),
+        ("$apr1$salt$" + "a" * 22, "apr1"),
+        ("SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:a2V5", "scram_sha256"),
+        ("$DCC2$10240#tom#domain#e4e938d12fe5974dc42a90120bd9c90f", "ms_cache2"),
+        ("*" + "A" * 40, "mysql41"),
+        ("a" * 32 + ":" + "b" * 32, "ntlm_hash_pair"),
+        ("$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234", "bcrypt"),
+    )
+    for structured_hash, expected_format in structured_identification_cases:
+        structured_response = client.post(
+            "/api/v1/identify", json={"hash": structured_hash},
+        )
+        structured_payload = structured_response.get_json(silent=True) or {}
+        check(f"v1 identify recognizes structured Python signature {expected_format}",
+              structured_response.status_code == 200
+              and structured_payload.get("input") == structured_hash
+              and structured_payload.get("candidates") == [expected_format]
+              and structured_payload.get("ambiguous") is False
+              and set(structured_payload) == {"input", "candidates", "ambiguous"},
+              str(structured_payload))
     invalid_v1_response = client.post("/api/v1/identify", json={"hash": "not-a-digest"})
-    check("v1 identify rejects non-hexadecimal input with versioned error envelope",
+    check("v1 identify rejects unrecognized non-hex input with versioned error envelope",
           invalid_v1_response.status_code == 400
           and (invalid_v1_response.get_json(silent=True) or {}).get("api_version") == 1
           and isinstance((invalid_v1_response.get_json(silent=True) or {}).get("error"), str))
+    malformed_signature_response = client.post(
+        "/api/v1/identify",
+        json={"hash": "$DCC2$10240#tom#e4e938d12fe5974dc42a90120bd9c9"},
+    )
+    check("v1 identify does not match malformed structured signatures",
+          malformed_signature_response.status_code == 400
+          and isinstance(
+              (malformed_signature_response.get_json(silent=True) or {}).get("error"),
+              str,
+          ))
     malformed_v1_response = client.post("/api/v1/identify", json={"value": v1_digest})
     check("v1 identify requires the canonical hash request field",
           malformed_v1_response.status_code == 400)
