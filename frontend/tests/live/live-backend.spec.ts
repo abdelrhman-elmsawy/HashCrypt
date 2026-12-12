@@ -364,18 +364,53 @@ async function verifySaltedDigest(page: Page) {
   const algorithm = page.locator("#hash-algorithm");
   const saltInput = page.locator("#hash-salt");
   const calculate = page.getByRole("button", { name: "Calculate digest" });
+  const inputField = page.getByLabel("Input value");
   const salt = "pepper";
-  const input = "hello";
+  const input = "hashcrypt";
+  await inputField.fill(input);
+  // Fixed known-answer vectors shared with test-vectors/hash-digests.json.
+  // Verify both concatenation orders for every advertised explicit salted
+  // digest format against each real backend.
   const scenarios = [
+    {
+      algorithm: "md5_pass_salt",
+      hint: "Salt is combined after the input by this format.",
+      expected: "713db9bd41b83ff541be83e116be089f"
+    },
+    {
+      algorithm: "md5_salt_pass",
+      hint: "Salt is combined before the input by this format.",
+      expected: "969e5689058959fcc1a53d41aafe015c"
+    },
+    {
+      algorithm: "sha1_pass_salt",
+      hint: "Salt is combined after the input by this format.",
+      expected: "2ef49fe2208a5939f0e9c6e58ea004bca4646920"
+    },
+    {
+      algorithm: "sha1_salt_pass",
+      hint: "Salt is combined before the input by this format.",
+      expected: "7808575f5bd36df54b5e7c4775dd202d68d17d34"
+    },
     {
       algorithm: "sha256_pass_salt",
       hint: "Salt is combined after the input by this format.",
-      expected: createHash("sha256").update(input + salt).digest("hex")
+      expected: "093244db39b2dbc9b6f79fbacb803243d6a68662d9fe09d39af8d16a55fe56eb"
     },
     {
       algorithm: "sha256_salt_pass",
       hint: "Salt is combined before the input by this format.",
-      expected: createHash("sha256").update(salt + input).digest("hex")
+      expected: "c05da413ae710eb27c663b37c16a524da5b5bc91d68db764e27d12c2acb85555"
+    },
+    {
+      algorithm: "sha512_pass_salt",
+      hint: "Salt is combined after the input by this format.",
+      expected: "185e50975036472436c72e7ae12bc46176cd86990e3b34c51cd3bd0d390773aa5c862c9b45bcc257c30cf57a5f7f0d1f7e2df679394008f009d54e93803b45c3"
+    },
+    {
+      algorithm: "sha512_salt_pass",
+      hint: "Salt is combined before the input by this format.",
+      expected: "203a8b3d7bab07ad890e4d2e12063aba00849e81cebdce2d9ae5d617bf0940b260b81ad7efd237b72b3e6be7949e3608d7de63c57e5bee7f57cbd7642e14ee08"
     }
   ];
 
