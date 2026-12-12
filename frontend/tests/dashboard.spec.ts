@@ -1716,6 +1716,7 @@ test("unlocks, reveals and locks encrypted audit history through the session tok
 
 test("ignores stale history responses when plaintext visibility changes quickly", async ({ page }) => {
   await mockApi(page);
+  const token = "history-race-session-token-00000000000000000000";
   await page.route("**/api/v1/history/unlock", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "rust", unlocked: true, session_token: token, expires_in_seconds: 900 })
