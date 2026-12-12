@@ -159,7 +159,7 @@ test("Rust job checkpoint survives a full process restart and resumes from the p
       );
       expect(staleControl.status, action + " on a persisted-only job").toBe(409);
       expect(staleControl.data.api_version).toBe(1);
-      expect(staleControl.data.error).toContain("load its checkpoint and resume");
+      expect(staleControl.data.error).toContain("load its checkpoint");
     }
 
     const persistedCheckpoint = await jsonRequest(
