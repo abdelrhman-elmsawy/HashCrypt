@@ -683,6 +683,109 @@ test("Astro identifies structured Python signatures and labels identification-on
   await expect(page.getByRole("alert")).toContainText("does not match");
 });
 
+test("Astro identifies the remaining Python structural formats and raw digest collisions", async ({ page }) => {
+  test.setTimeout(60_000);
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+  const hashInput = page.getByLabel("Hash value");
+
+  const eapolProbe = Buffer.alloc(99);
+  eapolProbe[0] = 0x02;
+  eapolProbe[1] = 0x03;
+  eapolProbe[2] = 0x00;
+  eapolProbe[3] = 0x5f;
+  eapolProbe[4] = 2;
+  eapolProbe.writeUInt16BE(0x010a, 5);
+  eapolProbe.fill(0x01, 17, 49);
+  const wpaEapol =
+    "WPA*02*" + "a".repeat(32) + "*001122334455*66778899aabb*48617368*"
+    + "b".repeat(64) + "*" + eapolProbe.toString("hex") + "*00";
+
+  const cases = [
+    { hash: "$1$salt$" + "a".repeat(22), candidates: ["md5crypt"], ambiguous: false },
+    { hash: "$5$salt$" + "a".repeat(43), candidates: ["sha256crypt"], ambiguous: false },
+    { hash: "$6$rounds=5000$salt$" + "a".repeat(86), candidates: ["sha512crypt"], ambiguous: false },
+    { hash: "$P$8ohUJ.1sdFw09/bMaAQPTGDNi2BIUt1", candidates: ["phpass"], ambiguous: false },
+    { hash: "$pbkdf2-sha1$1000$c2FsdA$" + "A".repeat(28), candidates: ["pbkdf2_sha1"], ambiguous: false },
+    { hash: "$pbkdf2-sha256$1000$c2FsdA$" + "A".repeat(44), candidates: ["pbkdf2_sha256"], ambiguous: false },
+    { hash: "$pbkdf2-sha512$1000$c2FsdA$" + "A".repeat(88), candidates: ["pbkdf2_sha512"], ambiguous: false },
+    { hash: "pbkdf2_sha256$260000$salt$" + "A".repeat(44), candidates: ["django_pbkdf2_sha256"], ambiguous: false },
+    { hash: "pbkdf2_sha1$100000$salt$" + "A".repeat(28), candidates: ["django_pbkdf2_sha1"], ambiguous: false },
+    { hash: "sha1$salt$" + "a".repeat(40), candidates: ["django_sha1"], ambiguous: false },
+    { hash: "$scrypt$ln=15,r=8,p=1$c2FsdA$" + "A".repeat(32), candidates: ["scrypt"], ambiguous: false },
+    { hash: "$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$" + "A".repeat(32), candidates: ["argon2"], ambiguous: false },
+    { hash: "$S$D12345678" + "a".repeat(43), candidates: ["drupal7"], ambiguous: false },
+    { hash: "AQAAAA" + "A".repeat(40), candidates: ["aspnet_identity_v3"], ambiguous: false },
+    { hash: "user::DOMAIN:" + "a".repeat(16) + ":" + "b".repeat(48), candidates: ["netntlmv1"], ambiguous: false },
+    { hash: "user::DOMAIN:" + "a".repeat(16) + ":" + "b".repeat(32) + ":" + "01010000" + "0".repeat(56), candidates: ["netntlmv2"], ambiguous: false },
+    { hash: "$krb5tgs$23$user$realm$spn$" + "a".repeat(32) + "$" + "b".repeat(64), candidates: ["krb5tgs"], ambiguous: false },
+    { hash: "$krb5asrep$23$user@REALM:" + "a".repeat(64), candidates: ["krb5asrep"], ambiguous: false },
+    { hash: "WPA*01*" + "a".repeat(32) + "*bbbbbbbbbbbb*cccccccccccc*" + "64".repeat(4) + "***", candidates: ["wpa_pmkid"], ambiguous: false },
+    { hash: wpaEapol, candidates: ["wpa_eapol"], ambiguous: false },
+    { hash: "a".repeat(32), candidates: ["md5", "ntlm", "md4"], ambiguous: true },
+    { hash: "a".repeat(40), candidates: ["sha1", "ripemd160"], ambiguous: true },
+    { hash: "a".repeat(56), candidates: ["sha224", "sha512_224", "sha3_224"], ambiguous: true },
+    { hash: "a".repeat(64), candidates: ["sha256", "sha512_256", "sha3_256", "blake2s"], ambiguous: true },
+    { hash: "a".repeat(96), candidates: ["sha384", "sha3_384"], ambiguous: true },
+    { hash: "a".repeat(128), candidates: ["sha512", "sha3_512", "blake2b"], ambiguous: true }
+  ];
+
+  for (const scenario of cases) {
+    await hashInput.fill(scenario.hash);
+    const responsePromise = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/identify") && response.request().method() === "POST"
+    );
+    await page.getByRole("button", { name: "Identify format" }).click();
+    const response = await responsePromise;
+    expect(response.status()).toBe(200);
+    const payload = await response.json();
+    expect(payload.input).toBe(scenario.hash);
+    expect(payload.candidates).toEqual(scenario.candidates);
+    expect(payload.ambiguous).toBe(scenario.ambiguous);
+
+    const result = page.locator(".result-card").filter({ hasText: "Possible formats" });
+    const rows = result.locator(".identify-result-item");
+    await expect(rows).toHaveCount(scenario.candidates.length);
+    for (const candidate of scenario.candidates) {
+      const row = rows.filter({ hasText: candidate }).first();
+      await expect(row.locator(".identify-result-heading")).toContainText(candidate);
+      await expect(row.locator(".tag")).toHaveText("Candidate search supported");
+    }
+    if (scenario.ambiguous) {
+      await expect(result.getByText("Ambiguous", { exact: true })).toBeVisible();
+    }
+  }
+
+  const boundaryResults = await page.evaluate(async () => {
+    const cases = [
+      { hash: "a".repeat(8), status: 200, candidates: [] },
+      { hash: "a".repeat(16), status: 200, candidates: [] },
+      { hash: "g".repeat(32), status: 400, candidates: null },
+      { hash: "a".repeat(513), status: 400, candidates: null }
+    ];
+    const results = [];
+    for (const item of cases) {
+      const response = await fetch("/api/v1/identify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hash: item.hash })
+      });
+      results.push({ status: response.status, payload: await response.json(), expected: item });
+    }
+    return results;
+  });
+  for (const result of boundaryResults) {
+    expect(result.status).toBe(result.expected.status);
+    if (result.expected.candidates) {
+      expect(result.payload.candidates).toEqual(result.expected.candidates);
+    } else {
+      expect(result.payload.api_version).toBe(1);
+      expect(result.payload.error).toEqual(expect.any(String));
+    }
+  }
+});
+
 test("Astro keeps Rust identification explicitly limited to raw hexadecimal digests", async ({ page }) => {
   await forwardApiToBackend(page, 5002);
   await page.goto("/");
