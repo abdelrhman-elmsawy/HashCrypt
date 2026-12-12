@@ -3465,12 +3465,17 @@ def t_history_unlock_api():
         client = webapp.app.test_client()
         try:
             locked = client.get("/api/v1/history")
-            locked_row = (locked.get_json() or {}).get("history", [{}])[0]
+            locked_rows = (locked.get_json() or {}).get("history", [])
+            locked_row = next((row for row in locked_rows if row.get("target_hash") == "c" * 64), {})
+            locked_unretained = next((row for row in locked_rows if row.get("target_hash") == "d" * 64), {})
             check("Python v1 history is normalized and redacted by default",
                   locked.status_code == 200
                   and locked.get_json().get("backend") == "python"
                   and locked_row.get("plaintext_encrypted") is True
                   and "plaintext" not in locked_row)
+            check("Python v1 locked history omits plaintext for unretained entries",
+                  locked_unretained.get("plaintext_encrypted") is False
+                  and "plaintext" not in locked_unretained)
             denied = client.get("/api/v1/history?include_plaintext=true")
             check("Python v1 history refuses plaintext without an unlock session",
                   denied.status_code == 401
