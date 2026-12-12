@@ -1,0 +1,187 @@
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { expect, test } from "@playwright/test";
+
+const secret = "restart-checkpoint-secret";
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolveListen, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolveListen);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    server.close();
+    throw new Error("could not allocate a loopback test port");
+  }
+  const port = address.port;
+  await new Promise<void>((resolveClose, reject) => {
+    server.close((error) => error ? reject(error) : resolveClose());
+  });
+  return port;
+}
+
+async function pause(ms: number): Promise<void> {
+  await new Promise((resolvePause) => setTimeout(resolvePause, ms));
+}
+
+async function jsonRequest(
+  baseUrl: string,
+  route: string,
+  method = "GET",
+  body?: unknown,
+): Promise<{ status: number; data: any }> {
+  const response = await fetch(baseUrl + route, {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(route + " returned non-JSON data: " + text.slice(0, 300));
+  }
+  return { status: response.status, data };
+}
+
+async function waitForHealth(child: ChildProcess, baseUrl: string): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  let lastError = "health endpoint did not become ready";
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      throw new Error("Rust server exited during startup with code " + child.exitCode);
+    }
+    try {
+      const result = await jsonRequest(baseUrl, "/healthz");
+      if (result.status === 200 && result.data.status === "ok" && result.data.backend === "rust") return;
+      lastError = "health returned HTTP " + result.status;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+    await pause(100);
+  }
+  throw new Error("Rust server did not become healthy: " + lastError);
+}
+
+async function stopProcess(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise<void>((resolveExit) => child.once("exit", () => resolveExit()));
+  child.kill("SIGTERM");
+  const forceTimer = setTimeout(() => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }, 4_000);
+  await Promise.race([exited, pause(7_000)]);
+  clearTimeout(forceTimer);
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill("SIGKILL");
+    await Promise.race([exited, pause(2_000)]);
+  }
+  if (child.exitCode === null && child.signalCode === null) {
+    throw new Error("Rust API process could not be stopped for restart verification");
+  }
+}
+
+test("Rust job checkpoint survives a full process restart and resumes from the persisted snapshot", async () => {
+  test.skip(process.platform !== "linux", "the live backend process-restart check uses the Linux CI binary");
+  test.setTimeout(120_000);
+  const binary = resolve(process.cwd(), "../rust/target/debug/hashcrypt-rs");
+  expect(existsSync(binary), "Rust CI build should produce rust/target/debug/hashcrypt-rs").toBe(true);
+
+  const dataDir = mkdtempSync(join(tmpdir(), "hashcrypt-rust-process-restart-"));
+  const port = await freePort();
+  const baseUrl = "http://127.0.0.1:" + port;
+  const candidates = [
+    ...Array.from({ length: 80 }, (_, index) => "wrong-candidate-" + String(index).padStart(3, "0")),
+    secret,
+  ];
+  const target = execFileSync("python", [
+    "-c",
+    "from passlib.hash import bcrypt; print(bcrypt.using(rounds=10).hash(" + JSON.stringify(secret) + "))",
+  ], { encoding: "utf8" }).trim();
+  expect(target.startsWith("$2")).toBe(true);
+
+  const start = () => spawn(binary, ["serve", "--bind", "127.0.0.1:" + port], {
+    cwd: resolve(process.cwd(), ".."),
+    env: { ...process.env, HASHCRYPT_DATA_DIR: dataDir },
+    stdio: "ignore",
+  });
+
+  let server = start();
+  try {
+    await waitForHealth(server, baseUrl);
+    const created = await jsonRequest(baseUrl, "/api/v1/jobs", "POST", {
+      algorithm: "bcrypt",
+      target,
+      candidates,
+    });
+    expect(created.status).toBe(200);
+    expect(created.data.api_version).toBe(1);
+    expect(created.data.backend).toBe("rust");
+    const originalJobId = created.data.id;
+    expect(typeof originalJobId).toBe("string");
+
+    const paused = await jsonRequest(baseUrl, "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/pause", "POST");
+    expect(paused.status).toBe(200);
+    expect(paused.data.status).toBe("paused");
+
+    const checkpointBeforeRestart = await jsonRequest(
+      baseUrl, "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint",
+    );
+    expect(checkpointBeforeRestart.status).toBe(200);
+    const savedCheckpoint = checkpointBeforeRestart.data.checkpoint;
+    expect(savedCheckpoint.algorithm).toBe("bcrypt");
+    expect(savedCheckpoint.total_candidates).toBe(candidates.length);
+    expect(savedCheckpoint.candidate_fingerprint).toMatch(/^[a-f0-9]{64}$/i);
+    expect(savedCheckpoint.next_index).toBeLessThan(candidates.length);
+
+    await stopProcess(server);
+    server = start();
+    await waitForHealth(server, baseUrl);
+
+    const persistedJobs = await jsonRequest(baseUrl, "/api/v1/jobs");
+    expect(persistedJobs.status).toBe(200);
+    const interruptedJob = persistedJobs.data.jobs.find((job) => job.id === originalJobId);
+    expect(interruptedJob).toBeTruthy();
+    expect(interruptedJob.status).toBe("interrupted");
+
+    const persistedCheckpoint = await jsonRequest(
+      baseUrl, "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint",
+    );
+    expect(persistedCheckpoint.status).toBe(200);
+    expect(persistedCheckpoint.data.checkpoint).toEqual(savedCheckpoint);
+
+    const resumed = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: persistedCheckpoint.data.checkpoint,
+      candidates,
+    });
+    expect(resumed.status).toBe(200);
+    expect(resumed.data.api_version).toBe(1);
+    expect(resumed.data.backend).toBe("rust");
+    const resumedJobId = resumed.data.id;
+    expect(typeof resumedJobId).toBe("string");
+    expect(resumedJobId).not.toBe(originalJobId);
+
+    const deadline = Date.now() + 60_000;
+    let finalStatus: any = null;
+    while (Date.now() < deadline) {
+      const status = await jsonRequest(baseUrl, "/api/v1/jobs/" + encodeURIComponent(resumedJobId));
+      expect(status.status).toBe(200);
+      finalStatus = status.data;
+      if (["completed", "failed", "cancelled"].includes(finalStatus.status)) break;
+      await pause(100);
+    }
+    expect(finalStatus?.status).toBe("completed");
+    expect(finalStatus?.matched).toBe(true);
+    expect(finalStatus?.matched_candidate).toBe(secret);
+    expect(finalStatus?.next_index).toBe(candidates.length);
+  } finally {
+    await stopProcess(server).catch(() => undefined);
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
