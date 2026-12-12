@@ -57,9 +57,9 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
         hash: target,
         algorithm: "bcrypt",
         charset: "abc",
-        min_length: 8,
-        max_length: 8,
-        max_candidates: 6_561,
+        min_length: 4,
+        max_length: 4,
+        max_candidates: 81,
         threads: 1
       })
     });
