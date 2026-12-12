@@ -628,8 +628,40 @@ async function verifyMutationBoundaries(page: Page, backend: "python" | "rust", 
       return { status: response.status, body: await response.json().catch(() => ({})) };
     };
     const rules = ["capitalize", "upper", "lower", "leetspeak", "append-digits", "append-years"];
+    const expectedFor = (selected) => {
+      const candidates = ["hash"];
+      const seen = new Set(candidates);
+      const add = (value) => {
+        if (!seen.has(value)) {
+          seen.add(value);
+          candidates.push(value);
+        }
+      };
+      for (const rule of selected) {
+        let variants = [];
+        if (rule === "capitalize") variants = ["Hash"];
+        else if (rule === "upper") variants = ["HASH"];
+        else if (rule === "lower") variants = ["hash"];
+        else if (rule === "leetspeak") variants = ["h45h"];
+        else if (rule === "append-digits") variants = Array.from({ length: 100 }, (_, n) => `hash${n}`);
+        else if (rule === "append-years") variants = Array.from({ length: 31 }, (_, n) => `hash${2000 + n}`);
+        variants.forEach(add);
+      }
+      return candidates;
+    };
     const explicit = await send({ words: ["hash", "hash"], rules, max_candidates: 50000 });
     const all = await send({ words: ["hash"], rules: ["all"], max_candidates: 50000 });
+    const subsets = [];
+    for (let mask = 0; mask < (1 << rules.length); mask += 1) {
+      const selected = rules.filter((_, index) => mask & (1 << index));
+      const response = await send({ words: ["hash"], rules: selected, max_candidates: 1000 });
+      subsets.push({
+        status: response.status,
+        candidates: response.body.candidates,
+        count: response.body.candidate_count,
+        expected: expectedFor(selected)
+      });
+    }
     const exactBudget = await send({ words: ["x"], rules: ["append-digits"], max_candidates: 101 });
     const invalid = [];
     for (const payload of [
@@ -653,7 +685,7 @@ async function verifyMutationBoundaries(page: Page, backend: "python" | "rust", 
     const tooMuchOutput = await send({
       words: largeOutputWords, rules: ["append-digits"], max_candidates: 50000
     });
-    return { explicit, all, exactBudget, invalid,
+    return { explicit, all, subsets, exactBudget, invalid,
       inputStatus: tooMuchInput.status, outputStatus: tooMuchOutput.status };
   });
 
@@ -665,6 +697,12 @@ async function verifyMutationBoundaries(page: Page, backend: "python" | "rust", 
   expect(result.explicit.body.candidates).toContain("hash2030");
   expect(result.all.status).toBe(200);
   expect(result.all.body.candidates).toEqual(result.explicit.body.candidates);
+  expect(result.subsets).toHaveLength(64);
+  for (const subset of result.subsets) {
+    expect(subset.status).toBe(200);
+    expect(subset.count).toBe(subset.candidates.length);
+    expect(subset.candidates).toEqual(subset.expected);
+  }
   expect(result.exactBudget.status).toBe(200);
   expect(result.exactBudget.body.candidate_count).toBe(101);
   expect(result.invalid).toEqual(Array(8).fill(400));
