@@ -15,7 +15,9 @@ const AAD_PREFIX: &[u8] = b"HashCrypt audit plaintext v1\x00";
 
 pub fn validate_passphrase(passphrase: &str) -> Result<()> {
     if passphrase.chars().count() < 12 {
-        return Err(anyhow!("encryption passphrase must contain at least 12 characters"));
+        return Err(anyhow!(
+            "encryption passphrase must contain at least 12 characters"
+        ));
     }
     Ok(())
 }
@@ -37,7 +39,11 @@ fn derive_key(passphrase: &str, salt: &[u8], iterations: u32) -> Result<[u8; 32]
     if !(MIN_KDF_ITERATIONS..=MAX_KDF_ITERATIONS).contains(&iterations) {
         return Err(anyhow!("encrypted audit KDF work factor is invalid"));
     }
-    Ok(pbkdf2_hmac_array::<Sha256, 32>(passphrase.as_bytes(), salt, iterations))
+    Ok(pbkdf2_hmac_array::<Sha256, 32>(
+        passphrase.as_bytes(),
+        salt,
+        iterations,
+    ))
 }
 
 /// Encrypt with the byte-for-byte envelope format used by Python storage.py:
@@ -54,8 +60,8 @@ pub fn encrypt_plaintext(
     let nonce: [u8; 12] = rng.gen();
 
     let key = derive_key(passphrase, &salt, KDF_ITERATIONS)?;
-    let cipher = Aes256Gcm::new_from_slice(&key)
-        .map_err(|_| anyhow!("could not initialize AES-256-GCM"))?;
+    let cipher =
+        Aes256Gcm::new_from_slice(&key).map_err(|_| anyhow!("could not initialize AES-256-GCM"))?;
     let aad = associated_data(algorithm, target_hash)?;
     let ciphertext = cipher
         .encrypt(
@@ -88,7 +94,9 @@ pub fn decrypt_plaintext(
     validate_passphrase(passphrase)?;
     let minimum = ENCRYPTION_MAGIC.len() + 16 + 4 + 12 + 16;
     if envelope.len() < minimum || !envelope.starts_with(ENCRYPTION_MAGIC) {
-        return Err(anyhow!("encrypted audit value is truncated or has an unknown format"));
+        return Err(anyhow!(
+            "encrypted audit value is truncated or has an unknown format"
+        ));
     }
 
     let offset = ENCRYPTION_MAGIC.len();
@@ -101,8 +109,8 @@ pub fn decrypt_plaintext(
     let ciphertext = &envelope[offset + 32..];
 
     let key = derive_key(passphrase, salt, rounds)?;
-    let cipher = Aes256Gcm::new_from_slice(&key)
-        .map_err(|_| anyhow!("could not initialize AES-256-GCM"))?;
+    let cipher =
+        Aes256Gcm::new_from_slice(&key).map_err(|_| anyhow!("could not initialize AES-256-GCM"))?;
     let aad = associated_data(algorithm, target_hash)?;
     let plaintext = cipher
         .decrypt(
@@ -112,7 +120,9 @@ pub fn decrypt_plaintext(
                 aad: &aad,
             },
         )
-        .map_err(|_| anyhow!("could not decrypt audit plaintext: passphrase is incorrect or data is damaged"))?;
+        .map_err(|_| {
+            anyhow!("could not decrypt audit plaintext: passphrase is incorrect or data is damaged")
+        })?;
     String::from_utf8(plaintext)
         .map_err(|_| anyhow!("decrypted audit plaintext is not valid UTF-8"))
 }
@@ -143,8 +153,12 @@ mod tests {
     fn hcpt_envelope_round_trips_and_authenticates_metadata() {
         let vectors = vectors();
         let envelope = encrypt_plaintext(
-            &vectors.plaintext, &vectors.passphrase, &vectors.algorithm, &vectors.target
-        ).unwrap();
+            &vectors.plaintext,
+            &vectors.passphrase,
+            &vectors.algorithm,
+            &vectors.target,
+        )
+        .unwrap();
         assert!(envelope.starts_with(ENCRYPTION_MAGIC));
         assert_eq!(
             u32::from_be_bytes(envelope[21..25].try_into().unwrap()),
@@ -152,28 +166,47 @@ mod tests {
         );
         assert_eq!(
             decrypt_plaintext(
-                &envelope, &vectors.passphrase, &vectors.algorithm, &vectors.target
-            ).unwrap(),
+                &envelope,
+                &vectors.passphrase,
+                &vectors.algorithm,
+                &vectors.target
+            )
+            .unwrap(),
             vectors.plaintext
         );
         assert!(decrypt_plaintext(
-            &envelope, &vectors.wrong_passphrase, &vectors.algorithm, &vectors.target
-        ).is_err());
+            &envelope,
+            &vectors.wrong_passphrase,
+            &vectors.algorithm,
+            &vectors.target
+        )
+        .is_err());
         assert!(decrypt_plaintext(
-            &envelope, &vectors.passphrase, &vectors.wrong_algorithm, &vectors.target
-        ).is_err());
+            &envelope,
+            &vectors.passphrase,
+            &vectors.wrong_algorithm,
+            &vectors.target
+        )
+        .is_err());
     }
 
     #[test]
     fn hcpt_rejects_short_passphrases_and_invalid_envelopes() {
         let vectors = vectors();
         assert!(encrypt_plaintext(
-            &vectors.plaintext, &vectors.short_passphrase,
-            &vectors.algorithm, &vectors.invalid_target
-        ).is_err());
+            &vectors.plaintext,
+            &vectors.short_passphrase,
+            &vectors.algorithm,
+            &vectors.invalid_target
+        )
+        .is_err());
         let invalid = hex::decode(vectors.invalid_envelope).unwrap();
         assert!(decrypt_plaintext(
-            &invalid, &vectors.passphrase, &vectors.algorithm, &vectors.invalid_target
-        ).is_err());
+            &invalid,
+            &vectors.passphrase,
+            &vectors.algorithm,
+            &vectors.invalid_target
+        )
+        .is_err());
     }
 }

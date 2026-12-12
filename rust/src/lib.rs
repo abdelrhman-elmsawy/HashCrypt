@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 pub mod crypto;
-mod legacy_hash_compat;
 mod encoded;
+mod legacy_hash_compat;
 /// Legacy digest entry points for compatibility and offline hash-format analysis only.
 ///
 /// **Security warning:** MD4, MD5, SHA-1, RIPEMD-160, and LM are weak legacy
@@ -19,25 +19,68 @@ pub use legacy_hash_compat::{compute_lm_hash, digest_hex};
 pub mod mutations;
 
 pub const FORMATS: &[&str] = &[
-    "md4", "md5", "ntlm", "sha1", "sha224", "sha256", "sha384", "sha512",
-    "sha512_224", "sha512_256", "sha3_224", "sha3_256", "sha3_384", "sha3_512",
-    "ripemd160", "blake2b", "blake2s",
-    "md5_pass_salt", "md5_salt_pass", "sha1_pass_salt", "sha1_salt_pass",
-    "sha256_pass_salt", "sha256_salt_pass", "sha512_pass_salt", "sha512_salt_pass",
+    "md4",
+    "md5",
+    "ntlm",
+    "sha1",
+    "sha224",
+    "sha256",
+    "sha384",
+    "sha512",
+    "sha512_224",
+    "sha512_256",
+    "sha3_224",
+    "sha3_256",
+    "sha3_384",
+    "sha3_512",
+    "ripemd160",
+    "blake2b",
+    "blake2s",
+    "md5_pass_salt",
+    "md5_salt_pass",
+    "sha1_pass_salt",
+    "sha1_salt_pass",
+    "sha256_pass_salt",
+    "sha256_salt_pass",
+    "sha512_pass_salt",
+    "sha512_salt_pass",
 ];
 
-pub const ADAPTIVE_FORMATS: &[&str] = &["bcrypt", "md5crypt", "sha256crypt", "sha512crypt", "phpass", "lm"];
+pub const ADAPTIVE_FORMATS: &[&str] = &[
+    "bcrypt",
+    "md5crypt",
+    "sha256crypt",
+    "sha512crypt",
+    "phpass",
+    "lm",
+];
 pub const ENCODED_FORMATS: &[&str] = &[
-    "joomla_md5", "django_sha1", "django_pbkdf2_sha256", "django_pbkdf2_sha1",
-    "pbkdf2_sha1", "pbkdf2_sha256", "pbkdf2_sha512",
-    "drupal7", "aspnet_identity_v3", "netntlmv1", "netntlmv2", "wpa_pmkid", "wpa_eapol",
-    "krb5tgs", "krb5asrep", "scrypt", "argon2",
+    "joomla_md5",
+    "django_sha1",
+    "django_pbkdf2_sha256",
+    "django_pbkdf2_sha1",
+    "pbkdf2_sha1",
+    "pbkdf2_sha256",
+    "pbkdf2_sha512",
+    "drupal7",
+    "aspnet_identity_v3",
+    "netntlmv1",
+    "netntlmv2",
+    "wpa_pmkid",
+    "wpa_eapol",
+    "krb5tgs",
+    "krb5asrep",
+    "scrypt",
+    "argon2",
 ];
-
 
 pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
     let normalized = input.trim().to_ascii_lowercase();
-    let compact = normalized.replace('-', "").replace('_', "").replace('/', "").replace(' ', "");
+    let compact = normalized
+        .replace('-', "")
+        .replace('_', "")
+        .replace('/', "")
+        .replace(' ', "");
     let canonical = match compact.as_str() {
         "md4" => "md4",
         "md5" => "md5",
@@ -89,7 +132,11 @@ pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
         "krb5asrep" | "kerberos5asrep" => "krb5asrep",
         _ => return Err(anyhow!("unsupported Rust hash format: {input}")),
     };
-    FORMATS.iter().chain(ADAPTIVE_FORMATS.iter()).chain(ENCODED_FORMATS.iter()).copied()
+    FORMATS
+        .iter()
+        .chain(ADAPTIVE_FORMATS.iter())
+        .chain(ENCODED_FORMATS.iter())
+        .copied()
         .find(|item| *item == canonical)
         .ok_or_else(|| anyhow!("unsupported Rust hash format: {input}"))
 }
@@ -132,10 +179,13 @@ pub fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -> Resul
     let canonical = normalize_algorithm(algorithm)?;
     let target = target.trim();
     if canonical.ends_with("_pass_salt") || canonical.ends_with("_salt_pass") {
-        let (salt, expected) = target.split_once(':')
+        let (salt, expected) = target
+            .split_once(':')
             .ok_or_else(|| anyhow!("salted target must use salt:digest syntax"))?;
-        if salt.is_empty() || expected.len() != expected_hex_len(canonical)?
-            || !expected.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if salt.is_empty()
+            || expected.len() != expected_hex_len(canonical)?
+            || !expected.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
             return Ok(false);
         }
         return Ok(salted_digest_hex(canonical, candidate, salt)? == expected.to_ascii_lowercase());
@@ -147,8 +197,9 @@ pub fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -> Resul
         "sha512crypt" => verify_sha512crypt_candidate(candidate, target),
         "phpass" => verify_phpass_candidate(candidate, target),
         "lm" => verify_lm_candidate(candidate, target),
-        algorithm if ENCODED_FORMATS.contains(&algorithm) =>
-            encoded::verify_candidate(algorithm, candidate, target),
+        algorithm if ENCODED_FORMATS.contains(&algorithm) => {
+            encoded::verify_candidate(algorithm, candidate, target)
+        }
         _ => Ok(digest_hex(canonical, candidate.as_bytes())? == target.to_ascii_lowercase()),
     }
 }
@@ -183,15 +234,34 @@ pub fn expected_hex_len(algorithm: &str) -> Result<usize> {
         "md4" | "md5" | "ntlm" | "md5_pass_salt" | "md5_salt_pass" => 32,
         "sha1" | "ripemd160" | "sha1_pass_salt" | "sha1_salt_pass" => 40,
         "sha224" | "sha512_224" | "sha3_224" => 56,
-        "sha256" | "sha512_256" | "sha3_256" | "blake2s" | "sha256_pass_salt" | "sha256_salt_pass" => 64,
+        "sha256" | "sha512_256" | "sha3_256" | "blake2s" | "sha256_pass_salt"
+        | "sha256_salt_pass" => 64,
         "sha384" | "sha3_384" => 96,
         "sha512" | "sha3_512" | "blake2b" | "sha512_pass_salt" | "sha512_salt_pass" => 128,
-        "bcrypt" | "md5crypt" | "sha256crypt" | "sha512crypt" | "phpass" | "lm" =>
-            return Err(anyhow!("{canonical} uses an encoded target, not a fixed-length digest")),
-        "joomla_md5" | "django_sha1" | "django_pbkdf2_sha256" | "django_pbkdf2_sha1"
-        | "pbkdf2_sha1" | "pbkdf2_sha256" | "pbkdf2_sha512"
-        | "drupal7" | "aspnet_identity_v3" | "netntlmv1" | "netntlmv2" | "wpa_pmkid" | "wpa_eapol" | "scrypt" | "argon2" =>
-            return Err(anyhow!("{canonical} uses a structured target, not a fixed-length digest")),
+        "bcrypt" | "md5crypt" | "sha256crypt" | "sha512crypt" | "phpass" | "lm" => {
+            return Err(anyhow!(
+                "{canonical} uses an encoded target, not a fixed-length digest"
+            ))
+        }
+        "joomla_md5"
+        | "django_sha1"
+        | "django_pbkdf2_sha256"
+        | "django_pbkdf2_sha1"
+        | "pbkdf2_sha1"
+        | "pbkdf2_sha256"
+        | "pbkdf2_sha512"
+        | "drupal7"
+        | "aspnet_identity_v3"
+        | "netntlmv1"
+        | "netntlmv2"
+        | "wpa_pmkid"
+        | "wpa_eapol"
+        | "scrypt"
+        | "argon2" => {
+            return Err(anyhow!(
+                "{canonical} uses a structured target, not a fixed-length digest"
+            ))
+        }
         _ => unreachable!(),
     })
 }
@@ -215,11 +285,20 @@ pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Ve
         let is_adaptive = ADAPTIVE_FORMATS.contains(&algorithm);
         let is_encoded = ENCODED_FORMATS.contains(&algorithm);
         let target = if is_salted {
-            let (salt, digest) = target.split_once(':')
-                .ok_or_else(|| anyhow!("line {} requires salt:digest syntax for {algorithm}", line_number + 1))?;
-            if salt.is_empty() || digest.len() != expected_hex_len(algorithm)?
-                || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(anyhow!("line {} contains an invalid salted {algorithm} target", line_number + 1));
+            let (salt, digest) = target.split_once(':').ok_or_else(|| {
+                anyhow!(
+                    "line {} requires salt:digest syntax for {algorithm}",
+                    line_number + 1
+                )
+            })?;
+            if salt.is_empty()
+                || digest.len() != expected_hex_len(algorithm)?
+                || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(anyhow!(
+                    "line {} contains an invalid salted {algorithm} target",
+                    line_number + 1
+                ));
             }
             format!("{salt}:{}", digest.to_ascii_lowercase())
         } else if is_encoded {
@@ -227,24 +306,43 @@ pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Ve
             target.to_string()
         } else if is_adaptive {
             match algorithm {
-                "bcrypt" => { validate_bcrypt_target(target)?; }
-                "md5crypt" => { validate_md5crypt_target(target)?; }
-                "sha256crypt" => { validate_sha256crypt_target(target)?; }
-                "sha512crypt" => { validate_sha512crypt_target(target)?; }
-                "phpass" => { validate_phpass_target(target)?; }
-                "lm" => { validate_lm_target(target)?; }
+                "bcrypt" => {
+                    validate_bcrypt_target(target)?;
+                }
+                "md5crypt" => {
+                    validate_md5crypt_target(target)?;
+                }
+                "sha256crypt" => {
+                    validate_sha256crypt_target(target)?;
+                }
+                "sha512crypt" => {
+                    validate_sha512crypt_target(target)?;
+                }
+                "phpass" => {
+                    validate_phpass_target(target)?;
+                }
+                "lm" => {
+                    validate_lm_target(target)?;
+                }
                 _ => unreachable!(),
             }
             target.to_string()
         } else {
             let normalized = target.to_ascii_lowercase();
             if normalized.len() != expected_hex_len(algorithm)?
-                || !normalized.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(anyhow!("line {} contains an invalid {algorithm} digest", line_number + 1));
+                || !normalized.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(anyhow!(
+                    "line {} contains an invalid {algorithm} digest",
+                    line_number + 1
+                ));
             }
             normalized
         };
-        let item = HashTarget { algorithm: algorithm.to_string(), target };
+        let item = HashTarget {
+            algorithm: algorithm.to_string(),
+            target,
+        };
         if seen.insert((item.algorithm.clone(), item.target.clone())) {
             targets.push(item);
         }
@@ -262,23 +360,37 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
     let has_salted = targets.iter().any(|target| {
         target.algorithm.ends_with("_pass_salt") || target.algorithm.ends_with("_salt_pass")
     });
-    let has_adaptive = targets.iter().any(|target| ADAPTIVE_FORMATS.contains(&target.algorithm.as_str()));
-    let has_encoded = targets.iter().any(|target| ENCODED_FORMATS.contains(&target.algorithm.as_str()));
+    let has_adaptive = targets
+        .iter()
+        .any(|target| ADAPTIVE_FORMATS.contains(&target.algorithm.as_str()));
+    let has_encoded = targets
+        .iter()
+        .any(|target| ENCODED_FORMATS.contains(&target.algorithm.as_str()));
     if has_salted && targets.len() > 128 {
-        return Err(anyhow!("salted hashlist search is limited to 128 targets per run"));
+        return Err(anyhow!(
+            "salted hashlist search is limited to 128 targets per run"
+        ));
     }
-    if has_adaptive && (targets.len() > MAX_ADAPTIVE_CANDIDATES
-        || words.len() > MAX_ADAPTIVE_CANDIDATES) {
-        return Err(anyhow!("adaptive hashlist search is limited to 128 targets and candidates"));
+    if has_adaptive
+        && (targets.len() > MAX_ADAPTIVE_CANDIDATES || words.len() > MAX_ADAPTIVE_CANDIDATES)
+    {
+        return Err(anyhow!(
+            "adaptive hashlist search is limited to 128 targets and candidates"
+        ));
     }
-    if has_encoded && (targets.len() > MAX_ADAPTIVE_CANDIDATES
-        || words.len() > MAX_ADAPTIVE_CANDIDATES) {
-        return Err(anyhow!("encoded hashlist search is limited to 128 targets and candidates"));
+    if has_encoded
+        && (targets.len() > MAX_ADAPTIVE_CANDIDATES || words.len() > MAX_ADAPTIVE_CANDIDATES)
+    {
+        return Err(anyhow!(
+            "encoded hashlist search is limited to 128 targets and candidates"
+        ));
     }
     let started = Instant::now();
     let total = words.len();
-    let mut unmatched: HashSet<(String, String)> = targets.iter()
-        .map(|t| (t.algorithm.clone(), t.target.clone())).collect();
+    let mut unmatched: HashSet<(String, String)> = targets
+        .iter()
+        .map(|t| (t.algorithm.clone(), t.target.clone()))
+        .collect();
     let mut matches = Vec::new();
     let mut attempts = 0usize;
 
@@ -290,21 +402,31 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
         let active_algorithms: HashSet<String> = unmatched.iter().map(|(a, _)| a.clone()).collect();
         let mut computed = HashMap::new();
         for algorithm in active_algorithms {
-            if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass")
+            if algorithm.ends_with("_pass_salt")
+                || algorithm.ends_with("_salt_pass")
                 || ADAPTIVE_FORMATS.contains(&algorithm.as_str())
-                || ENCODED_FORMATS.contains(&algorithm.as_str()) {
+                || ENCODED_FORMATS.contains(&algorithm.as_str())
+            {
                 continue;
             }
-            computed.insert(algorithm.clone(), digest_hex(&algorithm, candidate.as_bytes())?);
+            computed.insert(
+                algorithm.clone(),
+                digest_hex(&algorithm, candidate.as_bytes())?,
+            );
         }
         let mut found = Vec::new();
         for (algorithm, target) in &unmatched {
-            let matched = if algorithm.ends_with("_pass_salt") || algorithm.ends_with("_salt_pass")
+            let matched = if algorithm.ends_with("_pass_salt")
+                || algorithm.ends_with("_salt_pass")
                 || ADAPTIVE_FORMATS.contains(&algorithm.as_str())
-                || ENCODED_FORMATS.contains(&algorithm.as_str()) {
+                || ENCODED_FORMATS.contains(&algorithm.as_str())
+            {
                 verify_candidate(algorithm, candidate, target)?
             } else {
-                computed.get(algorithm).map(|digest| digest == target).unwrap_or(false)
+                computed
+                    .get(algorithm)
+                    .map(|digest| digest == target)
+                    .unwrap_or(false)
             };
             if matched {
                 found.push((algorithm.clone(), target.clone()));
@@ -313,18 +435,30 @@ pub fn search_hashlist(targets: &[HashTarget], words: &[String]) -> Result<Searc
         for (algorithm, target) in found {
             unmatched.remove(&(algorithm.clone(), target.clone()));
             matches.push(HashMatch {
-                algorithm, target, candidate: candidate.clone(), candidate_index: index,
+                algorithm,
+                target,
+                candidate: candidate.clone(),
+                candidate_index: index,
             });
         }
     }
     let elapsed = started.elapsed();
     let rate_hps = if elapsed.as_secs_f64() > 0.0 {
         attempts as f64 / elapsed.as_secs_f64()
-    } else { 0.0 };
-    let unmatched = unmatched.into_iter().map(|(algorithm, target)| HashTarget { algorithm, target }).collect();
+    } else {
+        0.0
+    };
+    let unmatched = unmatched
+        .into_iter()
+        .map(|(algorithm, target)| HashTarget { algorithm, target })
+        .collect();
     Ok(SearchResult {
-        matches, unmatched, attempts, total_candidates: total,
-        elapsed_ms: elapsed.as_millis(), rate_hps,
+        matches,
+        unmatched,
+        attempts,
+        total_candidates: total,
+        elapsed_ms: elapsed.as_millis(),
+        rate_hps,
     })
 }
 
@@ -341,7 +475,9 @@ pub fn search_salted_wordlist(
     }
     let normalized_target = target.trim().to_ascii_lowercase();
     if normalized_target.len() != expected_hex_len(canonical)?
-        || !normalized_target.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !normalized_target
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
     {
         return Err(anyhow!("target is not a valid {canonical} digest"));
     }
@@ -364,9 +500,18 @@ pub fn search_salted_wordlist(
         }
     }
     let elapsed = started.elapsed();
-    let rate_hps = if elapsed.as_secs_f64() > 0.0 { attempts as f64 / elapsed.as_secs_f64() } else { 0.0 };
-    let unmatched = if matched.is_some() { Vec::new() } else {
-        vec![HashTarget { algorithm: canonical.to_string(), target: normalized_target }]
+    let rate_hps = if elapsed.as_secs_f64() > 0.0 {
+        attempts as f64 / elapsed.as_secs_f64()
+    } else {
+        0.0
+    };
+    let unmatched = if matched.is_some() {
+        Vec::new()
+    } else {
+        vec![HashTarget {
+            algorithm: canonical.to_string(),
+            target: normalized_target,
+        }]
     };
     Ok(SearchResult {
         matches: matched.into_iter().collect(),
@@ -390,14 +535,19 @@ pub fn validate_bcrypt_target(target: &str) -> Result<u32> {
     if bytes[6] != 36 {
         return Err(anyhow!("malformed bcrypt target"));
     }
-    let cost = target[4..6].parse::<u32>()
+    let cost = target[4..6]
+        .parse::<u32>()
         .map_err(|_| anyhow!("bcrypt cost must be a two-digit integer"))?;
     if !(4..=MAX_BCRYPT_COST).contains(&cost) {
-        return Err(anyhow!("bcrypt cost must be between 4 and {MAX_BCRYPT_COST}"));
+        return Err(anyhow!(
+            "bcrypt cost must be between 4 and {MAX_BCRYPT_COST}"
+        ));
     }
     let valid_bcrypt64 = |byte: u8| byte.is_ascii_alphanumeric() || byte == 46 || byte == 47;
     if !bytes[7..].iter().copied().all(valid_bcrypt64) {
-        return Err(anyhow!("bcrypt target contains invalid bcrypt-base64 characters"));
+        return Err(anyhow!(
+            "bcrypt target contains invalid bcrypt-base64 characters"
+        ));
     }
     Ok(cost)
 }
@@ -405,15 +555,16 @@ pub fn validate_bcrypt_target(target: &str) -> Result<u32> {
 /// Verify one candidate against a validated bcrypt target.
 pub fn verify_bcrypt_candidate(candidate: &str, target: &str) -> Result<bool> {
     validate_bcrypt_target(target)?;
-    bcrypt::verify(candidate, target)
-        .map_err(|error| anyhow!("invalid bcrypt target: {error}"))
+    bcrypt::verify(candidate, target).map_err(|error| anyhow!("invalid bcrypt target: {error}"))
 }
 
 /// Search one bcrypt target using a deliberately small candidate budget.
 pub fn search_bcrypt_wordlist(target: &str, words: &[String]) -> Result<SearchResult> {
     validate_bcrypt_target(target)?;
     if words.len() > MAX_ADAPTIVE_CANDIDATES {
-        return Err(anyhow!("bcrypt search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates per run"));
+        return Err(anyhow!(
+            "bcrypt search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates per run"
+        ));
     }
     let started = Instant::now();
     let mut matched = None;
@@ -431,13 +582,26 @@ pub fn search_bcrypt_wordlist(target: &str, words: &[String]) -> Result<SearchRe
         }
     }
     let elapsed = started.elapsed();
-    let rate_hps = if elapsed.as_secs_f64() > 0.0 { attempts as f64 / elapsed.as_secs_f64() } else { 0.0 };
-    let unmatched = if matched.is_some() { Vec::new() } else {
-        vec![HashTarget { algorithm: "bcrypt".to_string(), target: target.to_string() }]
+    let rate_hps = if elapsed.as_secs_f64() > 0.0 {
+        attempts as f64 / elapsed.as_secs_f64()
+    } else {
+        0.0
+    };
+    let unmatched = if matched.is_some() {
+        Vec::new()
+    } else {
+        vec![HashTarget {
+            algorithm: "bcrypt".to_string(),
+            target: target.to_string(),
+        }]
     };
     Ok(SearchResult {
-        matches: matched.into_iter().collect(), unmatched, attempts,
-        total_candidates: words.len(), elapsed_ms: elapsed.as_millis(), rate_hps,
+        matches: matched.into_iter().collect(),
+        unmatched,
+        attempts,
+        total_candidates: words.len(),
+        elapsed_ms: elapsed.as_millis(),
+        rate_hps,
     })
 }
 
@@ -450,7 +614,9 @@ pub fn validate_lm_target(target: &str) -> Result<()> {
         || !target.is_ascii()
         || !target.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
-        return Err(anyhow!("LM target must contain 16 or 32 hexadecimal characters"));
+        return Err(anyhow!(
+            "LM target must contain 16 or 32 hexadecimal characters"
+        ));
     }
     Ok(())
 }
@@ -507,8 +673,6 @@ pub fn search_lm_wordlist(target: &str, words: &[String]) -> Result<SearchResult
     })
 }
 
-
-
 const PHPASS_ALPHABET: &[u8; 64] =
     b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -519,23 +683,28 @@ pub fn validate_phpass_target(target: &str) -> Result<u32> {
         return Err(anyhow!("phpass target must be exactly 34 ASCII bytes"));
     }
     if !bytes.starts_with(&[36, b'P', 36]) && !bytes.starts_with(&[36, b'H', 36]) {
-        return Err(anyhow!("phpass target must use the portable P or H identifier"));
+        return Err(anyhow!(
+            "phpass target must use the portable P or H identifier"
+        ));
     }
-    let cost_index = PHPASS_ALPHABET.iter()
+    let cost_index = PHPASS_ALPHABET
+        .iter()
         .position(|value| *value == bytes[3])
         .ok_or_else(|| anyhow!("phpass rounds character is invalid"))?;
     let rounds = cost_index as u32;
     if !(7..=MAX_PHPASS_ROUNDS).contains(&rounds) {
         return Err(anyhow!("phpass rounds must be between 7 and 13"));
     }
-    let valid_crypt64 = |value: &[u8]| {
-        value.iter().all(|byte| PHPASS_ALPHABET.contains(byte))
-    };
+    let valid_crypt64 = |value: &[u8]| value.iter().all(|byte| PHPASS_ALPHABET.contains(byte));
     if !valid_crypt64(&bytes[4..12]) {
-        return Err(anyhow!("phpass salt must contain eight crypt-base64 characters"));
+        return Err(anyhow!(
+            "phpass salt must contain eight crypt-base64 characters"
+        ));
     }
     if !valid_crypt64(&bytes[12..34]) {
-        return Err(anyhow!("phpass checksum contains invalid crypt-base64 characters"));
+        return Err(anyhow!(
+            "phpass checksum contains invalid crypt-base64 characters"
+        ));
     }
     Ok(rounds)
 }
@@ -586,7 +755,9 @@ pub fn verify_phpass_candidate(candidate: &str, target: &str) -> Result<bool> {
 pub fn search_phpass_wordlist(target: &str, words: &[String]) -> Result<SearchResult> {
     validate_phpass_target(target)?;
     if words.len() > MAX_ADAPTIVE_CANDIDATES {
-        return Err(anyhow!("phpass search is limited to 128 candidates per run"));
+        return Err(anyhow!(
+            "phpass search is limited to 128 candidates per run"
+        ));
     }
     let started = Instant::now();
     let mut matched = None;
@@ -627,30 +798,34 @@ pub fn search_phpass_wordlist(target: &str, words: &[String]) -> Result<SearchRe
     })
 }
 
-
-
 const MD5CRYPT_ALPHABET: &[u8; 64] =
     b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 /// Validate a Unix MD5-crypt ($1$) Modular Crypt Format target.
 pub fn validate_md5crypt_target(target: &str) -> Result<()> {
     if !target.is_ascii() || target.len() > 34 {
-        return Err(anyhow!("md5crypt target must be an ASCII MCF string no longer than 34 bytes"));
+        return Err(anyhow!(
+            "md5crypt target must be an ASCII MCF string no longer than 34 bytes"
+        ));
     }
     let fields: Vec<&str> = target.split('$').collect();
     if fields.len() != 4 || fields[0] != "" || fields[1] != "1" {
-        return Err(anyhow!("md5crypt target must use the $1$salt$checksum format"));
+        return Err(anyhow!(
+            "md5crypt target must use the $1$salt$checksum format"
+        ));
     }
     let salt = fields[2];
     let checksum = fields[3];
-    let valid_crypt64 = |value: &str| value.bytes().all(|byte| {
-        MD5CRYPT_ALPHABET.contains(&byte)
-    });
+    let valid_crypt64 = |value: &str| value.bytes().all(|byte| MD5CRYPT_ALPHABET.contains(&byte));
     if salt.len() > 8 || !valid_crypt64(salt) {
-        return Err(anyhow!("md5crypt salt must contain at most 8 crypt-base64 characters"));
+        return Err(anyhow!(
+            "md5crypt salt must contain at most 8 crypt-base64 characters"
+        ));
     }
     if checksum.len() != 22 || !valid_crypt64(checksum) {
-        return Err(anyhow!("md5crypt checksum must contain 22 crypt-base64 characters"));
+        return Err(anyhow!(
+            "md5crypt checksum must contain 22 crypt-base64 characters"
+        ));
     }
     Ok(())
 }
@@ -734,14 +909,21 @@ pub fn verify_md5crypt_candidate(candidate: &str, target: &str) -> Result<bool> 
     let actual = md5crypt_checksum(candidate.as_bytes(), fields[2].as_bytes());
     let expected = fields[3].as_bytes();
     Ok(actual.len() == expected.len()
-        && actual.as_bytes().iter().zip(expected).fold(0u8, |diff, (a, b)| diff | (*a ^ *b)) == 0)
+        && actual
+            .as_bytes()
+            .iter()
+            .zip(expected)
+            .fold(0u8, |diff, (a, b)| diff | (*a ^ *b))
+            == 0)
 }
 
 /// Search one MD5-crypt target using the bounded adaptive candidate budget.
 pub fn search_md5crypt_wordlist(target: &str, words: &[String]) -> Result<SearchResult> {
     validate_md5crypt_target(target)?;
     if words.len() > MAX_ADAPTIVE_CANDIDATES {
-        return Err(anyhow!("md5crypt search is limited to 128 candidates per run"));
+        return Err(anyhow!(
+            "md5crypt search is limited to 128 candidates per run"
+        ));
     }
     let started = Instant::now();
     let mut matched = None;
@@ -785,37 +967,50 @@ pub fn search_md5crypt_wordlist(target: &str, words: &[String]) -> Result<Search
 /// Validate a SHA-256crypt Modular Crypt Format target and return its rounds.
 pub fn validate_sha256crypt_target(target: &str) -> Result<u32> {
     if !target.is_ascii() || target.len() > 128 {
-        return Err(anyhow!("sha256crypt target must be an ASCII MCF string no longer than 128 bytes"));
+        return Err(anyhow!(
+            "sha256crypt target must be an ASCII MCF string no longer than 128 bytes"
+        ));
     }
     let fields: Vec<&str> = target.split('$').collect();
     if fields.len() != 4 && fields.len() != 5 {
         return Err(anyhow!("malformed sha256crypt target"));
     }
     if fields[0] != "" || fields[1] != "5" {
-        return Err(anyhow!("sha256crypt target must use algorithm identifier 5"));
+        return Err(anyhow!(
+            "sha256crypt target must use algorithm identifier 5"
+        ));
     }
     let (rounds, salt, checksum) = if fields.len() == 5 {
-        let value = fields[2].strip_prefix("rounds=")
+        let value = fields[2]
+            .strip_prefix("rounds=")
             .ok_or_else(|| anyhow!("invalid sha256crypt rounds field"))?;
-        let rounds = value.parse::<u32>()
+        let rounds = value
+            .parse::<u32>()
             .map_err(|_| anyhow!("sha256crypt rounds must be an integer"))?;
         (rounds, fields[3], fields[4])
     } else {
         (5_000, fields[2], fields[3])
     };
     if !(1_000..=1_000_000).contains(&rounds) {
-        return Err(anyhow!("sha256crypt rounds must be between 1,000 and 1,000,000"));
+        return Err(anyhow!(
+            "sha256crypt rounds must be between 1,000 and 1,000,000"
+        ));
     }
     let valid_crypt64 = |value: &str| {
-        !value.is_empty() && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'/'
-        })
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'/')
     };
     if !(1..=16).contains(&salt.len()) || !valid_crypt64(salt) {
-        return Err(anyhow!("sha256crypt salt must contain 1 to 16 crypt-base64 characters"));
+        return Err(anyhow!(
+            "sha256crypt salt must contain 1 to 16 crypt-base64 characters"
+        ));
     }
     if checksum.len() != 43 || !valid_crypt64(checksum) {
-        return Err(anyhow!("sha256crypt checksum must contain 43 crypt-base64 characters"));
+        return Err(anyhow!(
+            "sha256crypt checksum must contain 43 crypt-base64 characters"
+        ));
     }
     Ok(rounds)
 }
@@ -826,13 +1021,17 @@ pub fn verify_sha256crypt_candidate(candidate: &str, target: &str) -> Result<boo
     if candidate.len() > 512 {
         return Ok(false);
     }
-    Ok(ShaCrypt::SHA256.verify_password(candidate.as_bytes(), target).is_ok())
+    Ok(ShaCrypt::SHA256
+        .verify_password(candidate.as_bytes(), target)
+        .is_ok())
 }
 
 /// Validate a SHA-512crypt Modular Crypt Format target and return its rounds.
 pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
     if !target.is_ascii() || target.len() > 128 {
-        return Err(anyhow!("sha512crypt target must be an ASCII MCF string no longer than 128 bytes"));
+        return Err(anyhow!(
+            "sha512crypt target must be an ASCII MCF string no longer than 128 bytes"
+        ));
     }
     let delimiter = char::from(36);
     let fields: Vec<&str> = target.split(delimiter).collect();
@@ -840,14 +1039,17 @@ pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
         return Err(anyhow!("malformed sha512crypt target"));
     }
     if fields[0] != "" || fields[1] != "6" {
-        return Err(anyhow!("sha512crypt target must use algorithm identifier 6"));
+        return Err(anyhow!(
+            "sha512crypt target must use algorithm identifier 6"
+        ));
     }
 
     let (rounds, salt, checksum) = if fields.len() == 5 {
         let value = fields[2]
             .strip_prefix("rounds=")
             .ok_or_else(|| anyhow!("invalid sha512crypt rounds field"))?;
-        let rounds = value.parse::<u32>()
+        let rounds = value
+            .parse::<u32>()
             .map_err(|_| anyhow!("sha512crypt rounds must be an integer"))?;
         (rounds, fields[3], fields[4])
     } else {
@@ -855,19 +1057,25 @@ pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
     };
 
     if !(1_000..=MAX_SHA512CRYPT_ROUNDS).contains(&rounds) {
-        return Err(anyhow!("sha512crypt rounds must be between 1,000 and 1,000,000"));
+        return Err(anyhow!(
+            "sha512crypt rounds must be between 1,000 and 1,000,000"
+        ));
     }
     let valid_crypt64 = |value: &str| {
         !value.is_empty()
-            && value.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'/'
-            })
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'/')
     };
     if salt.len() > 16 || !valid_crypt64(salt) {
-        return Err(anyhow!("sha512crypt salt must contain 1 to 16 crypt-base64 characters"));
+        return Err(anyhow!(
+            "sha512crypt salt must contain 1 to 16 crypt-base64 characters"
+        ));
     }
     if checksum.len() != 86 || !valid_crypt64(checksum) {
-        return Err(anyhow!("sha512crypt checksum must contain 86 crypt-base64 characters"));
+        return Err(anyhow!(
+            "sha512crypt checksum must contain 86 crypt-base64 characters"
+        ));
     }
     Ok(rounds)
 }
@@ -875,14 +1083,18 @@ pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
 /// Verify one candidate against a validated SHA-512crypt target.
 pub fn verify_sha512crypt_candidate(candidate: &str, target: &str) -> Result<bool> {
     validate_sha512crypt_target(target)?;
-    Ok(ShaCrypt::SHA512.verify_password(candidate.as_bytes(), target).is_ok())
+    Ok(ShaCrypt::SHA512
+        .verify_password(candidate.as_bytes(), target)
+        .is_ok())
 }
 
 /// Search one SHA-512crypt target using the adaptive-format candidate budget.
 pub fn search_sha512crypt_wordlist(target: &str, words: &[String]) -> Result<SearchResult> {
     validate_sha512crypt_target(target)?;
     if words.len() > MAX_ADAPTIVE_CANDIDATES {
-        return Err(anyhow!("sha512crypt search is limited to 128 candidates per run"));
+        return Err(anyhow!(
+            "sha512crypt search is limited to 128 candidates per run"
+        ));
     }
     let started = Instant::now();
     let mut matched = None;
@@ -928,18 +1140,26 @@ pub const MAX_CANDIDATE_BUDGET: usize = 10_000_000;
 pub const MAX_ADAPTIVE_CANDIDATES: usize = 128;
 pub const MAX_BCRYPT_COST: u32 = 12;
 
-pub fn brute_force_keyspace_size(charset_size: usize, min_length: usize, max_length: usize) -> Result<usize> {
+pub fn brute_force_keyspace_size(
+    charset_size: usize,
+    min_length: usize,
+    max_length: usize,
+) -> Result<usize> {
     if charset_size == 0 || charset_size > 32 {
         return Err(anyhow!("charset must contain between 1 and 32 characters"));
     }
     if min_length == 0 || min_length > max_length || max_length > 8 {
-        return Err(anyhow!("candidate lengths must satisfy 1 <= min <= max <= 8"));
+        return Err(anyhow!(
+            "candidate lengths must satisfy 1 <= min <= max <= 8"
+        ));
     }
     let mut total = 0usize;
     for length in min_length..=max_length {
-        let count = charset_size.checked_pow(length as u32)
+        let count = charset_size
+            .checked_pow(length as u32)
             .ok_or_else(|| anyhow!("candidate keyspace overflows this platform"))?;
-        total = total.checked_add(count)
+        total = total
+            .checked_add(count)
             .ok_or_else(|| anyhow!("candidate keyspace overflows this platform"))?;
     }
     Ok(total)
@@ -953,7 +1173,8 @@ fn brute_force_candidate_at(
 ) -> Result<String> {
     let radix = charset.len();
     for length in min_length..=max_length {
-        let count = radix.checked_pow(length as u32)
+        let count = radix
+            .checked_pow(length as u32)
             .ok_or_else(|| anyhow!("candidate keyspace overflows this platform"))?;
         if offset >= count {
             offset -= count;
@@ -966,7 +1187,9 @@ fn brute_force_candidate_at(
         }
         return Ok(candidate.into_iter().collect());
     }
-    Err(anyhow!("candidate offset is outside the configured keyspace"))
+    Err(anyhow!(
+        "candidate offset is outside the configured keyspace"
+    ))
 }
 
 pub fn search_bruteforce(
@@ -991,10 +1214,14 @@ pub fn search_bruteforce(
     }
     let total = brute_force_keyspace_size(characters.len(), min_length, max_length)?;
     if ADAPTIVE_FORMATS.contains(&algorithm) && total > MAX_ADAPTIVE_CANDIDATES {
-        return Err(anyhow!("adaptive brute-force search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates"));
+        return Err(anyhow!(
+            "adaptive brute-force search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates"
+        ));
     }
     if ENCODED_FORMATS.contains(&algorithm) && total > MAX_ADAPTIVE_CANDIDATES {
-        return Err(anyhow!("encoded brute-force search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates"));
+        return Err(anyhow!(
+            "encoded brute-force search is limited to {MAX_ADAPTIVE_CANDIDATES} candidates"
+        ));
     }
     if total > candidate_budget {
         return Err(anyhow!(
@@ -1050,17 +1277,39 @@ pub struct Identification {
 pub fn identify_hash(input: &str) -> Identification {
     let value = input.trim();
     let candidates: Vec<String> = match value.len() {
-        32 => vec!["md5", "ntlm", "md4"].into_iter().map(str::to_string).collect(),
-        40 => vec!["sha1", "ripemd160"].into_iter().map(str::to_string).collect(),
-        56 => vec!["sha224", "sha512_224", "sha3_224"].into_iter().map(str::to_string).collect(),
-        64 => vec!["sha256", "sha512_256", "sha3_256", "blake2s"].into_iter().map(str::to_string).collect(),
-        96 => vec!["sha384", "sha3_384"].into_iter().map(str::to_string).collect(),
-        128 => vec!["sha512", "sha3_512", "blake2b"].into_iter().map(str::to_string).collect(),
+        32 => vec!["md5", "ntlm", "md4"]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        40 => vec!["sha1", "ripemd160"]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        56 => vec!["sha224", "sha512_224", "sha3_224"]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        64 => vec!["sha256", "sha512_256", "sha3_256", "blake2s"]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        96 => vec!["sha384", "sha3_384"]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        128 => vec!["sha512", "sha3_512", "blake2b"]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
         _ => Vec::new(),
     };
     let valid_hex = !value.is_empty() && value.bytes().all(|b| b.is_ascii_hexdigit());
     let candidates = if valid_hex { candidates } else { Vec::new() };
-    Identification { input: value.to_string(), ambiguous: candidates.len() > 1, candidates }
+    Identification {
+        input: value.to_string(),
+        ambiguous: candidates.len() > 1,
+        candidates,
+    }
 }
 
 #[cfg(test)]
@@ -1068,35 +1317,57 @@ mod tests {
     use super::*;
 
     fn legacy_protocol_vectors() -> serde_json::Value {
-        serde_json::from_str(include_str!("../tests/fixtures/legacy-protocol-vectors.json"))
-            .expect("legacy protocol vectors must be valid JSON")
+        serde_json::from_str(include_str!(
+            "../tests/fixtures/legacy-protocol-vectors.json"
+        ))
+        .expect("legacy protocol vectors must be valid JSON")
     }
 
     #[test]
     fn salted_formats_use_explicit_salt_and_expected_order() {
         #[derive(serde::Deserialize)]
-        struct V { pass: String, salt: String }
-        let v: V = serde_json::from_str(include_str!("../tests/fixtures/salted-vectors.json")).unwrap();
-        assert_eq!(salted_digest_hex("md5_pass_salt", &v.pass, &v.salt).unwrap(),
-                   digest_hex("md5", format!("{}{}", v.pass, v.salt).as_bytes()).unwrap());
-        assert_eq!(salted_digest_hex("md5_salt_pass", &v.pass, &v.salt).unwrap(),
-                   digest_hex("md5", format!("{}{}", v.salt, v.pass).as_bytes()).unwrap());
-        assert_eq!(salted_digest_hex("sha1_pass_salt", &v.pass, &v.salt).unwrap(),
-                   digest_hex("sha1", format!("{}{}", v.pass, v.salt).as_bytes()).unwrap());
-        assert_eq!(salted_digest_hex("sha256_salt_pass", &v.pass, &v.salt).unwrap(),
-                   digest_hex("sha256", format!("{}{}", v.salt, v.pass).as_bytes()).unwrap());
-        assert_eq!(salted_digest_hex("sha512_pass_salt", &v.pass, &v.salt).unwrap(),
-                   digest_hex("sha512", format!("{}{}", v.pass, v.salt).as_bytes()).unwrap());
+        struct V {
+            pass: String,
+            salt: String,
+        }
+        let v: V =
+            serde_json::from_str(include_str!("../tests/fixtures/salted-vectors.json")).unwrap();
+        assert_eq!(
+            salted_digest_hex("md5_pass_salt", &v.pass, &v.salt).unwrap(),
+            digest_hex("md5", format!("{}{}", v.pass, v.salt).as_bytes()).unwrap()
+        );
+        assert_eq!(
+            salted_digest_hex("md5_salt_pass", &v.pass, &v.salt).unwrap(),
+            digest_hex("md5", format!("{}{}", v.salt, v.pass).as_bytes()).unwrap()
+        );
+        assert_eq!(
+            salted_digest_hex("sha1_pass_salt", &v.pass, &v.salt).unwrap(),
+            digest_hex("sha1", format!("{}{}", v.pass, v.salt).as_bytes()).unwrap()
+        );
+        assert_eq!(
+            salted_digest_hex("sha256_salt_pass", &v.pass, &v.salt).unwrap(),
+            digest_hex("sha256", format!("{}{}", v.salt, v.pass).as_bytes()).unwrap()
+        );
+        assert_eq!(
+            salted_digest_hex("sha512_pass_salt", &v.pass, &v.salt).unwrap(),
+            digest_hex("sha512", format!("{}{}", v.pass, v.salt).as_bytes()).unwrap()
+        );
         assert!(salted_digest_hex("sha256", &v.pass, &v.salt).is_err());
     }
 
     #[test]
     fn salted_wordlist_search_finds_candidate_and_reports_attempts() {
         #[derive(serde::Deserialize)]
-        struct V { candidates: Vec<String>, pass: String, salt: String }
-        let v: V = serde_json::from_str(include_str!("../tests/fixtures/salted-vectors.json")).unwrap();
+        struct V {
+            candidates: Vec<String>,
+            pass: String,
+            salt: String,
+        }
+        let v: V =
+            serde_json::from_str(include_str!("../tests/fixtures/salted-vectors.json")).unwrap();
         let target = salted_digest_hex("sha256_pass_salt", &v.pass, &v.salt).unwrap();
-        let result = search_salted_wordlist("sha256_pass_salt", &target, &v.salt, &v.candidates).unwrap();
+        let result =
+            search_salted_wordlist("sha256_pass_salt", &target, &v.salt, &v.candidates).unwrap();
         assert_eq!(result.attempts, 2);
         assert_eq!(result.total_candidates, 3);
         assert_eq!(result.matches.len(), 1);
@@ -1108,18 +1379,35 @@ mod tests {
     #[test]
     fn salted_wordlist_search_validates_format_salt_and_target() {
         #[derive(serde::Deserialize)]
-        struct V { candidate: String, md5_target: String, salt: String, invalid_target: String, empty_salt: String }
-        let v: V = serde_json::from_str(include_str!("../tests/fixtures/salted-vectors.json")).unwrap();
+        struct V {
+            candidate: String,
+            md5_target: String,
+            salt: String,
+            invalid_target: String,
+            empty_salt: String,
+        }
+        let v: V =
+            serde_json::from_str(include_str!("../tests/fixtures/salted-vectors.json")).unwrap();
         let words = vec![v.candidate];
         assert!(search_salted_wordlist("md5", &v.md5_target, &v.salt, &words).is_err());
-        assert!(search_salted_wordlist("md5_pass_salt", &v.invalid_target, &v.salt, &words).is_err());
-        assert!(search_salted_wordlist("md5_pass_salt", &v.md5_target, &v.empty_salt, &words).is_err());
+        assert!(
+            search_salted_wordlist("md5_pass_salt", &v.invalid_target, &v.salt, &words).is_err()
+        );
+        assert!(
+            search_salted_wordlist("md5_pass_salt", &v.md5_target, &v.empty_salt, &words).is_err()
+        );
     }
 
     #[test]
     fn salted_formats_are_normalized_and_report_base_digest_lengths() {
-        assert_eq!(normalize_algorithm("MD5-PASS-SALT").unwrap(), "md5_pass_salt");
-        assert_eq!(normalize_algorithm("sha1_salt_pass").unwrap(), "sha1_salt_pass");
+        assert_eq!(
+            normalize_algorithm("MD5-PASS-SALT").unwrap(),
+            "md5_pass_salt"
+        );
+        assert_eq!(
+            normalize_algorithm("sha1_salt_pass").unwrap(),
+            "sha1_salt_pass"
+        );
         assert_eq!(expected_hex_len("md5_pass_salt").unwrap(), 32);
         assert_eq!(expected_hex_len("sha1_salt_pass").unwrap(), 40);
         assert_eq!(expected_hex_len("sha256_pass_salt").unwrap(), 64);
@@ -1143,8 +1431,14 @@ mod tests {
         assert_eq!(list_result.matches[0].candidate, candidate);
 
         let brute_result = search_bruteforce(
-            "sha256_pass_salt", &format!("{salt}:{digest}"), candidate, 1, 2, 6,
-        ).unwrap();
+            "sha256_pass_salt",
+            &format!("{salt}:{digest}"),
+            candidate,
+            1,
+            2,
+            6,
+        )
+        .unwrap();
         assert_eq!(brute_result.matches.len(), 1);
         assert_eq!(brute_result.matches[0].candidate, candidate);
     }
@@ -1181,7 +1475,9 @@ mod tests {
         let vectors = legacy_protocol_vectors();
         let candidate = vectors["sha512_224"]["candidate"].as_str().unwrap();
         let wrong_candidate = vectors["sha512_224"]["wrong_candidate"].as_str().unwrap();
-        let target = digest_hex("sha512_224", candidate.as_bytes()).unwrap().to_ascii_uppercase();
+        let target = digest_hex("sha512_224", candidate.as_bytes())
+            .unwrap()
+            .to_ascii_uppercase();
         assert!(verify_candidate("SHA-512/224", candidate, &target).unwrap());
         assert!(!verify_candidate("SHA-512/224", wrong_candidate, &target).unwrap());
     }
@@ -1199,11 +1495,21 @@ mod tests {
             uppercase_hash: String,
             wrong_candidate: String,
         }
-        let vectors: LmVectors = serde_json::from_str(include_str!("../tests/fixtures/lm-vectors.json"))
-            .expect("LM test vectors must be valid JSON");
-        assert_eq!(compute_lm_hash(&vectors.password).unwrap(), vectors.password_hash);
-        assert_eq!(compute_lm_hash(&vectors.uppercase_password).unwrap(), vectors.password_hash);
-        assert_eq!(compute_lm_hash(&vectors.empty_password).unwrap(), vectors.empty_password_hash);
+        let vectors: LmVectors =
+            serde_json::from_str(include_str!("../tests/fixtures/lm-vectors.json"))
+                .expect("LM test vectors must be valid JSON");
+        assert_eq!(
+            compute_lm_hash(&vectors.password).unwrap(),
+            vectors.password_hash
+        );
+        assert_eq!(
+            compute_lm_hash(&vectors.uppercase_password).unwrap(),
+            vectors.password_hash
+        );
+        assert_eq!(
+            compute_lm_hash(&vectors.empty_password).unwrap(),
+            vectors.empty_password_hash
+        );
         assert!(verify_lm_candidate(&vectors.password, &vectors.partial_hash).unwrap());
         assert!(verify_lm_candidate(&vectors.password, &vectors.uppercase_hash).unwrap());
         assert!(!verify_lm_candidate(&vectors.wrong_candidate, &vectors.uppercase_hash).unwrap());
@@ -1212,7 +1518,12 @@ mod tests {
     #[test]
     fn lm_dictionary_search_is_bounded_and_validates_targets() {
         #[derive(serde::Deserialize)]
-        struct V { target: String, candidates: Vec<String>, invalid_targets: Vec<String>, oversized_candidate: String }
+        struct V {
+            target: String,
+            candidates: Vec<String>,
+            invalid_targets: Vec<String>,
+            oversized_candidate: String,
+        }
         let v: V = serde_json::from_str(include_str!("../tests/fixtures/lm-vectors.json")).unwrap();
         let result = search_lm_wordlist(&v.target, &v.candidates).unwrap();
         assert_eq!(result.attempts, 2);
@@ -1229,18 +1540,26 @@ mod tests {
     #[test]
     fn lm_rejects_passwords_not_representable_in_cp437() {
         #[derive(serde::Deserialize)]
-        struct InvalidInput { password: String }
-        let vector: InvalidInput = serde_json::from_str(
-            include_str!("../tests/fixtures/lm-invalid-input.json")
-        ).expect("LM invalid-input fixture must be valid JSON");
+        struct InvalidInput {
+            password: String,
+        }
+        let vector: InvalidInput =
+            serde_json::from_str(include_str!("../tests/fixtures/lm-invalid-input.json"))
+                .expect("LM invalid-input fixture must be valid JSON");
         assert!(compute_lm_hash(&vector.password).is_err());
     }
 
     #[test]
     fn phpass_known_vector_and_bounded_dictionary_search_work() {
         #[derive(serde::Deserialize)]
-        struct V { target: String, candidate: String, wrong_candidate: String, later_candidate: String }
-        let v: V = serde_json::from_str(include_str!("../tests/fixtures/phpass-vectors.json")).unwrap();
+        struct V {
+            target: String,
+            candidate: String,
+            wrong_candidate: String,
+            later_candidate: String,
+        }
+        let v: V =
+            serde_json::from_str(include_str!("../tests/fixtures/phpass-vectors.json")).unwrap();
         let delimiter = char::from(36);
         assert_eq!(validate_phpass_target(&v.target).unwrap(), 10);
         assert!(verify_phpass_candidate(&v.candidate, &v.target).unwrap());
@@ -1259,8 +1578,12 @@ mod tests {
     #[test]
     fn phpass_rejects_malformed_targets_and_excessive_rounds() {
         #[derive(serde::Deserialize)]
-        struct V { target: String, malformed_suffix: String }
-        let v: V = serde_json::from_str(include_str!("../tests/fixtures/phpass-vectors.json")).unwrap();
+        struct V {
+            target: String,
+            malformed_suffix: String,
+        }
+        let v: V =
+            serde_json::from_str(include_str!("../tests/fixtures/phpass-vectors.json")).unwrap();
         let delimiter = char::from(36);
         let too_many_rounds = format!("{delimiter}P{delimiter}C{}", &v.target[4..]);
         let malformed = [
@@ -1278,8 +1601,12 @@ mod tests {
     #[test]
     fn phpass_search_rejects_candidate_budget_overrun() {
         #[derive(serde::Deserialize)]
-        struct V { target: String, candidate: String }
-        let v: V = serde_json::from_str(include_str!("../tests/fixtures/phpass-vectors.json")).unwrap();
+        struct V {
+            target: String,
+            candidate: String,
+        }
+        let v: V =
+            serde_json::from_str(include_str!("../tests/fixtures/phpass-vectors.json")).unwrap();
         let words = vec![v.candidate; MAX_ADAPTIVE_CANDIDATES + 1];
         assert!(search_phpass_wordlist(&v.target, &words).is_err());
     }
@@ -1321,12 +1648,17 @@ mod tests {
             format!("{delimiter}6{delimiter}salt{delimiter}short"),
         ];
         for target in malformed {
-            assert!(validate_sha512crypt_target(&target).is_err(), "accepted {target}");
+            assert!(
+                validate_sha512crypt_target(&target).is_err(),
+                "accepted {target}"
+            );
         }
 
-        let too_many_rounds = format!("{delimiter}6{delimiter}rounds=1000001{delimiter}salt{delimiter}{checksum}");
+        let too_many_rounds =
+            format!("{delimiter}6{delimiter}rounds=1000001{delimiter}salt{delimiter}{checksum}");
         assert!(validate_sha512crypt_target(&too_many_rounds).is_err());
-        let too_few_rounds = format!("{delimiter}6{delimiter}rounds=999{delimiter}salt{delimiter}{checksum}");
+        let too_few_rounds =
+            format!("{delimiter}6{delimiter}rounds=999{delimiter}salt{delimiter}{checksum}");
         assert!(validate_sha512crypt_target(&too_few_rounds).is_err());
     }
 
@@ -1344,7 +1676,11 @@ mod tests {
     fn bcrypt_validation_and_bounded_dictionary_search_work() {
         let target = bcrypt::hash("hashcrypt-vector", 4).unwrap();
         assert_eq!(validate_bcrypt_target(&target).unwrap(), 4);
-        let words = vec!["wrong".to_string(), "hashcrypt-vector".to_string(), "later".to_string()];
+        let words = vec![
+            "wrong".to_string(),
+            "hashcrypt-vector".to_string(),
+            "later".to_string(),
+        ];
         let result = search_bcrypt_wordlist(&target, &words).unwrap();
         assert_eq!(result.attempts, 2);
         assert_eq!(result.total_candidates, 3);
@@ -1372,7 +1708,6 @@ mod tests {
         assert!(search_bcrypt_wordlist(&target, &words).is_err());
     }
 
-
     #[test]
     fn aliases_and_format_lengths_are_stable() {
         assert_eq!(normalize_algorithm("SHA-512/224").unwrap(), "sha512_224");
@@ -1396,9 +1731,7 @@ mod tests {
 
         let oversized = vec!["candidate".to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
         assert!(search_hashlist(&targets, &oversized).is_err());
-        assert!(search_bruteforce(
-            "bcrypt", &target, "ab", 1, 7, 254,
-        ).is_err());
+        assert!(search_bruteforce("bcrypt", &target, "ab", 1, 7, 254,).is_err());
     }
 
     #[test]
@@ -1413,37 +1746,46 @@ mod tests {
         let candidate = "HashCrypt-encoded-test";
         let salt = "Salt1234";
 
-        let joomla_digest = digest_hex(
-            "md5", format!("{}{}", candidate, salt).as_bytes(),
-        ).unwrap();
+        let joomla_digest = digest_hex("md5", format!("{}{}", candidate, salt).as_bytes()).unwrap();
         let joomla_target = format!("{}:{}", joomla_digest, salt);
         assert!(encoded::verify_candidate("joomla_md5", candidate, &joomla_target).unwrap());
 
-        let django_sha1_digest = digest_hex(
-            "sha1", format!("{}{}", salt, candidate).as_bytes(),
-        ).unwrap();
+        let django_sha1_digest =
+            digest_hex("sha1", format!("{}{}", salt, candidate).as_bytes()).unwrap();
         let django_sha1_target = "sha1$".to_string() + salt + "$" + &django_sha1_digest;
         assert!(encoded::verify_candidate("django_sha1", candidate, &django_sha1_target).unwrap());
 
         let mut django_pbkdf2_sha256 = [0u8; 32];
         pbkdf2::pbkdf2_hmac::<Sha256>(
-            candidate.as_bytes(), salt.as_bytes(), 1_000, &mut django_pbkdf2_sha256,
+            candidate.as_bytes(),
+            salt.as_bytes(),
+            1_000,
+            &mut django_pbkdf2_sha256,
         );
-        let django_pbkdf2_sha256_target = "pbkdf2_sha256$1000$".to_string()
-            + salt + "$" + &STANDARD.encode(django_pbkdf2_sha256);
+        let django_pbkdf2_sha256_target =
+            "pbkdf2_sha256$1000$".to_string() + salt + "$" + &STANDARD.encode(django_pbkdf2_sha256);
         assert!(encoded::verify_candidate(
-            "django_pbkdf2_sha256", candidate, &django_pbkdf2_sha256_target,
-        ).unwrap());
+            "django_pbkdf2_sha256",
+            candidate,
+            &django_pbkdf2_sha256_target,
+        )
+        .unwrap());
 
         let mut django_pbkdf2_sha1 = [0u8; 20];
         pbkdf2::pbkdf2_hmac::<Sha1>(
-            candidate.as_bytes(), salt.as_bytes(), 1_000, &mut django_pbkdf2_sha1,
+            candidate.as_bytes(),
+            salt.as_bytes(),
+            1_000,
+            &mut django_pbkdf2_sha1,
         );
-        let django_pbkdf2_sha1_target = "pbkdf2_sha1$1000$".to_string()
-            + salt + "$" + &STANDARD.encode(django_pbkdf2_sha1);
+        let django_pbkdf2_sha1_target =
+            "pbkdf2_sha1$1000$".to_string() + salt + "$" + &STANDARD.encode(django_pbkdf2_sha1);
         assert!(encoded::verify_candidate(
-            "django_pbkdf2_sha1", candidate, &django_pbkdf2_sha1_target,
-        ).unwrap());
+            "django_pbkdf2_sha1",
+            candidate,
+            &django_pbkdf2_sha1_target,
+        )
+        .unwrap());
 
         let mut drupal_input = Vec::new();
         drupal_input.extend_from_slice(b"salt1234");
@@ -1458,15 +1800,14 @@ mod tests {
         let drupal_target = format!("$S$5salt1234{}", &drupal_checksum[..43]);
         assert!(encoded::verify_candidate("drupal7", candidate, &drupal_target).unwrap());
         let drupal_known_target = "$S$5salt12341zDM9SJXzT3my1FDohdKj5WkfpDpl0yrQ96sinG0B3T";
-        assert!(encoded::verify_candidate(
-            "drupal7", "hashcrypt-format-test", drupal_known_target,
-        ).unwrap());
+        assert!(
+            encoded::verify_candidate("drupal7", "hashcrypt-format-test", drupal_known_target,)
+                .unwrap()
+        );
 
         let aspnet_salt = b"HashCryptSalt123";
         let mut aspnet_subkey = [0u8; 32];
-        pbkdf2::pbkdf2_hmac::<Sha256>(
-            candidate.as_bytes(), aspnet_salt, 1_000, &mut aspnet_subkey,
-        );
+        pbkdf2::pbkdf2_hmac::<Sha256>(candidate.as_bytes(), aspnet_salt, 1_000, &mut aspnet_subkey);
         let mut aspnet_payload = vec![1u8];
         aspnet_payload.extend_from_slice(&1u32.to_be_bytes());
         aspnet_payload.extend_from_slice(&1_000u32.to_be_bytes());
@@ -1474,33 +1815,34 @@ mod tests {
         aspnet_payload.extend_from_slice(aspnet_salt);
         aspnet_payload.extend_from_slice(&aspnet_subkey);
         let aspnet_target = STANDARD.encode(aspnet_payload);
-        assert!(encoded::verify_candidate(
-            "aspnet_identity_v3", candidate, &aspnet_target,
-        ).unwrap());
+        assert!(
+            encoded::verify_candidate("aspnet_identity_v3", candidate, &aspnet_target,).unwrap()
+        );
 
         let netntlmv2_blob = concat!(
-            "010100000000000000000000", "00000000",
-            "aaaaaaaaaaaaaaaa", "00000000",
-            "02000c00", "44006f006d00610069006e00",
-            "01000c00", "530065007200760065007200",
-            "00000000", "00000000",
+            "010100000000000000000000",
+            "00000000",
+            "aaaaaaaaaaaaaaaa",
+            "00000000",
+            "02000c00",
+            "44006f006d00610069006e00",
+            "01000c00",
+            "530065007200760065007200",
+            "00000000",
+            "00000000",
         );
         let netntlmv2_target = format!(
             "User::Domain:0123456789abcdef:68cd0ab851e51c96aabc927bebef6a1c:{}",
             netntlmv2_blob,
         );
-        assert!(encoded::verify_candidate(
-            "netntlmv2", "Password", &netntlmv2_target,
-        ).unwrap());
+        assert!(encoded::verify_candidate("netntlmv2", "Password", &netntlmv2_target,).unwrap());
 
         let wpa_password = "hashcrypt-wifi-pass";
         let wpa_ssid = b"HashCrypt";
         let wpa_ap = hex::decode("001122334455").unwrap();
         let wpa_client = hex::decode("66778899aabb").unwrap();
         let mut wpa_pmk = [0u8; 32];
-        pbkdf2::pbkdf2_hmac::<Sha1>(
-            wpa_password.as_bytes(), wpa_ssid, 4_096, &mut wpa_pmk,
-        );
+        pbkdf2::pbkdf2_hmac::<Sha1>(wpa_password.as_bytes(), wpa_ssid, 4_096, &mut wpa_pmk);
         let mut wpa_mac = <HmacSha1 as Mac>::new_from_slice(&wpa_pmk).unwrap();
         wpa_mac.update(b"PMK Name");
         wpa_mac.update(&wpa_ap);
@@ -1533,13 +1875,10 @@ mod tests {
 
         let brute_digest = digest_hex("md5", b"absalt").unwrap();
         let brute_target = format!("{}:salt", brute_digest);
-        let brute = search_bruteforce(
-            "joomla_md5", &brute_target, "ab", 1, 2, 6,
-        ).unwrap();
+        let brute = search_bruteforce("joomla_md5", &brute_target, "ab", 1, 2, 6).unwrap();
         assert_eq!(brute.matches.len(), 1);
         assert_eq!(brute.matches[0].candidate, "ab");
     }
-
 
     #[test]
     fn netntlmv1_supports_standard_ess_and_bounded_bruteforce() {
@@ -1560,17 +1899,16 @@ mod tests {
             "user::domain:invalid:000000000000000000000000000000000000000000000000",
             "user::domain:0123456789abcdef:short",
         ] {
-            assert!(validate_encoded_target("netntlmv1", malformed).is_err(),
-                "malformed NetNTLMv1 target unexpectedly validated: {malformed}");
+            assert!(
+                validate_encoded_target("netntlmv1", malformed).is_err(),
+                "malformed NetNTLMv1 target unexpectedly validated: {malformed}"
+            );
         }
 
         let challenge = hex::decode("0123456789abcdef").unwrap();
         let nt_hash = hex::decode(&digest_hex("ntlm", b"a").unwrap()).unwrap();
         let response = legacy_hash_compat::netntlmv1_response(&nt_hash, &challenge).unwrap();
-        let target = format!(
-            "user::domain:0123456789abcdef:{}",
-            hex::encode(response),
-        );
+        let target = format!("user::domain:0123456789abcdef:{}", hex::encode(response),);
         let result = search_bruteforce("netntlmv1", &target, "ab", 1, 1, 2).unwrap();
         assert_eq!(result.matches.len(), 1);
         assert_eq!(result.matches[0].candidate, "a");
@@ -1598,8 +1936,10 @@ mod tests {
             over_r.as_str(),
             over_p.as_str(),
         ] {
-            assert!(validate_encoded_target("scrypt", malformed).is_err(),
-                "unsafe or malformed scrypt target unexpectedly validated: {malformed}");
+            assert!(
+                validate_encoded_target("scrypt", malformed).is_err(),
+                "unsafe or malformed scrypt target unexpectedly validated: {malformed}"
+            );
         }
 
         let targets = parse_hashlist(&format!("scrypt:{target}"), None).unwrap();
@@ -1619,7 +1959,8 @@ mod tests {
         let vectors = legacy_protocol_vectors();
         let password = vectors["argon2"]["password"].as_str().unwrap();
         let wrong_candidate = vectors["argon2"]["wrong_candidate"].as_str().unwrap();
-        let targets: Vec<String> = serde_json::from_value(vectors["argon2"]["targets"].clone()).unwrap();
+        let targets: Vec<String> =
+            serde_json::from_value(vectors["argon2"]["targets"].clone()).unwrap();
         assert_eq!(normalize_algorithm("argon2id").unwrap(), "argon2");
         assert_eq!(normalize_algorithm("argon2i").unwrap(), "argon2");
         assert_eq!(normalize_algorithm("argon2d").unwrap(), "argon2");
@@ -1643,12 +1984,17 @@ mod tests {
             unsupported_version.as_str(),
             unsupported_variant.as_str(),
         ] {
-            assert!(validate_encoded_target("argon2", malformed).is_err(),
-                "unsafe or malformed Argon2 target unexpectedly validated: {malformed}");
+            assert!(
+                validate_encoded_target("argon2", malformed).is_err(),
+                "unsafe or malformed Argon2 target unexpectedly validated: {malformed}"
+            );
         }
 
-        let lines = targets.iter().map(|target| format!("argon2:{target}"))
-            .collect::<Vec<_>>().join("\n");
+        let lines = targets
+            .iter()
+            .map(|target| format!("argon2:{target}"))
+            .collect::<Vec<_>>()
+            .join("\n");
         let parsed = parse_hashlist(&lines, None).unwrap();
         let candidates = vec!["wrong".to_string(), password.to_string()];
         let list = search_hashlist(&parsed, &candidates).unwrap();
@@ -1679,8 +2025,10 @@ mod tests {
             wrong_pair.as_str(),
             wrong_mode.as_str(),
         ] {
-            assert!(validate_encoded_target("wpa_eapol", malformed).is_err(),
-                "malformed WPA EAPOL target unexpectedly validated: {malformed}");
+            assert!(
+                validate_encoded_target("wpa_eapol", malformed).is_err(),
+                "malformed WPA EAPOL target unexpectedly validated: {malformed}"
+            );
         }
 
         let parsed = parse_hashlist(&format!("wpa_eapol:{target}"), None).unwrap();
@@ -1696,24 +2044,33 @@ mod tests {
 
     #[test]
     fn shared_encoded_vectors_verify_in_hashlist_and_bruteforce_search() {
-        let fixture: serde_json::Value = serde_json::from_str(
-            include_str!("../../test-vectors/hash-digests.json")
-        ).expect("shared encoded vectors must be valid JSON");
-        let vectors = fixture["encoded"].as_array().expect("encoded vectors array");
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../test-vectors/hash-digests.json"))
+                .expect("shared encoded vectors must be valid JSON");
+        let vectors = fixture["encoded"]
+            .as_array()
+            .expect("encoded vectors array");
         assert_eq!(vectors.len(), 20);
 
         let mut lines = Vec::new();
-        let wrong_candidate = legacy_protocol_vectors()["wrong_candidate"].as_str().unwrap().to_string();
+        let wrong_candidate = legacy_protocol_vectors()["wrong_candidate"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let mut candidates = vec![wrong_candidate.clone()];
         for vector in vectors {
             let algorithm = vector["algorithm"].as_str().unwrap();
             let candidate = vector["password"].as_str().unwrap();
             let target = vector["target"].as_str().unwrap();
             validate_encoded_target(algorithm, target).unwrap();
-            assert!(verify_candidate(algorithm, candidate, target).unwrap(),
-                "known-answer candidate failed for {algorithm}");
-            assert!(!verify_candidate(algorithm, &wrong_candidate, target).unwrap(),
-                "negative candidate unexpectedly matched for {algorithm}");
+            assert!(
+                verify_candidate(algorithm, candidate, target).unwrap(),
+                "known-answer candidate failed for {algorithm}"
+            );
+            assert!(
+                !verify_candidate(algorithm, &wrong_candidate, target).unwrap(),
+                "negative candidate unexpectedly matched for {algorithm}"
+            );
             lines.push(format!("{algorithm}:{target}"));
             if !candidates.iter().any(|existing| existing == candidate) {
                 candidates.push(candidate.to_string());
@@ -1728,20 +2085,22 @@ mod tests {
 
         let brute_target =
             "$pbkdf2-sha256$1000$c2FsdDEyMzQ$tVddRfcOwEjsuYWuyTEC7YxEh82FYiGKDSKAGf1oy84";
-        let brute = search_bruteforce(
-            "pbkdf2_sha256", brute_target, "ab", 1, 1, 2,
-        ).unwrap();
+        let brute = search_bruteforce("pbkdf2_sha256", brute_target, "ab", 1, 1, 2).unwrap();
         assert_eq!(brute.matches.len(), 1);
         assert_eq!(brute.matches[0].candidate, "a");
-        assert!(search_bruteforce(
-            "pbkdf2_sha256", brute_target, "ab", 1, 7, 254,
-        ).is_err());
+        assert!(search_bruteforce("pbkdf2_sha256", brute_target, "ab", 1, 7, 254,).is_err());
     }
 
     #[test]
     fn pbkdf2_mcf_rejects_malformed_and_excessive_targets() {
-        assert_eq!(normalize_algorithm("pbkdf2-hmac-sha1").unwrap(), "pbkdf2_sha1");
-        assert_eq!(normalize_algorithm("pbkdf2-sha256").unwrap(), "pbkdf2_sha256");
+        assert_eq!(
+            normalize_algorithm("pbkdf2-hmac-sha1").unwrap(),
+            "pbkdf2_sha1"
+        );
+        assert_eq!(
+            normalize_algorithm("pbkdf2-sha256").unwrap(),
+            "pbkdf2_sha256"
+        );
         let malformed = [
             "$pbkdf2-sha256$0$c2FsdDEyMzQ$GtEehg/HYcOhgyfQAaRCNbcpvAvZKi0ukk4oC56jWcM",
             "$pbkdf2-sha256$1000001$c2FsdDEyMzQ$GtEehg/HYcOhgyfQAaRCNbcpvAvZKi0ukk4oC56jWcM",
@@ -1750,8 +2109,10 @@ mod tests {
             "$pbkdf2-sha256$1000$c2FsdDEyMzQ$short",
         ];
         for target in malformed {
-            assert!(validate_encoded_target("pbkdf2_sha256", target).is_err(),
-                "malformed PBKDF2 target unexpectedly validated: {target}");
+            assert!(
+                validate_encoded_target("pbkdf2_sha256", target).is_err(),
+                "malformed PBKDF2 target unexpectedly validated: {target}"
+            );
         }
     }
 
@@ -1796,7 +2157,11 @@ mod tests {
         assert!(!verify_md5crypt_candidate(wrong_candidate, target).unwrap());
         assert!(!verify_md5crypt_candidate(&"x".repeat(513), target).unwrap());
 
-        let words = vec![wrong_candidate.to_string(), password.to_string(), "later".to_string()];
+        let words = vec![
+            wrong_candidate.to_string(),
+            password.to_string(),
+            "later".to_string(),
+        ];
         let result = search_md5crypt_wordlist(target, &words).unwrap();
         assert_eq!(result.attempts, 2);
         assert_eq!(result.matches[0].candidate, password);
@@ -1813,8 +2178,10 @@ mod tests {
             "$1$bad*salt$qJH7.N4xYta3aEG/dfqo/0",
             "$1$salt$qJH7.N4xYta3aEG/dfqo/00",
         ] {
-            assert!(validate_md5crypt_target(malformed).is_err(),
-                "malformed MD5-crypt target unexpectedly validated: {malformed}");
+            assert!(
+                validate_md5crypt_target(malformed).is_err(),
+                "malformed MD5-crypt target unexpectedly validated: {malformed}"
+            );
         }
         let oversized = vec![password.to_string(); MAX_ADAPTIVE_CANDIDATES + 1];
         assert!(search_md5crypt_wordlist(target, &oversized).is_err());
@@ -1846,8 +2213,10 @@ mod tests {
             "$6$saltstring$5B8vYYiY.CVt1RlTTf8KbXBH3hsxY/GNooZaBBGWEc5",
             "$5$bad*salt$5B8vYYiY.CVt1RlTTf8KbXBH3hsxY/GNooZaBBGWEc5",
         ] {
-            assert!(validate_sha256crypt_target(malformed).is_err(),
-                "malformed SHA-256crypt target unexpectedly validated: {malformed}");
+            assert!(
+                validate_sha256crypt_target(malformed).is_err(),
+                "malformed SHA-256crypt target unexpectedly validated: {malformed}"
+            );
         }
     }
 
@@ -1858,8 +2227,14 @@ mod tests {
         let asrep = vectors["kerberos"]["asrep"].as_str().unwrap();
         let password = vectors["kerberos"]["password"].as_str().unwrap();
         let wrong_candidate = vectors["kerberos"]["wrong_candidate"].as_str().unwrap();
-        assert_eq!(normalize_algorithm("Kerberos 5 TGS-REP").unwrap(), "krb5tgs");
-        assert_eq!(normalize_algorithm("Kerberos 5 AS-REP").unwrap(), "krb5asrep");
+        assert_eq!(
+            normalize_algorithm("Kerberos 5 TGS-REP").unwrap(),
+            "krb5tgs"
+        );
+        assert_eq!(
+            normalize_algorithm("Kerberos 5 AS-REP").unwrap(),
+            "krb5asrep"
+        );
         validate_encoded_target("krb5tgs", tgs).unwrap();
         validate_encoded_target("krb5asrep", asrep).unwrap();
         assert!(verify_candidate("krb5tgs", password, tgs).unwrap());
@@ -1868,9 +2243,7 @@ mod tests {
         assert!(!verify_candidate("krb5asrep", wrong_candidate, asrep).unwrap());
         assert!(!verify_candidate("krb5tgs", &"x".repeat(513), tgs).unwrap());
 
-        let targets = parse_hashlist(
-            &format!("krb5tgs:{tgs}\nkrb5asrep:{asrep}"), None,
-        ).unwrap();
+        let targets = parse_hashlist(&format!("krb5tgs:{tgs}\nkrb5asrep:{asrep}"), None).unwrap();
         let words = vec![wrong_candidate.to_string(), password.to_string()];
         let result = search_hashlist(&targets, &words).unwrap();
         assert_eq!(result.matches.len(), 2);
@@ -1899,7 +2272,11 @@ mod tests {
         }
 
         let salted = fixture["salted"].as_array().expect("salted vectors array");
-        assert_eq!(salted.len(), 8, "all explicit salt-order variants must be covered");
+        assert_eq!(
+            salted.len(),
+            8,
+            "all explicit salt-order variants must be covered"
+        );
         for vector in salted {
             let algorithm = vector["algorithm"].as_str().expect("algorithm");
             let password = vector["password"].as_str().expect("password");
@@ -1912,8 +2289,14 @@ mod tests {
             );
         }
 
-        let adaptive = fixture["adaptive"].as_array().expect("adaptive vectors array");
-        assert_eq!(adaptive.len(), 6, "LM, PHPass, bcrypt, MD5-crypt, SHA-256crypt, and SHA-512crypt vectors must be covered");
+        let adaptive = fixture["adaptive"]
+            .as_array()
+            .expect("adaptive vectors array");
+        assert_eq!(
+            adaptive.len(),
+            6,
+            "LM, PHPass, bcrypt, MD5-crypt, SHA-256crypt, and SHA-512crypt vectors must be covered"
+        );
         for vector in adaptive {
             let algorithm = vector["algorithm"].as_str().expect("algorithm");
             let password = vector["password"].as_str().expect("password");
@@ -1927,18 +2310,28 @@ mod tests {
                 "sha512crypt" => verify_sha512crypt_candidate(password, target).unwrap(),
                 other => panic!("unexpected shared adaptive vector: {other}"),
             };
-            assert!(verified, "adaptive known-answer vector failed for {algorithm}");
+            assert!(
+                verified,
+                "adaptive known-answer vector failed for {algorithm}"
+            );
         }
 
-        let encoded = fixture["encoded"].as_array().expect("encoded MCF vectors array");
-        assert_eq!(encoded.len(), 20, "all shared Rust encoded candidate-search vectors must be covered");
+        let encoded = fixture["encoded"]
+            .as_array()
+            .expect("encoded MCF vectors array");
+        assert_eq!(
+            encoded.len(),
+            20,
+            "all shared Rust encoded candidate-search vectors must be covered"
+        );
         for vector in encoded {
             let algorithm = vector["algorithm"].as_str().expect("algorithm");
             let password = vector["password"].as_str().expect("password");
             let target = vector["target"].as_str().expect("target");
-            assert!(verify_candidate(algorithm, password, target).unwrap(),
-                "encoded candidate-search parity vector failed for {algorithm}");
+            assert!(
+                verify_candidate(algorithm, password, target).unwrap(),
+                "encoded candidate-search parity vector failed for {algorithm}"
+            );
         }
     }
-
 }

@@ -3,11 +3,21 @@ use anyhow::{anyhow, Result};
 use std::collections::HashSet;
 
 pub const RULES: &[&str] = &[
-    "capitalize", "upper", "lower", "leetspeak", "append-digits", "append-years",
+    "capitalize",
+    "upper",
+    "lower",
+    "leetspeak",
+    "append-digits",
+    "append-years",
 ];
 pub const MAX_MUTATED_CANDIDATES: usize = 250_000;
 const LEET: &[(char, char)] = &[
-    ('a', '4'), ('e', '3'), ('i', '1'), ('o', '0'), ('s', '5'), ('t', '7'),
+    ('a', '4'),
+    ('e', '3'),
+    ('i', '1'),
+    ('o', '0'),
+    ('s', '5'),
+    ('t', '7'),
 ];
 
 fn variants(word: &str, rule: &str) -> Vec<String> {
@@ -19,23 +29,45 @@ fn variants(word: &str, rule: &str) -> Vec<String> {
                 Some(first) => {
                     let mut value: String = first.to_uppercase().collect();
                     value.extend(chars.flat_map(char::to_lowercase));
-                    if value == word { Vec::new() } else { vec![value] }
+                    if value == word {
+                        Vec::new()
+                    } else {
+                        vec![value]
+                    }
                 }
             }
         }
         "upper" => {
             let value = word.to_uppercase();
-            if value == word { Vec::new() } else { vec![value] }
+            if value == word {
+                Vec::new()
+            } else {
+                vec![value]
+            }
         }
         "lower" => {
             let value = word.to_lowercase();
-            if value == word { Vec::new() } else { vec![value] }
+            if value == word {
+                Vec::new()
+            } else {
+                vec![value]
+            }
         }
         "leetspeak" => {
-            let value: String = word.chars().map(|ch| {
-                LEET.iter().find(|(from, _)| *from == ch).map(|(_, to)| *to).unwrap_or(ch)
-            }).collect();
-            if value == word { Vec::new() } else { vec![value] }
+            let value: String = word
+                .chars()
+                .map(|ch| {
+                    LEET.iter()
+                        .find(|(from, _)| *from == ch)
+                        .map(|(_, to)| *to)
+                        .unwrap_or(ch)
+                })
+                .collect();
+            if value == word {
+                Vec::new()
+            } else {
+                vec![value]
+            }
         }
         "append-digits" => (0..=99).map(|n| format!("{word}{n}")).collect(),
         "append-years" => (2000..=2030).map(|year| format!("{word}{year}")).collect(),
@@ -55,7 +87,9 @@ where
     S: AsRef<str>,
 {
     if !(1..=MAX_MUTATED_CANDIDATES).contains(&max_candidates) {
-        return Err(anyhow!("mutation candidate limit must be between 1 and {MAX_MUTATED_CANDIDATES}"));
+        return Err(anyhow!(
+            "mutation candidate limit must be between 1 and {MAX_MUTATED_CANDIDATES}"
+        ));
     }
     let mut selected = Vec::new();
     for rule in selected_rules {
@@ -87,7 +121,9 @@ where
 
     for word in words {
         let word = word.as_ref();
-        if word.is_empty() { continue; }
+        if word.is_empty() {
+            continue;
+        }
         add(word.to_string(), &mut output, &mut seen)?;
         for rule in &selected {
             for candidate in variants(word, rule) {
@@ -106,8 +142,10 @@ mod tests {
     fn mutations_match_python_rule_order_and_ranges() {
         let words = vec!["hash".to_string()];
         let rules = vec![
-            "capitalize".to_string(), "leetspeak".to_string(),
-            "append-digits".to_string(), "append-years".to_string(),
+            "capitalize".to_string(),
+            "leetspeak".to_string(),
+            "append-digits".to_string(),
+            "append-years".to_string(),
         ];
         let result = mutate_candidates(words, &rules, MAX_MUTATED_CANDIDATES).unwrap();
         assert_eq!(&result[..4], &["hash", "Hash", "h45h", "hash0"]);
@@ -119,7 +157,8 @@ mod tests {
 
     #[test]
     fn all_rules_are_deduplicated_in_first_seen_order() {
-        let result = mutate_candidates(vec!["HASH"], &["all".to_string()], MAX_MUTATED_CANDIDATES).unwrap();
+        let result =
+            mutate_candidates(vec!["HASH"], &["all".to_string()], MAX_MUTATED_CANDIDATES).unwrap();
         assert_eq!(result[0], "HASH");
         assert_eq!(result[1], "Hash");
         assert_eq!(result[2], "hash");

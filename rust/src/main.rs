@@ -4,19 +4,24 @@ mod server;
 use anyhow::{anyhow, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use hashcrypt_rs::{
-    digest_hex, identify_hash, parse_hashlist,
-    search_bruteforce, search_hashlist, search_salted_wordlist, search_bcrypt_wordlist, search_sha512crypt_wordlist, search_phpass_wordlist, search_lm_wordlist, HashTarget, DEFAULT_CANDIDATE_BUDGET,
-    MAX_CANDIDATE_BUDGET, FORMATS,
+    digest_hex, identify_hash, parse_hashlist, search_bcrypt_wordlist, search_bruteforce,
+    search_hashlist, search_lm_wordlist, search_phpass_wordlist, search_salted_wordlist,
+    search_sha512crypt_wordlist, HashTarget, DEFAULT_CANDIDATE_BUDGET, FORMATS,
+    MAX_CANDIDATE_BUDGET,
 };
 use rusqlite::Connection;
-use std::fs;
 use std::env;
+use std::fs;
 use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Parser)]
-#[command(name = "hashcrypt-rs", version, about = "Native Rust hash engine for HashCrypt")]
+#[command(
+    name = "hashcrypt-rs",
+    version,
+    about = "Native Rust hash engine for HashCrypt"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -39,9 +44,7 @@ enum Command {
         value: String,
     },
     /// Rank possible digest families by digest shape.
-    Identify {
-        value: String,
-    },
+    Identify { value: String },
     /// Search one target against a bounded UTF-8 wordlist.
     Crack {
         target: String,
@@ -50,7 +53,12 @@ enum Command {
         /// Explicit salt for supported pass+salt / salt+pass formats in dictionary or brute-force mode.
         #[arg(long)]
         salt: Option<String>,
-        #[arg(short, long, required_unless_present = "brute", conflicts_with = "brute")]
+        #[arg(
+            short,
+            long,
+            required_unless_present = "brute",
+            conflicts_with = "brute"
+        )]
         wordlist: Option<PathBuf>,
         /// Optional brute-force charset. Use --lengths MIN MAX to bound its keyspace.
         #[arg(short = 'b', long)]
@@ -229,9 +237,8 @@ fn print_history(rows: &[db::AuditRow], include_plaintext: bool) {
 }
 
 fn formula_safe(value: &str) -> String {
-    let probe = value.trim_start_matches(|character: char| {
-        character.is_whitespace() || character.is_control()
-    });
+    let probe = value
+        .trim_start_matches(|character: char| character.is_whitespace() || character.is_control());
     if matches!(probe.chars().next(), Some('=' | '+' | '-' | '@')) {
         format!("'{value}")
     } else {
@@ -254,14 +261,27 @@ fn export_history(
                 }
             }
             serde_json::to_string_pretty(&safe_rows)? + "\n"
-        },
+        }
         ExportFormat::Csv => {
             let mut writer = csv::Writer::from_writer(Vec::new());
             writer.write_record([
-                "id", "ts_utc", "hash_algo", "target_hash", "method", "found",
-                "plaintext", "plaintext_encrypted", "attempts", "total_candidates",
-                "elapsed_sec", "rate_hps", "workers", "engine", "wordlist",
-                "salt_used", "user_note",
+                "id",
+                "ts_utc",
+                "hash_algo",
+                "target_hash",
+                "method",
+                "found",
+                "plaintext",
+                "plaintext_encrypted",
+                "attempts",
+                "total_candidates",
+                "elapsed_sec",
+                "rate_hps",
+                "workers",
+                "engine",
+                "wordlist",
+                "salt_used",
+                "user_note",
             ])?;
             for row in rows {
                 writer.write_record([
@@ -270,9 +290,16 @@ fn export_history(
                     formula_safe(&row.hash_algo),
                     formula_safe(&row.target_hash),
                     formula_safe(&row.method),
-                    if row.found { "recovered".to_string() } else { "failed".to_string() },
+                    if row.found {
+                        "recovered".to_string()
+                    } else {
+                        "failed".to_string()
+                    },
                     if include_plaintext {
-                        row.plaintext.as_deref().map(formula_safe).unwrap_or_default()
+                        row.plaintext
+                            .as_deref()
+                            .map(formula_safe)
+                            .unwrap_or_default()
                     } else {
                         String::new()
                     },
@@ -283,9 +310,18 @@ fn export_history(
                     row.rate_hps.to_string(),
                     row.workers.to_string(),
                     formula_safe(&row.engine),
-                    row.wordlist.as_deref().map(formula_safe).unwrap_or_default(),
-                    row.salt_used.as_deref().map(formula_safe).unwrap_or_default(),
-                    row.user_note.as_deref().map(formula_safe).unwrap_or_default(),
+                    row.wordlist
+                        .as_deref()
+                        .map(formula_safe)
+                        .unwrap_or_default(),
+                    row.salt_used
+                        .as_deref()
+                        .map(formula_safe)
+                        .unwrap_or_default(),
+                    row.user_note
+                        .as_deref()
+                        .map(formula_safe)
+                        .unwrap_or_default(),
                 ])?;
             }
             String::from_utf8(writer.into_inner()?)?
@@ -314,19 +350,28 @@ fn execute_bruteforce(
         return Err(anyhow!("--lengths requires MIN and MAX"));
     }
     let result = search_bruteforce(
-        algorithm, target, charset, lengths[0], lengths[1], candidate_budget,
+        algorithm,
+        target,
+        charset,
+        lengths[0],
+        lengths[1],
+        candidate_budget,
     )?;
     let canonical = hashcrypt_rs::normalize_algorithm(algorithm)?;
     let parsed_target = parse_hashlist(&format!("{canonical}:{target}"), None)?
-        .into_iter().next().ok_or_else(|| anyhow!("invalid target"))?;
-    let (target_hash, salt_used) = if canonical.ends_with("_pass_salt")
-        || canonical.ends_with("_salt_pass") {
-        let (salt, digest) = parsed_target.target.split_once(':')
-            .ok_or_else(|| anyhow!("salted target must use salt:digest syntax"))?;
-        (digest.to_string(), Some(salt.to_string()))
-    } else {
-        (parsed_target.target.clone(), None)
-    };
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow!("invalid target"))?;
+    let (target_hash, salt_used) =
+        if canonical.ends_with("_pass_salt") || canonical.ends_with("_salt_pass") {
+            let (salt, digest) = parsed_target
+                .target
+                .split_once(':')
+                .ok_or_else(|| anyhow!("salted target must use salt:digest syntax"))?;
+            (digest.to_string(), Some(salt.to_string()))
+        } else {
+            (parsed_target.target.clone(), None)
+        };
     let passphrase = if encrypt_plaintext && !result.matches.is_empty() {
         Some(encryption_passphrase()?)
     } else {
@@ -352,7 +397,10 @@ fn execute_bruteforce(
     if let Some(item) = recovered {
         println!(
             "[recovered] {}:{} -> {} (candidate #{})",
-            item.algorithm, target_hash, item.candidate, item.candidate_index + 1
+            item.algorithm,
+            target_hash,
+            item.candidate,
+            item.candidate_index + 1
         );
     } else {
         println!("[not recovered] {}:{}", canonical, target_hash);
@@ -377,7 +425,9 @@ fn execute_search(
     let mut words = read_wordlist(wordlist_path)?;
     if !rules.is_empty() {
         words = hashcrypt_rs::mutations::mutate_candidates(
-            words.iter(), rules, hashcrypt_rs::mutations::MAX_MUTATED_CANDIDATES,
+            words.iter(),
+            rules,
+            hashcrypt_rs::mutations::MAX_MUTATED_CANDIDATES,
         )?;
     }
     let result = search_hashlist(&targets, &words)?;
@@ -396,13 +446,16 @@ fn execute_search(
     )?;
 
     for target in &targets {
-        let recovered = result.matches.iter().any(|item| {
-            item.algorithm == target.algorithm && item.target == target.target
-        });
-        let salted = target.algorithm.ends_with("_pass_salt")
-            || target.algorithm.ends_with("_salt_pass");
+        let recovered = result
+            .matches
+            .iter()
+            .any(|item| item.algorithm == target.algorithm && item.target == target.target);
+        let salted =
+            target.algorithm.ends_with("_pass_salt") || target.algorithm.ends_with("_salt_pass");
         let (target_hash, salt_used) = if salted {
-            let (salt, digest) = target.target.split_once(':')
+            let (salt, digest) = target
+                .target
+                .split_once(':')
                 .ok_or_else(|| anyhow!("invalid salted hashlist target"))?;
             (digest, Some(salt))
         } else {
@@ -419,7 +472,9 @@ fn execute_search(
             result.elapsed_ms as f64 / 1000.0,
             result.rate_hps,
             Some(&wordlist_text),
-            result.matches.iter()
+            result
+                .matches
+                .iter()
                 .find(|item| item.algorithm == target.algorithm && item.target == target.target)
                 .map(|item| item.candidate.as_str()),
             passphrase.as_deref(),
@@ -428,12 +483,15 @@ fn execute_search(
     }
 
     for item in &result.matches {
-        let display_target = if item.algorithm.ends_with("_pass_salt")
-            || item.algorithm.ends_with("_salt_pass") {
-            item.target.split_once(':').map(|(_, digest)| digest).unwrap_or(&item.target)
-        } else {
-            item.target.as_str()
-        };
+        let display_target =
+            if item.algorithm.ends_with("_pass_salt") || item.algorithm.ends_with("_salt_pass") {
+                item.target
+                    .split_once(':')
+                    .map(|(_, digest)| digest)
+                    .unwrap_or(&item.target)
+            } else {
+                item.target.as_str()
+            };
         println!(
             "[recovered] {}:{} -> {} (candidate #{})",
             item.algorithm,
@@ -469,23 +527,42 @@ fn execute_bcrypt_search(
     let wordlist_text = wordlist_path.to_string_lossy().to_string();
     let connection = open_audit(database_path)?;
     db::log_wordlist(
-        &connection, &wordlist_text, words.len(), fs::metadata(wordlist_path)?.len(),
+        &connection,
+        &wordlist_text,
+        words.len(),
+        fs::metadata(wordlist_path)?.len(),
     )?;
     let recovered = result.matches.first();
     db::log_audit(
-        &connection, "bcrypt", target, "bcrypt-dictionary", recovered.is_some(),
-        result.attempts, result.total_candidates, result.elapsed_ms as f64 / 1000.0,
-        result.rate_hps, Some(&wordlist_text), recovered.map(|item| item.candidate.as_str()),
-        passphrase.as_deref(), None,
+        &connection,
+        "bcrypt",
+        target,
+        "bcrypt-dictionary",
+        recovered.is_some(),
+        result.attempts,
+        result.total_candidates,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps,
+        Some(&wordlist_text),
+        recovered.map(|item| item.candidate.as_str()),
+        passphrase.as_deref(),
+        None,
     )?;
     if let Some(item) = recovered {
-        println!("[recovered] bcrypt:{} -> {} (candidate #{})", target, item.candidate, item.candidate_index + 1);
+        println!(
+            "[recovered] bcrypt:{} -> {} (candidate #{})",
+            target,
+            item.candidate,
+            item.candidate_index + 1
+        );
     } else {
         println!("[not recovered] bcrypt:{}", target);
     }
     println!(
         "{} candidates checked in {:.3}s ({:.1} candidates/s)",
-        result.attempts, result.elapsed_ms as f64 / 1000.0, result.rate_hps
+        result.attempts,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps
     );
     Ok(())
 }
@@ -505,23 +582,42 @@ fn execute_sha512crypt_search(
     let wordlist_text = wordlist_path.to_string_lossy().to_string();
     let connection = open_audit(database_path)?;
     db::log_wordlist(
-        &connection, &wordlist_text, words.len(), fs::metadata(wordlist_path)?.len(),
+        &connection,
+        &wordlist_text,
+        words.len(),
+        fs::metadata(wordlist_path)?.len(),
     )?;
     let recovered = result.matches.first();
     db::log_audit(
-        &connection, "sha512crypt", target, "sha512crypt-dictionary", recovered.is_some(),
-        result.attempts, result.total_candidates, result.elapsed_ms as f64 / 1000.0,
-        result.rate_hps, Some(&wordlist_text), recovered.map(|item| item.candidate.as_str()),
-        passphrase.as_deref(), None,
+        &connection,
+        "sha512crypt",
+        target,
+        "sha512crypt-dictionary",
+        recovered.is_some(),
+        result.attempts,
+        result.total_candidates,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps,
+        Some(&wordlist_text),
+        recovered.map(|item| item.candidate.as_str()),
+        passphrase.as_deref(),
+        None,
     )?;
     if let Some(item) = recovered {
-        println!("[recovered] sha512crypt:{} -> {} (candidate #{})", target, item.candidate, item.candidate_index + 1);
+        println!(
+            "[recovered] sha512crypt:{} -> {} (candidate #{})",
+            target,
+            item.candidate,
+            item.candidate_index + 1
+        );
     } else {
         println!("[not recovered] sha512crypt:{}", target);
     }
     println!(
         "{} candidates checked in {:.3}s ({:.1} candidates/s)",
-        result.attempts, result.elapsed_ms as f64 / 1000.0, result.rate_hps
+        result.attempts,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps
     );
     Ok(())
 }
@@ -542,23 +638,42 @@ fn execute_phpass_search(
     let wordlist_text = wordlist_path.to_string_lossy().to_string();
     let connection = open_audit(database_path)?;
     db::log_wordlist(
-        &connection, &wordlist_text, words.len(), fs::metadata(wordlist_path)?.len(),
+        &connection,
+        &wordlist_text,
+        words.len(),
+        fs::metadata(wordlist_path)?.len(),
     )?;
     let recovered = result.matches.first();
     db::log_audit(
-        &connection, "phpass", target, "phpass-dictionary", recovered.is_some(),
-        result.attempts, result.total_candidates, result.elapsed_ms as f64 / 1000.0,
-        result.rate_hps, Some(&wordlist_text), recovered.map(|item| item.candidate.as_str()),
-        passphrase.as_deref(), None,
+        &connection,
+        "phpass",
+        target,
+        "phpass-dictionary",
+        recovered.is_some(),
+        result.attempts,
+        result.total_candidates,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps,
+        Some(&wordlist_text),
+        recovered.map(|item| item.candidate.as_str()),
+        passphrase.as_deref(),
+        None,
     )?;
     if let Some(item) = recovered {
-        println!("[recovered] phpass:{} -> {} (candidate #{})", target, item.candidate, item.candidate_index + 1);
+        println!(
+            "[recovered] phpass:{} -> {} (candidate #{})",
+            target,
+            item.candidate,
+            item.candidate_index + 1
+        );
     } else {
         println!("[not recovered] phpass:{}", target);
     }
     println!(
         "{} candidates checked in {:.3}s ({:.1} candidates/s)",
-        result.attempts, result.elapsed_ms as f64 / 1000.0, result.rate_hps
+        result.attempts,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps
     );
     Ok(())
 }
@@ -579,23 +694,42 @@ fn execute_lm_search(
     let wordlist_text = wordlist_path.to_string_lossy().to_string();
     let connection = open_audit(database_path)?;
     db::log_wordlist(
-        &connection, &wordlist_text, words.len(), fs::metadata(wordlist_path)?.len(),
+        &connection,
+        &wordlist_text,
+        words.len(),
+        fs::metadata(wordlist_path)?.len(),
     )?;
     let recovered = result.matches.first();
     db::log_audit(
-        &connection, "lm", target, "lm-dictionary", recovered.is_some(),
-        result.attempts, result.total_candidates, result.elapsed_ms as f64 / 1000.0,
-        result.rate_hps, Some(&wordlist_text), recovered.map(|item| item.candidate.as_str()),
-        passphrase.as_deref(), None,
+        &connection,
+        "lm",
+        target,
+        "lm-dictionary",
+        recovered.is_some(),
+        result.attempts,
+        result.total_candidates,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps,
+        Some(&wordlist_text),
+        recovered.map(|item| item.candidate.as_str()),
+        passphrase.as_deref(),
+        None,
     )?;
     if let Some(item) = recovered {
-        println!("[recovered] lm:{} -> {} (candidate #{})", target, item.candidate, item.candidate_index + 1);
+        println!(
+            "[recovered] lm:{} -> {} (candidate #{})",
+            target,
+            item.candidate,
+            item.candidate_index + 1
+        );
     } else {
         println!("[not recovered] lm:{}", target);
     }
     println!(
         "{} candidates checked in {:.3}s ({:.1} candidates/s)",
-        result.attempts, result.elapsed_ms as f64 / 1000.0, result.rate_hps
+        result.attempts,
+        result.elapsed_ms as f64 / 1000.0,
+        result.rate_hps
     );
     Ok(())
 }
@@ -613,7 +747,9 @@ fn execute_salted_search(
     }
     let canonical = hashcrypt_rs::normalize_algorithm(algorithm)?;
     if !(canonical.ends_with("_pass_salt") || canonical.ends_with("_salt_pass")) {
-        return Err(anyhow!("--salt is only valid with a supported salted format"));
+        return Err(anyhow!(
+            "--salt is only valid with a supported salted format"
+        ));
     }
     let words = read_wordlist(wordlist_path)?;
     let result = search_salted_wordlist(canonical, target, salt, &words)?;
@@ -647,7 +783,13 @@ fn execute_salted_search(
         Some(salt),
     )?;
     if let Some(item) = recovered {
-        println!("[recovered] {}:{} -> {} (candidate #{})", item.algorithm, item.target, item.candidate, item.candidate_index + 1);
+        println!(
+            "[recovered] {}:{} -> {} (candidate #{})",
+            item.algorithm,
+            item.target,
+            item.candidate,
+            item.candidate_index + 1
+        );
     } else {
         println!("[not recovered] {}:{}", canonical, target);
     }
@@ -680,22 +822,38 @@ async fn run() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&identify_hash(&value))?);
         }
         Command::Crack {
-            target, algo, wordlist, brute, salt, lengths, max_candidates, rules,
-            db: db_path, encrypt_plaintext,
+            target,
+            algo,
+            wordlist,
+            brute,
+            salt,
+            lengths,
+            max_candidates,
+            rules,
+            db: db_path,
+            encrypt_plaintext,
         } => {
             if max_candidates == 0 || max_candidates > MAX_CANDIDATE_BUDGET {
                 return Err(anyhow!("candidate budget must be between 1 and 10,000,000"));
             }
             if !rules.is_empty() {
                 let normalized = hashcrypt_rs::normalize_algorithm(&algo).ok();
-                let salted = normalized.map(|name| {
-                    name.ends_with("_pass_salt") || name.ends_with("_salt_pass")
-                }).unwrap_or(false);
-                let adaptive = ["bcrypt", "md5crypt", "sha256crypt", "sha512crypt", "phpass", "lm"]
-                    .iter().any(|name| algo.eq_ignore_ascii_case(name));
-                let encoded = normalized.map(|name| {
-                    hashcrypt_rs::ENCODED_FORMATS.contains(&name)
-                }).unwrap_or(false);
+                let salted = normalized
+                    .map(|name| name.ends_with("_pass_salt") || name.ends_with("_salt_pass"))
+                    .unwrap_or(false);
+                let adaptive = [
+                    "bcrypt",
+                    "md5crypt",
+                    "sha256crypt",
+                    "sha512crypt",
+                    "phpass",
+                    "lm",
+                ]
+                .iter()
+                .any(|name| algo.eq_ignore_ascii_case(name));
+                let encoded = normalized
+                    .map(|name| hashcrypt_rs::ENCODED_FORMATS.contains(&name))
+                    .unwrap_or(false);
                 if brute.is_some() || salted || adaptive || encoded {
                     return Err(anyhow!(
                         "--rules is supported only for digest dictionary and hashlist searches"
@@ -704,78 +862,109 @@ async fn run() -> Result<()> {
             }
             if algo.eq_ignore_ascii_case("bcrypt") && brute.is_none() {
                 if brute.is_some() {
-                    return Err(anyhow!("bcrypt currently supports bounded dictionary search only"));
+                    return Err(anyhow!(
+                        "bcrypt currently supports bounded dictionary search only"
+                    ));
                 }
                 if salt.is_some() {
                     return Err(anyhow!("--salt is not valid for bcrypt"));
                 }
                 let wordlist = wordlist.ok_or_else(|| anyhow!("bcrypt requires --wordlist"))?;
-                execute_bcrypt_search(
-                    &target, &wordlist, db_path.as_deref(), encrypt_plaintext,
-                )?;
+                execute_bcrypt_search(&target, &wordlist, db_path.as_deref(), encrypt_plaintext)?;
             } else if algo.eq_ignore_ascii_case("sha512crypt") && brute.is_none() {
                 if brute.is_some() {
-                    return Err(anyhow!("sha512crypt currently supports bounded dictionary search only"));
+                    return Err(anyhow!(
+                        "sha512crypt currently supports bounded dictionary search only"
+                    ));
                 }
                 if salt.is_some() {
                     return Err(anyhow!("--salt is not valid for sha512crypt"));
                 }
-                let wordlist = wordlist.ok_or_else(|| anyhow!("sha512crypt requires --wordlist"))?;
+                let wordlist =
+                    wordlist.ok_or_else(|| anyhow!("sha512crypt requires --wordlist"))?;
                 execute_sha512crypt_search(
-                    &target, &wordlist, db_path.as_deref(), encrypt_plaintext,
+                    &target,
+                    &wordlist,
+                    db_path.as_deref(),
+                    encrypt_plaintext,
                 )?;
             } else if algo.eq_ignore_ascii_case("phpass") && brute.is_none() {
                 if brute.is_some() {
-                    return Err(anyhow!("phpass currently supports bounded dictionary search only"));
+                    return Err(anyhow!(
+                        "phpass currently supports bounded dictionary search only"
+                    ));
                 }
                 if salt.is_some() {
                     return Err(anyhow!("--salt is not valid for phpass"));
                 }
                 let wordlist = wordlist.ok_or_else(|| anyhow!("phpass requires --wordlist"))?;
-                execute_phpass_search(
-                    &target, &wordlist, db_path.as_deref(), encrypt_plaintext,
-                )?;
+                execute_phpass_search(&target, &wordlist, db_path.as_deref(), encrypt_plaintext)?;
             } else if algo.eq_ignore_ascii_case("lm") && brute.is_none() {
                 if brute.is_some() {
-                    return Err(anyhow!("LM currently supports bounded dictionary search only"));
+                    return Err(anyhow!(
+                        "LM currently supports bounded dictionary search only"
+                    ));
                 }
                 if salt.is_some() {
                     return Err(anyhow!("--salt is not valid for LM"));
                 }
                 let wordlist = wordlist.ok_or_else(|| anyhow!("LM requires --wordlist"))?;
-                execute_lm_search(
-                    &target, &wordlist, db_path.as_deref(), encrypt_plaintext,
-                )?;
+                execute_lm_search(&target, &wordlist, db_path.as_deref(), encrypt_plaintext)?;
             } else if let Some(charset) = brute {
                 let normalized = hashcrypt_rs::normalize_algorithm(&algo)?;
-                let salted_format = normalized.ends_with("_pass_salt")
-                    || normalized.ends_with("_salt_pass");
+                let salted_format =
+                    normalized.ends_with("_pass_salt") || normalized.ends_with("_salt_pass");
                 let target_for_search = match (salted_format, salt.as_deref()) {
                     (true, Some(salt_value)) => format!("{salt_value}:{target}"),
-                    (true, None) => return Err(anyhow!("--salt is required for this salted format")),
-                    (false, Some(_)) => return Err(anyhow!("--salt is only valid for supported salted formats")),
+                    (true, None) => {
+                        return Err(anyhow!("--salt is required for this salted format"))
+                    }
+                    (false, Some(_)) => {
+                        return Err(anyhow!("--salt is only valid for supported salted formats"))
+                    }
                     (false, None) => target.clone(),
                 };
                 execute_bruteforce(
-                    normalized, &target_for_search, &charset, &lengths, max_candidates,
-                    db_path.as_deref(), encrypt_plaintext,
+                    normalized,
+                    &target_for_search,
+                    &charset,
+                    &lengths,
+                    max_candidates,
+                    db_path.as_deref(),
+                    encrypt_plaintext,
                 )?;
             } else if let Some(wordlist) = wordlist {
                 let normalized = hashcrypt_rs::normalize_algorithm(&algo)?;
-                let salted_format = normalized.ends_with("_pass_salt") || normalized.ends_with("_salt_pass");
+                let salted_format =
+                    normalized.ends_with("_pass_salt") || normalized.ends_with("_salt_pass");
                 match (salted_format, salt.as_deref()) {
                     (true, Some(salt_value)) => execute_salted_search(
-                        normalized, &target, salt_value, &wordlist,
-                        db_path.as_deref(), encrypt_plaintext,
+                        normalized,
+                        &target,
+                        salt_value,
+                        &wordlist,
+                        db_path.as_deref(),
+                        encrypt_plaintext,
                     )?,
-                    (true, None) => return Err(anyhow!("--salt is required for this salted format")),
-                    (false, Some(_)) => return Err(anyhow!("--salt is only valid for supported salted formats")),
+                    (true, None) => {
+                        return Err(anyhow!("--salt is required for this salted format"))
+                    }
+                    (false, Some(_)) => {
+                        return Err(anyhow!("--salt is only valid for supported salted formats"))
+                    }
                     (false, None) => {
                         let targets = parse_hashlist(&format!("{normalized}:{target}"), None)?;
                         execute_search(
-                            targets, &wordlist, db_path.as_deref(),
-                            if rules.is_empty() { "dictionary" } else { "dictionary-mutation" },
-                            encrypt_plaintext, &rules,
+                            targets,
+                            &wordlist,
+                            db_path.as_deref(),
+                            if rules.is_empty() {
+                                "dictionary"
+                            } else {
+                                "dictionary-mutation"
+                            },
+                            encrypt_plaintext,
+                            &rules,
                         )?;
                     }
                 }
@@ -783,28 +972,50 @@ async fn run() -> Result<()> {
                 return Err(anyhow!("provide --wordlist or --brute"));
             }
         }
-        Command::Hashlist { file, wordlist, algo, db: db_path, encrypt_plaintext, rules } => {
+        Command::Hashlist {
+            file,
+            wordlist,
+            algo,
+            db: db_path,
+            encrypt_plaintext,
+            rules,
+        } => {
             if fs::metadata(&file)?.len() > 10 * 1024 * 1024 {
                 return Err(anyhow!("hashlist exceeds the 10 MiB size limit"));
             }
             let raw = fs::read_to_string(&file)
                 .with_context(|| format!("could not read hashlist: {}", file.display()))?;
             let targets = parse_hashlist(&raw, algo.as_deref())?;
-            if !rules.is_empty() && targets.iter().any(|target| {
-                target.algorithm.ends_with("_pass_salt")
-                    || target.algorithm.ends_with("_salt_pass")
-                    || hashcrypt_rs::ADAPTIVE_FORMATS.contains(&target.algorithm.as_str())
-                    || hashcrypt_rs::ENCODED_FORMATS.contains(&target.algorithm.as_str())
-            }) {
-                return Err(anyhow!("--rules is not supported with salted, adaptive, or encoded hashlist targets"));
+            if !rules.is_empty()
+                && targets.iter().any(|target| {
+                    target.algorithm.ends_with("_pass_salt")
+                        || target.algorithm.ends_with("_salt_pass")
+                        || hashcrypt_rs::ADAPTIVE_FORMATS.contains(&target.algorithm.as_str())
+                        || hashcrypt_rs::ENCODED_FORMATS.contains(&target.algorithm.as_str())
+                })
+            {
+                return Err(anyhow!(
+                    "--rules is not supported with salted, adaptive, or encoded hashlist targets"
+                ));
             }
             execute_search(
-                targets, &wordlist, db_path.as_deref(),
-                if rules.is_empty() { "hashlist" } else { "hashlist-mutation" },
-                encrypt_plaintext, &rules,
+                targets,
+                &wordlist,
+                db_path.as_deref(),
+                if rules.is_empty() {
+                    "hashlist"
+                } else {
+                    "hashlist-mutation"
+                },
+                encrypt_plaintext,
+                &rules,
             )?;
         }
-        Command::History { limit, db: db_path, decrypt_plaintext } => {
+        Command::History {
+            limit,
+            db: db_path,
+            decrypt_plaintext,
+        } => {
             let connection = open_audit(db_path.as_deref())?;
             if decrypt_plaintext {
                 let passphrase = encryption_passphrase()?;
@@ -816,7 +1027,10 @@ async fn run() -> Result<()> {
         }
         Command::Stats { db: db_path } => {
             let connection = open_audit(db_path.as_deref())?;
-            println!("{}", serde_json::to_string_pretty(&db::stats(&connection)?)?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&db::stats(&connection)?)?
+            );
         }
         Command::ClearHistory { db: db_path } => {
             let connection = open_audit(db_path.as_deref())?;
@@ -824,11 +1038,21 @@ async fn run() -> Result<()> {
             println!("Deleted {sessions} audit session(s) and {wordlists} wordlist record(s).");
         }
         Command::Export {
-            format, output, limit, db: db_path, include_plaintext, decrypt_plaintext,
-            algo, status, query, from_date, to_date,
+            format,
+            output,
+            limit,
+            db: db_path,
+            include_plaintext,
+            decrypt_plaintext,
+            algo,
+            status,
+            query,
+            from_date,
+            to_date,
         } => {
             let connection = open_audit(db_path.as_deref())?;
-            let normalized_algo = algo.as_deref()
+            let normalized_algo = algo
+                .as_deref()
                 .map(hashcrypt_rs::normalize_algorithm)
                 .transpose()?;
             let filters = db::HistoryFilters {
@@ -845,7 +1069,9 @@ async fn run() -> Result<()> {
                 db::history_filtered(&connection, limit, filters)?
             };
             export_history(
-                &rows, format, output.as_deref(),
+                &rows,
+                format,
+                output.as_deref(),
                 include_plaintext || decrypt_plaintext,
             )?;
         }
@@ -866,7 +1092,6 @@ async fn run() -> Result<()> {
     Ok(())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -877,8 +1102,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let db_path = directory.path().join("python-audit.db");
         let connection = db::open(Some(&db_path)).unwrap();
-        connection.execute(
-            r#"INSERT INTO crack_sessions
+        connection
+            .execute(
+                r#"INSERT INTO crack_sessions
                (ts_utc, hash_algo, target_hash, method, found, plaintext,
                 plaintext_encrypted, attempts, total_candidates, elapsed_sec,
                 rate_hps, workers, engine, wordlist, salt_used, user_note)
@@ -886,8 +1112,9 @@ mod tests {
                        '5f4dcc3b5aa765d61d8327deb882cf99', 'dictionary', 1,
                        'sensitive-from-python', NULL, 4, 4, 0.1, 40.0,
                        1, 'sequential', NULL, NULL, '=1+1')"#,
-            [],
-        ).unwrap();
+                [],
+            )
+            .unwrap();
         let rows = db::history(&connection, Some(10)).unwrap();
 
         let redacted_path = directory.path().join("redacted.json");

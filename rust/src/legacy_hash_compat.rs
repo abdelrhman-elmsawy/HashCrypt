@@ -12,9 +12,9 @@
 //! these functions to protect newly created credentials or application data.
 
 use anyhow::{anyhow, Result};
-use hmac::{Hmac, Mac};
 use blake2::{Blake2b512, Blake2s256};
 use digest::Digest;
+use hmac::{Hmac, Mac};
 use md4::Md4;
 use md5::Md5;
 use ripemd::Ripemd160;
@@ -29,16 +29,16 @@ type HmacSha1 = Hmac<Sha1>;
 
 /// HMAC-MD5 used only to verify legacy NetNTLMv2 challenge-response captures.
 pub fn hmac_md5(key: &[u8], value: &[u8]) -> Result<Vec<u8>> {
-    let mut mac = <HmacMd5 as Mac>::new_from_slice(key)
-        .map_err(|_| anyhow!("invalid HMAC-MD5 key"))?;
+    let mut mac =
+        <HmacMd5 as Mac>::new_from_slice(key).map_err(|_| anyhow!("invalid HMAC-MD5 key"))?;
     mac.update(value);
     Ok(mac.finalize().into_bytes().to_vec())
 }
 
 /// HMAC-SHA1 used only to verify legacy WPA PMKID capture records.
 pub fn hmac_sha1(key: &[u8], value: &[u8]) -> Result<Vec<u8>> {
-    let mut mac = <HmacSha1 as Mac>::new_from_slice(key)
-        .map_err(|_| anyhow!("invalid HMAC-SHA1 key"))?;
+    let mut mac =
+        <HmacSha1 as Mac>::new_from_slice(key).map_err(|_| anyhow!("invalid HMAC-SHA1 key"))?;
     mac.update(value);
     Ok(mac.finalize().into_bytes().to_vec())
 }
@@ -92,12 +92,13 @@ fn lm_des_key(key: &[u8; 7]) -> [u8; 8] {
     ]
 }
 
-
 /// Compute a NetNTLMv1 24-byte challenge response from a 16-byte NT hash.
 /// This compatibility-only DES operation is for authorized offline verification.
 pub(crate) fn netntlmv1_response(nt_hash: &[u8], challenge_data: &[u8]) -> Result<Vec<u8>> {
     if nt_hash.len() != 16 || !matches!(challenge_data.len(), 8 | 16) {
-        return Err(anyhow!("NetNTLMv1 requires a 16-byte NT hash and an 8- or 16-byte challenge"));
+        return Err(anyhow!(
+            "NetNTLMv1 requires a 16-byte NT hash and an 8- or 16-byte challenge"
+        ));
     }
     let mut challenge = [0u8; 8];
     if challenge_data.len() == 8 {
@@ -128,11 +129,9 @@ pub(crate) fn netntlmv1_response(nt_hash: &[u8], challenge_data: &[u8]) -> Resul
 /// Compute the legacy LM hash using Passlib-compatible uppercase then CP437 encoding.
 pub fn compute_lm_hash(password: &str) -> Result<String> {
     let uppercase = password.to_uppercase();
-    let encoded = oem_cp::encode_string_checked(
-        &uppercase,
-        &oem_cp::code_table::ENCODING_TABLE_CP437,
-    )
-    .ok_or_else(|| anyhow!("LM password contains characters not representable in CP437"))?;
+    let encoded =
+        oem_cp::encode_string_checked(&uppercase, &oem_cp::code_table::ENCODING_TABLE_CP437)
+            .ok_or_else(|| anyhow!("LM password contains characters not representable in CP437"))?;
 
     let mut padded = [0u8; 14];
     let length = encoded.len().min(14);
@@ -146,8 +145,8 @@ pub fn compute_lm_hash(password: &str) -> Result<String> {
         // LM is a legacy password-hash format; DES is required only to reproduce its
         // historical digest for offline compatibility verification.
         // codeql[rust/weak-cryptographic-algorithm]
-        let cipher = Des::new_from_slice(&key)
-            .map_err(|error| anyhow!("invalid LM DES key: {error}"))?;
+        let cipher =
+            Des::new_from_slice(&key).map_err(|error| anyhow!("invalid LM DES key: {error}"))?;
         let mut block = GenericArray::clone_from_slice(&magic);
         cipher.encrypt_block(&mut block);
         digest[index * 8..(index + 1) * 8].copy_from_slice(&block);
