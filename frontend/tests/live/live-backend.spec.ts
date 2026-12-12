@@ -286,8 +286,13 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   const exportResponsePromise = page.waitForResponse((response) =>
     response.url().includes("/api/v1/history/export") && response.status() === 200
   );
+  const jsonDownloadPromise = page.waitForEvent("download");
   await history.getByRole("button", { name: "Export JSON" }).click();
-  const exportResponse = await exportResponsePromise;
+  const [exportResponse, jsonDownload] = await Promise.all([
+    exportResponsePromise,
+    jsonDownloadPromise
+  ]);
+  expect(jsonDownload.suggestedFilename()).toMatch(/\.json$/);
   const exported = await exportResponse.text();
   if (expectedPlaintext) expect(exported).toContain(expectedPlaintext);
   else expect(exported).not.toContain("dragon");
@@ -339,8 +344,13 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   const emptyJsonResponsePromise = page.waitForResponse((response) =>
     response.url().includes("/api/v1/history/export") && response.status() === 200
   );
+  const emptyJsonDownloadPromise = page.waitForEvent("download");
   await history.getByRole("button", { name: "Export JSON" }).click();
-  const emptyJsonResponse = await emptyJsonResponsePromise;
+  const [emptyJsonResponse, emptyJsonDownload] = await Promise.all([
+    emptyJsonResponsePromise,
+    emptyJsonDownloadPromise
+  ]);
+  expect(emptyJsonDownload.suggestedFilename()).toMatch(/\.json$/);
   const emptyJson = await emptyJsonResponse.json();
   expect(emptyJson.count).toBe(0);
   expect(emptyJson.history).toEqual([]);
