@@ -91,17 +91,19 @@ where
             "mutation candidate limit must be between 1 and {MAX_MUTATED_CANDIDATES}"
         ));
     }
-    let mut selected = Vec::new();
     for rule in selected_rules {
-        if rule == "all" {
-            selected = RULES.iter().map(|rule| (*rule).to_string()).collect();
-            break;
-        }
-        if !RULES.contains(&rule.as_str()) {
+        if rule != "all" && !RULES.contains(&rule.as_str()) {
             return Err(anyhow!("unknown mutation rule: {rule}"));
         }
-        if !selected.contains(rule) {
-            selected.push(rule.clone());
+    }
+    let mut selected = Vec::new();
+    if selected_rules.iter().any(|rule| rule == "all") {
+        selected = RULES.iter().map(|rule| (*rule).to_string()).collect();
+    } else {
+        for rule in selected_rules {
+            if !selected.contains(rule) {
+                selected.push(rule.clone());
+            }
         }
     }
 
@@ -168,6 +170,16 @@ mod tests {
     #[test]
     fn unknown_rules_and_budget_overruns_are_rejected() {
         assert!(mutate_candidates(vec!["x"], &["unknown".to_string()], 100).is_err());
+        assert!(mutate_candidates(
+            vec!["x"],
+            &["unknown".to_string(), "all".to_string()],
+            500,
+        ).is_err());
+        assert!(mutate_candidates(
+            vec!["x"],
+            &["all".to_string(), "unknown".to_string()],
+            500,
+        ).is_err());
         assert!(mutate_candidates(vec!["x"], &["append-digits".to_string()], 10).is_err());
         assert!(mutate_candidates(vec!["x"], &[], 0).is_err());
     }
