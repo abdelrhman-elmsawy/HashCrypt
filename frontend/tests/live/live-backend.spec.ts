@@ -102,6 +102,39 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   expect(clearResult.sessions_deleted).toBeGreaterThanOrEqual(1);
   await expect(history.getByRole("status")).toContainText("Cleared");
   await expect(history.locator(".history-table")).toHaveCount(0);
+
+  const refreshEmptyResponsePromise = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/history?") && response.status() === 200
+  );
+  await history.getByRole("button", { name: "Refresh history" }).click();
+  const refreshEmptyResponse = await refreshEmptyResponsePromise;
+  const refreshedEmpty = await refreshEmptyResponse.json();
+  expect(refreshedEmpty.count).toBe(0);
+  expect(refreshedEmpty.history).toEqual([]);
+  await expect(history.locator(".history-table")).toHaveCount(0);
+
+  const emptyJsonResponsePromise = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/history/export") && response.status() === 200
+  );
+  await history.getByRole("button", { name: "Export JSON" }).click();
+  const emptyJsonResponse = await emptyJsonResponsePromise;
+  const emptyJson = await emptyJsonResponse.json();
+  expect(emptyJson.count).toBe(0);
+  expect(emptyJson.history).toEqual([]);
+  expect(JSON.stringify(emptyJson)).not.toContain(digest);
+  if (expectedPlaintext) expect(JSON.stringify(emptyJson)).not.toContain(expectedPlaintext);
+
+  const emptyCsvDownloadPromise = page.waitForEvent("download");
+  await history.getByRole("button", { name: "Export CSV" }).click();
+  const emptyCsvDownload = await emptyCsvDownloadPromise;
+  const emptyCsvStream = await emptyCsvDownload.createReadStream();
+  let emptyCsv = "";
+  for await (const chunk of emptyCsvStream) emptyCsv += chunk.toString("utf8");
+  const emptyCsvRows = emptyCsv.replace(/^\\uFEFF/, "").split(/\\r?\\n/).filter(Boolean);
+  expect(emptyCsvRows).toHaveLength(1);
+  expect(emptyCsvRows[0]).toContain('"target_hash"');
+  expect(emptyCsv).not.toContain(digest);
+  if (expectedPlaintext) expect(emptyCsv).not.toContain(expectedPlaintext);
 }
 
 async function verifySaltedDigest(page: Page) {
