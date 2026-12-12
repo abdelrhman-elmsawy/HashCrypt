@@ -130,7 +130,7 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   const emptyCsvStream = await emptyCsvDownload.createReadStream();
   let emptyCsv = "";
   for await (const chunk of emptyCsvStream) emptyCsv += chunk.toString("utf8");
-  const emptyCsvRows = emptyCsv.replace(/^\\uFEFF/, "").split(/\\r?\\n/).filter(Boolean);
+  const emptyCsvRows = emptyCsv.replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
   expect(emptyCsvRows).toHaveLength(1);
   expect(emptyCsvRows[0]).toContain('"target_hash"');
   expect(emptyCsv).not.toContain(digest);
