@@ -424,6 +424,7 @@ jobs:
     env:
       HASHCRYPT_PYTHON_DATA_DIR: /tmp/hashcrypt-python-live
       HASHCRYPT_RUST_DATA_DIR: /tmp/hashcrypt-rust-live
+      HASHCRYPT_ENCRYPTION_PASSPHRASE: hashcrypt-live-history-passphrase-2026
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0

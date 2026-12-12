@@ -34,6 +34,25 @@ async function selectSavedWordlist(select, name: string) {
   await select.selectOption(id);
 }
 
+async function verifyEncryptedHistory(page: Page) {
+  const history = page.locator(".history-workspace");
+  await page.getByRole("link", { name: "Audit history" }).click();
+  await history.getByLabel("Encryption passphrase").fill("hashcrypt-live-history-passphrase-2026");
+  await history.getByRole("button", { name: "Unlock history" }).click();
+  await expect(history.getByText("Unlocked", { exact: true })).toBeVisible();
+  await history.getByLabel("Reveal recovered values and include them in JSON export").check();
+  await history.getByRole("button", { name: "Refresh history" }).click();
+  await expect(history.locator(".history-table")).toContainText("dragon");
+  const exportResponsePromise = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/history/export") && response.status() === 200
+  );
+  await history.getByRole("button", { name: "Export JSON" }).click();
+  const exportResponse = await exportResponsePromise;
+  expect(await exportResponse.text()).toContain("dragon");
+  await history.getByRole("button", { name: "Lock history" }).click();
+  await expect(history.getByText("Locked", { exact: true })).toBeVisible();
+}
+
 test("Astro identifies a real digest and calculates a real SHA-256 digest with Python", async ({ page }) => {
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
@@ -100,6 +119,7 @@ test("Astro completes a real Python audit using a saved backend wordlist", async
   await expect(panel.locator(".success-message")).toContainText("Python audit session started.");
   await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
   await expect(panel.locator(".python-session-metrics")).toContainText("Yes");
+  await verifyEncryptedHistory(page);
 });
 
 test("Astro completes a real Rust audit job through the live Axum API", async ({ page }) => {
@@ -126,6 +146,7 @@ test("Astro completes a real Rust audit job through the live Axum API", async ({
   await expect(status).toContainText("completed", { timeout: 45_000 });
   await expect(jobs.locator(".job-detail")).toContainText("Match found");
   await expect(jobs.locator(".job-detail")).toContainText("Yes");
+  await verifyEncryptedHistory(page);
 });
 
 
