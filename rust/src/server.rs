@@ -2108,14 +2108,20 @@ async fn control_job(
 async fn job_checkpoint(
     Path(id): Path<String>,
 ) -> Result<Json<JobCheckpoint>, (StatusCode, String)> {
-    {
+    // The checkpoint endpoint is also the durability boundary for callers
+    // that may stop or restart the server immediately after reading it. A live
+    // job can finish its in-flight candidate after the pause response, so the
+    // in-memory checkpoint may be ahead of the last committed SQLite snapshot.
+    // Flush the authoritative latest state, then return the persisted snapshot
+    // below rather than advertising progress that a process restart could lose.
+    let live_snapshot = {
         let store = job_store().lock().await;
-        if let Some(job) = store.get(&id) {
-            return Ok(Json(
-                checkpoint_for_job(job)
-                    .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?,
-            ));
-        }
+        store.get(&id).cloned()
+    };
+    if let Some(snapshot) = live_snapshot {
+        persist_job_snapshot(id.clone(), snapshot)
+            .await
+            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
     }
     let row = tokio::task::spawn_blocking(move || {
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
