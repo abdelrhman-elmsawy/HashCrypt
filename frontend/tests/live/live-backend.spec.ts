@@ -638,7 +638,7 @@ test("Astro runs real mutation and a non-persistent digest benchmark with Rust",
 async function verifyLiveReportPeriods(page: Page, backend: "python" | "rust", port: number) {
   await forwardApiToBackend(page, port);
   await page.goto("/");
-  await expect(page.getByText(\`Connected · \${backend}\`)).toBeVisible();
+  await expect(page.getByText(`Connected · ${backend}`)).toBeVisible();
 
   const analytics = page.locator(".analytics-workspace");
   await expect(analytics.getByRole("heading", { name: "Daily audit activity" })).toBeVisible();
@@ -687,7 +687,7 @@ async function verifyLiveReportPeriods(page: Page, backend: "python" | "rust", p
     }
 
     await expect(analytics.getByRole("table", { name: "Daily totals (accessible data table)" }).locator("tbody tr")).toHaveCount(days);
-    await expect(analytics.getByText(\`Across \${days} days\`)).toBeVisible();
+    await expect(analytics.getByText(`Across ${days} days`)).toBeVisible();
     await expect(period).toBeEnabled();
   }
 
