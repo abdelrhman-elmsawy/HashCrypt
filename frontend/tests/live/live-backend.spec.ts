@@ -712,18 +712,22 @@ test("Astro verifies Rust async audit jobs with both salted digest placements", 
     await jobs.getByLabel("Target digest").fill(scenario.target);
     await jobs.getByLabel("Hash format").fill(scenario.algorithm);
     await jobs.locator("#job-salt").fill("pepper");
-    await jobs.getByLabel("Candidate values").fill("wrong\\ndragon");
+    await jobs.getByLabel("Candidate values").fill("wrong\ndragon");
 
     const requestPromise = page.waitForRequest((request) =>
       request.url().includes("/api/v1/jobs") && request.method() === "POST"
     );
+    const responsePromise = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/jobs") && response.request().method() === "POST"
+    );
     await jobs.getByRole("button", { name: "Create job" }).click();
-    const request = await requestPromise;
+    const [request, response] = await Promise.all([requestPromise, responsePromise]);
     const payload = request.postDataJSON();
     expect(payload.algorithm).toBe(scenario.algorithm);
     expect(payload.target).toBe(scenario.target);
     expect(payload.salt).toBe("pepper");
     expect(payload.candidates).toEqual(["wrong", "dragon"]);
+    expect(response.status(), await response.text()).toBe(200);
 
     await expect(jobs.locator(".success-message")).toContainText("Audit job created:");
     const detail = jobs.locator(".job-detail");
