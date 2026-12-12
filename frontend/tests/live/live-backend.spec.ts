@@ -1237,10 +1237,16 @@ test("Astro completes Rust dictionary jobs for all 17 raw digest formats", async
   for (const vector of rawDigestVectors) {
     await jobs.getByLabel("Target digest").fill(vector.digest);
     await jobs.getByLabel("Hash format").fill(vector.algorithm);
+    const createResponsePromise = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/jobs") && response.request().method() === "POST"
+    );
     await jobs.getByRole("button", { name: "Create job" }).click();
+    const createResponse = await createResponsePromise;
+    expect(createResponse.status(), vector.algorithm).toBe(200);
     await expect(jobs.locator(".success-message"), vector.algorithm)
       .toContainText("Audit job created:");
     const detail = jobs.locator(".job-detail");
+    await expect(detail, vector.algorithm).toContainText(vector.algorithm);
     const status = detail.locator(".detail-pair").filter({ hasText: "Status" });
     await expect(status, vector.algorithm).toContainText("completed", { timeout: 30_000 });
     await expect(detail.locator(".detail-pair").filter({ hasText: "Match found" }), vector.algorithm)
