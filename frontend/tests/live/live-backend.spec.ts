@@ -1178,6 +1178,76 @@ test("Astro completes a real Rust audit job through the live Axum API", async ({
 });
 
 
+test("Astro completes Python dictionary audits for all 17 raw digest formats", async ({ page }) => {
+  test.setTimeout(180_000);
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const name = "live-python-raw-digest-matrix-" + Date.now() + ".txt";
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name,
+    mimeType: "text/plain",
+    buffer: Buffer.from("wrong\npassword\n")
+  });
+  await page.getByRole("button", { name: "Save to server library" }).click();
+  await expect(page.locator(".wordlist-library-list")).toContainText(name);
+  const selector = page.locator("#python-session-wordlist");
+  const option = selector.locator("option").filter({ hasText: name });
+  await expect(option).toHaveCount(1, { timeout: 15_000 });
+  const savedId = await option.getAttribute("value");
+  if (!savedId) throw new Error("Python backend did not return a saved raw-digest wordlist ID.");
+  await selector.selectOption(savedId);
+
+  const panel = page.locator(".python-session-panel");
+  await panel.getByLabel("Brute-force character set").fill("");
+  for (const vector of rawDigestVectors) {
+    await panel.getByLabel("Target hash").fill(vector.digest);
+    await panel.getByLabel("Hash format").fill(vector.algorithm);
+    const responsePromise = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/session/start") && response.request().method() === "POST"
+    );
+    await panel.getByRole("button", { name: "Start Python audit" }).click();
+    const response = await responsePromise;
+    expect(response.status(), vector.algorithm).toBe(200);
+    await expect(panel.locator(".panel-head .tag"), vector.algorithm)
+      .toHaveText("completed", { timeout: 30_000 });
+    await expect(panel.locator(".python-session-metrics"), vector.algorithm).toContainText("Yes");
+  }
+});
+
+test("Astro completes Rust dictionary jobs for all 17 raw digest formats", async ({ page }) => {
+  test.setTimeout(180_000);
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const name = "live-rust-raw-digest-matrix-" + Date.now() + ".txt";
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name,
+    mimeType: "text/plain",
+    buffer: Buffer.from("wrong\npassword\n")
+  });
+  await page.getByRole("button", { name: "Save to server library" }).click();
+  await expect(page.locator(".wordlist-library-list")).toContainText(name);
+
+  const jobs = page.locator(".jobs-workspace");
+  await expect(jobs.locator(".imported-wordlist")).toContainText(name);
+  await jobs.getByRole("button", { name: "Use imported wordlist" }).click();
+  for (const vector of rawDigestVectors) {
+    await jobs.getByLabel("Target digest").fill(vector.digest);
+    await jobs.getByLabel("Hash format").fill(vector.algorithm);
+    await jobs.getByRole("button", { name: "Create job" }).click();
+    await expect(jobs.locator(".success-message"), vector.algorithm)
+      .toContainText("Audit job created:");
+    const detail = jobs.locator(".job-detail");
+    const status = detail.locator(".detail-pair").filter({ hasText: "Status" });
+    await expect(status, vector.algorithm).toContainText("completed", { timeout: 30_000 });
+    await expect(detail.locator(".detail-pair").filter({ hasText: "Match found" }), vector.algorithm)
+      .toContainText("Yes");
+  }
+});
+
 test("Rust live job API pauses, resumes, cancels, and rejects controls after cancellation", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5002);
