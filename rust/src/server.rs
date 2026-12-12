@@ -4007,15 +4007,21 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let status = job_status(Path(created.id.clone())).await.unwrap().0.status;
+            let persistence_pending = job_store()
+                .lock()
+                .await
+                .get(&created.id)
+                .is_some_and(|job| job.persistence_pending);
             if matches!(
                 status,
                 JobStatus::Completed | JobStatus::Failed | JobStatus::Cancelled
-            ) {
+            ) && !persistence_pending
+            {
                 break;
             }
             assert!(
                 Instant::now() < deadline,
-                "test job did not reach a terminal state"
+                "test job and its terminal audit snapshot did not finish in time"
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -4077,15 +4083,21 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             let status = job_status(Path(created.id.clone())).await.unwrap().0.status;
+            let persistence_pending = job_store()
+                .lock()
+                .await
+                .get(&created.id)
+                .is_some_and(|job| job.persistence_pending);
             if matches!(
                 status,
                 JobStatus::Completed | JobStatus::Failed | JobStatus::Cancelled
-            ) {
+            ) && !persistence_pending
+            {
                 break;
             }
             assert!(
                 Instant::now() < deadline,
-                "bcrypt test job did not finish in time"
+                "bcrypt job and its terminal audit snapshot did not finish in time"
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
