@@ -3,6 +3,13 @@ import { expect, test, type Page } from "@playwright/test";
 
 const digest = createHash("sha256").update("dragon").digest("hex");
 
+test.afterEach(async ({ page }) => {
+  // Let in-flight background dashboard requests settle before the page fixture
+  // closes; otherwise Playwright can report "route.fetch: Test ended" against
+  // the next live test even when the previous API assertions passed.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 async function forwardApiToBackend(page: Page, port: number, includePythonEstimate = false) {
   const forward = async (route) => {
     const request = route.request();
