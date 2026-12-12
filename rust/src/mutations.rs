@@ -170,16 +170,14 @@ mod tests {
     #[test]
     fn unknown_rules_and_budget_overruns_are_rejected() {
         assert!(mutate_candidates(vec!["x"], &["unknown".to_string()], 100).is_err());
-        assert!(mutate_candidates(
-            vec!["x"],
-            &["unknown".to_string(), "all".to_string()],
-            500,
-        ).is_err());
-        assert!(mutate_candidates(
-            vec!["x"],
-            &["all".to_string(), "unknown".to_string()],
-            500,
-        ).is_err());
+        assert!(
+            mutate_candidates(vec!["x"], &["unknown".to_string(), "all".to_string()], 500,)
+                .is_err()
+        );
+        assert!(
+            mutate_candidates(vec!["x"], &["all".to_string(), "unknown".to_string()], 500,)
+                .is_err()
+        );
         assert!(mutate_candidates(vec!["x"], &["append-digits".to_string()], 10).is_err());
         assert!(mutate_candidates(vec!["x"], &[], 0).is_err());
     }
