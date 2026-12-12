@@ -1434,16 +1434,16 @@ mod tests {
             assert_eq!(list_result.matches.len(), 1, "{algorithm} hashlist match");
             assert_eq!(list_result.matches[0].candidate, candidate);
 
-            let brute_result = search_bruteforce(
-                algorithm,
-                &format!("{salt}:{digest}"),
-                candidate,
+            let brute_result =
+                search_bruteforce(algorithm, &format!("{salt}:{digest}"), candidate, 1, 2, 6)
+                    .unwrap_or_else(|error| {
+                        panic!("{algorithm} brute-force search failed: {error}")
+                    });
+            assert_eq!(
+                brute_result.matches.len(),
                 1,
-                2,
-                6,
-            )
-            .unwrap_or_else(|error| panic!("{algorithm} brute-force search failed: {error}"));
-            assert_eq!(brute_result.matches.len(), 1, "{algorithm} brute-force match");
+                "{algorithm} brute-force match"
+            );
             assert_eq!(brute_result.matches[0].candidate, candidate);
         }
     }
