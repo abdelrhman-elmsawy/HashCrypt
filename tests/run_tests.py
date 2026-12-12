@@ -4855,6 +4855,91 @@ def t_dashboard_input_uploads():
                       rejected.status_code == 404
                       and rejected.get_json().get("api_version") == 1)
 
+                
+                append_salted_target = hashlib.sha256(b"alpha" + b"known-salt").hexdigest()
+                append_salted_start = client.post(
+                    "/api/v1/session/start",
+                    json={
+                        "hash": append_salted_target,
+                        "algorithm": "sha256",
+                        "wordlist_id": saved.get("id"),
+                        "salt": "known-salt",
+                        "salt_pos": "append",
+                        "threads": 1,
+                    },
+                    headers=origin,
+                )
+                append_salted_session = wait_for_python_session()
+                check("v1 Python dictionary session honors append salt position",
+                      append_salted_start.status_code == 202
+                      and append_salted_session.get("status") == "completed"
+                      and append_salted_session.get("found") is True
+                      and append_salted_session.get("plaintext") == "alpha",
+                      f"start={append_salted_start.status_code}, session={append_salted_session!r}")
+
+                prepend_salted_target = hashlib.sha256(b"known-salt" + b"alpha").hexdigest()
+                prepend_salted_start = client.post(
+                    "/api/v1/session/start",
+                    json={
+                        "hash": prepend_salted_target,
+                        "algorithm": "sha256",
+                        "wordlist_id": saved.get("id"),
+                        "salt": "known-salt",
+                        "salt_pos": "prepend",
+                        "threads": 1,
+                    },
+                    headers=origin,
+                )
+                prepend_salted_session = wait_for_python_session()
+                check("v1 Python dictionary session honors prepend salt position",
+                      prepend_salted_start.status_code == 202
+                      and prepend_salted_session.get("status") == "completed"
+                      and prepend_salted_session.get("found") is True
+                      and prepend_salted_session.get("plaintext") == "alpha",
+                      f"start={prepend_salted_start.status_code}, session={prepend_salted_session!r}")
+
+                brute_prepend_target = hashlib.sha256(b"known-salt" + b"ab").hexdigest()
+                brute_prepend_start = client.post(
+                    "/api/v1/session/start",
+                    json={
+                        "hash": brute_prepend_target,
+                        "algorithm": "sha256",
+                        "charset": "ab",
+                        "min_length": 2,
+                        "max_length": 2,
+                        "max_candidates": 4,
+                        "salt": "known-salt",
+                        "salt_pos": "prepend",
+                        "threads": 1,
+                    },
+                    headers=origin,
+                )
+                brute_prepend_session = wait_for_python_session()
+                check("v1 Python brute-force session honors prepend salt position",
+                      brute_prepend_start.status_code == 202
+                      and brute_prepend_session.get("status") == "completed"
+                      and brute_prepend_session.get("found") is True
+                      and brute_prepend_session.get("plaintext") == "ab",
+                      f"start={brute_prepend_start.status_code}, session={brute_prepend_session!r}")
+
+                invalid_salt_position = client.post(
+                    "/api/v1/session/start",
+                    json={
+                        "hash": append_salted_target,
+                        "algorithm": "sha256",
+                        "wordlist_id": saved.get("id"),
+                        "salt": "known-salt",
+                        "salt_pos": "middle",
+                    },
+                    headers=origin,
+                )
+                invalid_salt_position_payload = invalid_salt_position.get_json() or {}
+                check("v1 Python session rejects an invalid salt position",
+                      invalid_salt_position.status_code == 400
+                      and invalid_salt_position_payload.get("api_version") == 1
+                      and "salt_pos" in invalid_salt_position_payload.get("error", ""))
+
+
                 hashlist_saved_response = client.post(
                     "/api/v1/wordlists",
                     json={"name": "targets.txt",

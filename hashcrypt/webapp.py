@@ -2273,6 +2273,10 @@ else:
         if not isinstance(salt, str) or len(salt) > 256:
             return jsonify(api_version=1, backend="python",
                            error="salt must be a string of at most 256 characters"), 400
+        salt_pos = payload.get("salt_pos", "append")
+        if not isinstance(salt_pos, str) or salt_pos not in ("append", "prepend"):
+            return jsonify(api_version=1, backend="python",
+                           error="salt_pos must be append or prepend"), 400
         if len(charset) > 32 or len(set(charset)) != len(charset):
             return jsonify(api_version=1, backend="python",
                            error="charset must contain at most 32 unique characters"), 400
@@ -2314,7 +2318,7 @@ else:
             "charset": charset, "threads": options["threads"],
             "minlen": options["minlen"], "maxlen": options["maxlen"],
             "max_candidates": options["max_candidates"], "salt": salt,
-            "salt_pos": "append", "rules": rules,
+            "salt_pos": salt_pos, "rules": rules,
         }
         start_result = _start_crack(form)
         if isinstance(start_result, tuple):
