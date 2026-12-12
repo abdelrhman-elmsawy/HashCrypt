@@ -129,7 +129,7 @@ test("Astro completes a real Python multi-target hashlist audit", async ({ page 
   await panel.getByRole("button", { name: "Start Python hashlist audit" }).click();
   await expect(panel.locator(".success-message")).toContainText("Python hashlist audit started for 2 targets.");
   await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
-  await expect(panel.locator(".python-session-metrics .detail-pair").filter({ hasText: /^Targets$/ })).toContainText("2");
+  await expect(panel.getByText("Targets2", { exact: true })).toBeVisible();
   await expect(panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Matched targets" })).toContainText("1");
 });
 
@@ -165,6 +165,6 @@ test("Astro creates and completes a real Rust multi-target hashlist job", async 
   await expect(jobs.locator(".success-message")).toContainText("Hashlist audit job created for 2 targets:");
   const status = jobs.locator(".job-detail .detail-pair").filter({ hasText: "Status" });
   await expect(status).toContainText("completed", { timeout: 45_000 });
-  await expect(jobs.locator(".job-detail .detail-pair").filter({ hasText: /^Targets$/ })).toContainText("2");
+  await expect(jobs.getByText("Targets2", { exact: true })).toBeVisible();
   await expect(jobs.locator(".job-detail .detail-pair").filter({ hasText: "Matched targets" })).toContainText("1");
 });
