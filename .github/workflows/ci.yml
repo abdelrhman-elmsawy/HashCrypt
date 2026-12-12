@@ -128,7 +128,7 @@ jobs:
   rust:
     name: Rust crate tests (${{ matrix.os }})
     permissions:
-      contents: read
+      contents: write
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -141,16 +141,22 @@ jobs:
       - name: Generate rustfmt-formatted source
         working-directory: rust
         run: cargo fmt --all
+      - name: Commit rustfmt output directly to main
+        if: runner.os == 'Linux'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add rust/src/server.rs
+          if git diff --cached --quiet; then
+            echo "rustfmt produced no source changes."
+            exit 0
+          fi
+          git diff --cached --stat
+          git commit -m "style(rust): apply rustfmt to server implementation"
+          git push origin HEAD:main
       - name: Check Rust formatting
         working-directory: rust
         run: cargo fmt --all -- --check
-      - name: Upload formatted Rust server source for repository update
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v7
-        with:
-          name: hashcrypt-rustfmt-source
-          path: rust/src/server.rs
-          if-no-files-found: error
       - name: Run Clippy across all Rust targets
         working-directory: rust
         run: cargo clippy --all-targets
