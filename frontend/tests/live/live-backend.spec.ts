@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
 const digest = createHash("sha256").update("dragon").digest("hex");
+
+const rawDigestVectors = JSON.parse(
+  readFileSync(new URL("../../../test-vectors/hash-digests.json", import.meta.url), "utf8")
+).raw;
 
 test.afterEach(async ({ page }) => {
   // Let in-flight background dashboard requests settle before the page fixture
@@ -370,6 +375,49 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   if (expectedPlaintext) expect(emptyCsv).not.toContain(expectedPlaintext);
 }
 
+async function verifyRawDigestVectors(page: Page) {
+  const result = await page.evaluate(async (vectors) => {
+    const responses = [];
+    for (const vector of vectors) {
+      const response = await fetch("/api/v1/hash", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ algorithm: vector.algorithm, value: vector.password })
+      });
+      responses.push({ status: response.status, payload: await response.json() });
+    }
+    const invalid = [];
+    for (const payload of [
+      { algorithm: "unknown-digest", value: "password" },
+      { algorithm: "bcrypt", value: "password" },
+      { algorithm: "lm", value: "password" },
+      { algorithm: "sha256", value: "x".repeat(65537) },
+      { algorithm: "sha256", value: "password", salt: "pepper" },
+      { algorithm: "sha256_pass_salt", value: "password" },
+      { algorithm: "sha256_pass_salt", value: "password", salt: "x".repeat(1025) }
+    ]) {
+      const response = await fetch("/api/v1/hash", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      invalid.push(response.status);
+    }
+    return { responses, invalid };
+  }, rawDigestVectors);
+
+  expect(result.responses).toHaveLength(17);
+  for (let index = 0; index < rawDigestVectors.length; index += 1) {
+    const response = result.responses[index];
+    const vector = rawDigestVectors[index];
+    expect(response.status).toBe(200);
+    expect(response.payload.api_version).toBe(1);
+    expect(response.payload.algorithm).toBe(vector.algorithm);
+    expect(response.payload.digest).toBe(vector.digest);
+  }
+  expect(result.invalid).toEqual(Array(7).fill(400));
+}
+
 async function verifySaltedDigest(page: Page) {
   const algorithm = page.locator("#hash-algorithm");
   const saltInput = page.locator("#hash-salt");
@@ -557,6 +605,7 @@ test("Astro identifies a real digest and calculates raw and salted SHA-256 diges
   await page.getByRole("button", { name: "Calculate digest" }).click();
   await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", { exact: true })).toBeVisible();
   await verifySaltedDigest(page);
+  await verifyRawDigestVectors(page);
 });
 
 test("Astro identifies a real digest and calculates raw and salted SHA-256 digests with Rust", async ({ page }) => {
@@ -574,6 +623,7 @@ test("Astro identifies a real digest and calculates raw and salted SHA-256 diges
   await page.getByRole("button", { name: "Calculate digest" }).click();
   await expect(page.getByText("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", { exact: true })).toBeVisible();
   await verifySaltedDigest(page);
+  await verifyRawDigestVectors(page);
 });
 
 async function verifyBenchmarkBoundaries(page: Page, backend: "python" | "rust") {
