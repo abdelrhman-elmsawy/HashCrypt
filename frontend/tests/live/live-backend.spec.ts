@@ -1862,6 +1862,128 @@ test("Python hashlist start validates saved target contents against real parsers
   });
 });
 
+test("Python and Rust hashlist APIs canonicalize aliases and deduplicate real audit targets", async ({ page }) => {
+  test.setTimeout(120_000);
+  const targetDigest = createHash("sha256").update("dragon").digest("hex");
+  const targetContent = "sha256:" + targetDigest + "\nSHA-256:" + targetDigest.toUpperCase() + "\n";
+  const candidateContent = "wrong\ndragon\n";
+
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const python = await page.evaluate(async ({ targetContent, candidateContent }) => {
+    const save = async (name: string, content: string) => {
+      const response = await fetch("/api/v1/wordlists", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, content })
+      });
+      const body = await response.json();
+      if (response.status !== 201 || typeof body.id !== "string") {
+        throw new Error("Python alias fixture save failed: " + response.status);
+      }
+      return body.id as string;
+    };
+    const suffix = Date.now();
+    const hashlistId = await save("live-python-alias-targets-" + suffix + ".txt", targetContent);
+    const candidateId = await save("live-python-alias-candidates-" + suffix + ".txt", candidateContent);
+    const started = await fetch("/api/v1/session/hashlist/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hashlist_wordlist_id: hashlistId,
+        wordlist_id: candidateId,
+        algorithm: ""
+      })
+    });
+    const start = await started.json();
+    let session: any = { status: "unknown", target_count: 0, match_count: 0 };
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const response = await fetch("/api/v1/session", { cache: "no-store" });
+      const body = await response.json();
+      session = body.session ?? session;
+      if (["completed", "failed", "cancelled"].includes(session.status)) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return {
+      startStatus: started.status,
+      targetCount: start.target_count,
+      algorithms: start.algorithms,
+      finalStatus: session.status,
+      matchCount: session.match_count
+    };
+  }, { targetContent, candidateContent });
+
+  expect(python.startStatus, JSON.stringify(python)).toBe(202);
+  expect(python.targetCount, JSON.stringify(python)).toBe(1);
+  expect(python.algorithms, JSON.stringify(python)).toEqual(["sha256"]);
+  expect(python.finalStatus, JSON.stringify(python)).toBe("completed");
+  expect(python.matchCount, JSON.stringify(python)).toBe(1);
+
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const rust = await page.evaluate(async ({ targetContent, candidateContent }) => {
+    const save = async (name: string, content: string) => {
+      const response = await fetch("/api/v1/wordlists", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, content })
+      });
+      const body = await response.json();
+      if (response.status !== 201 || typeof body.id !== "string") {
+        throw new Error("Rust alias fixture save failed: " + response.status);
+      }
+      return body.id as string;
+    };
+    const suffix = Date.now();
+    const hashlistId = await save("live-rust-alias-targets-" + suffix + ".txt", targetContent);
+    const candidateId = await save("live-rust-alias-candidates-" + suffix + ".txt", candidateContent);
+    const createdResponse = await fetch("/api/v1/jobs/hashlist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hashlist_wordlist_id: hashlistId,
+        wordlist_id: candidateId
+      })
+    });
+    const created = await createdResponse.json();
+    let status: any = { status: "unknown", target_count: 0, matched_count: 0 };
+    if (createdResponse.status !== 200 || typeof created.id !== "string") {
+      return {
+        createStatus: createdResponse.status,
+        targetCount: created.target_count,
+        finalStatus: status.status,
+        matchedCount: status.matched_count,
+        error: created.error
+      };
+    }
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const response = await fetch("/api/v1/jobs/" + encodeURIComponent(created.id), { cache: "no-store" });
+      status = await response.json();
+      if (["completed", "failed", "cancelled"].includes(status.status)) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return {
+      createStatus: createdResponse.status,
+      targetCount: created.target_count,
+      finalStatus: status.status,
+      matchedCount: status.matched_count,
+      error: status.error
+    };
+  }, { targetContent, candidateContent });
+
+  expect(rust.createStatus, JSON.stringify(rust)).toBe(200);
+  expect(rust.targetCount, JSON.stringify(rust)).toBe(1);
+  expect(rust.finalStatus, JSON.stringify(rust)).toBe("completed");
+  expect(rust.matchedCount, JSON.stringify(rust)).toBe(1);
+});
+
 test("Python API rejects a saved hashlist above the unique-target limit", async ({ page }) => {
   test.setTimeout(120_000);
   await forwardApiToBackend(page, 5001, true);
