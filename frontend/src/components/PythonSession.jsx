@@ -368,7 +368,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           </select>
           {startMode === "single" ? <>
             <label htmlFor="python-session-hash">Target hash</label>
-            <input id="python-session-hash" value={startHash} onChange={(event) => setStartHash(event.target.value)} maxLength={512} required placeholder="Paste the target hash" />
+            <input id="python-session-hash" value={startHash} onChange={(event) => setStartHash(event.target.value)} maxLength={16384} required placeholder="Paste the target hash" />
             <label htmlFor="python-session-algorithm">Hash format <span className="optional-label">Use auto-detect or select a format</span></label>
             <input id="python-session-algorithm" value={startAlgorithm} onChange={(event) => setStartAlgorithm(event.target.value)} maxLength={64} placeholder="sha256" />
             <label htmlFor="python-session-wordlist">Saved candidate wordlist</label>

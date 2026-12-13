@@ -42,6 +42,8 @@ else:
     # Bound request parsing before JSON or multipart bodies are buffered.
     # This leaves room for JSON-escaped 10 MiB wordlists and multipart overhead.
     app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
+    # Extended encoded captures (for example Kerberos AS-REP) exceed the old 512-char cap.
+    MAX_HASH_TARGET_CHARS = 16_384
 
     @app.errorhandler(RequestEntityTooLarge)
     def _request_too_large(_error):
@@ -290,7 +292,7 @@ else:
 
         config = payload["config"]
         target = config.get("hash")
-        if (not isinstance(target, str) or not target or len(target) > 512
+        if (not isinstance(target, str) or not target or len(target) > MAX_HASH_TARGET_CHARS
                 or not target.isprintable()):
             return False, "checkpoint target hash is invalid"
 
@@ -1191,8 +1193,8 @@ else:
         h = (request.form.get("hash") or "").strip()
         if not h:
             return jsonify(error="no hash supplied"), 400
-        if len(h) > 512 or not h.isprintable():
-            return jsonify(error="hash must be printable and no longer than 512 characters"), 400
+        if len(h) > MAX_HASH_TARGET_CHARS or not h.isprintable():
+            return jsonify(error=f"hash must be printable and no longer than {MAX_HASH_TARGET_CHARS} characters"), 400
         try:
             min_len = int(request.form.get("minlen", 1) or 1)
             max_len = int(request.form.get("maxlen", 6) or 6)
@@ -1278,8 +1280,8 @@ else:
         h = (request.form.get("hash") or payload.get("hash") or "").strip()
         if not h:
             return jsonify(error="no hash supplied"), 400
-        if len(h) > 512 or not h.isprintable():
-            return jsonify(error="hash must be printable and no longer than 512 characters"), 400
+        if len(h) > MAX_HASH_TARGET_CHARS or not h.isprintable():
+            return jsonify(error=f"hash must be printable and no longer than {MAX_HASH_TARGET_CHARS} characters"), 400
         analysis = identifier.analyze_hash(h)
         return jsonify(length=analysis.length, charset=analysis.charset,
                        best=analysis.best, crackable=analysis.crackable,
@@ -1386,8 +1388,8 @@ else:
         if not isinstance(value, str):
             return jsonify(api_version=1, error="hash must be a string"), 400
         value = value.strip()
-        if not value or len(value) > 512 or not value.isprintable():
-            return jsonify(api_version=1, error="hash must be printable and contain 1 to 512 characters"), 400
+        if not value or len(value) > MAX_HASH_TARGET_CHARS or not value.isprintable():
+            return jsonify(api_version=1, error=f"hash must be printable and contain 1 to {MAX_HASH_TARGET_CHARS} characters"), 400
         if re.fullmatch(r"[0-9a-fA-F]+", value):
             # Keep raw-digest candidate ordering identical to Rust's identify_hash().
             candidates_by_length = {
@@ -1466,8 +1468,8 @@ else:
         h = (form.get("hash") or "").strip()
         if not h:
             return jsonify(error="no hash supplied"), 400
-        if len(h) > 512 or not h.isprintable():
-            return jsonify(error="hash must be printable and no longer than 512 characters"), 400
+        if len(h) > MAX_HASH_TARGET_CHARS or not h.isprintable():
+            return jsonify(error=f"hash must be printable and no longer than {MAX_HASH_TARGET_CHARS} characters"), 400
         try:
             threads = int(form.get("threads", 4) or 4)
             min_len = int(form.get("minlen", 1) or 1)

@@ -1831,6 +1831,12 @@ def t_webapp():
         check("Flask dashboard dependency available", False)
         return
     client = webapp.app.test_client()
+    legacy_protocol_vectors = json.loads(
+        (Path(__file__).resolve().parents[1] / "rust" / "tests" / "fixtures" / "legacy-protocol-vectors.json")
+        .read_text(encoding="utf-8")
+    )
+    kerberos_asrep_target = legacy_protocol_vectors["kerberos"]["asrep"]
+    kerberos_password = legacy_protocol_vectors["kerberos"]["password"]
     webapp._job.clear()
     webapp._job.update({"state": "idle"})
     check("Flask bounds request bodies before parsing",
@@ -2034,6 +2040,24 @@ def t_webapp():
               and structured_payload.get("ambiguous") is expected_ambiguous
               and set(structured_payload) == {"input", "candidates", "ambiguous"},
               str(structured_payload))
+    long_kerberos_response = client.post(
+        "/api/v1/identify", json={"hash": kerberos_asrep_target},
+    )
+    long_kerberos_payload = long_kerberos_response.get_json(silent=True) or {}
+    check("v1 identify accepts the full encoded Kerberos AS-REP target",
+          len(kerberos_asrep_target) > 512
+          and long_kerberos_response.status_code == 200
+          and long_kerberos_payload.get("input") == kerberos_asrep_target
+          and long_kerberos_payload.get("candidates") == ["krb5asrep"])
+    oversized_identify_target = "x" * (webapp.MAX_HASH_TARGET_CHARS + 1)
+    oversized_identify_response = client.post(
+        "/api/v1/identify", json={"hash": oversized_identify_target},
+    )
+    oversized_identify_payload = oversized_identify_response.get_json(silent=True) or {}
+    check("v1 identify rejects targets above the configured 16 KiB bound",
+          oversized_identify_response.status_code == 400
+          and str(webapp.MAX_HASH_TARGET_CHARS) in oversized_identify_payload.get("error", ""))
+
     invalid_v1_response = client.post("/api/v1/identify", json={"hash": "not-a-digest"})
     check("v1 identify rejects unrecognized non-hex input with versioned error envelope",
           invalid_v1_response.status_code == 400
@@ -2352,6 +2376,31 @@ def t_webapp():
                   and salted_state.get("state") == "done"
                   and salted_state.get("found") is True
                   and salted_state.get("plaintext") == salted_word)
+
+            with open(wordlist_path, "w", encoding="utf-8") as handle:
+                handle.write(kerberos_password + "\n")
+            webapp._job.clear()
+            webapp._job.update({"state": "idle"})
+            started_kerberos = client.post("/crack", data={
+                "hash": kerberos_asrep_target,
+                "algo": "krb5asrep",
+                "wordlist": wordlist_path,
+                "threads": "1",
+                "minlen": "1",
+                "maxlen": "1",
+            })
+            deadline = time.time() + 4
+            kerberos_state = None
+            while time.time() < deadline:
+                kerberos_state = client.get("/status").get_json()
+                if kerberos_state.get("state") in ("done", "error", "aborted"):
+                    break
+                time.sleep(0.01)
+            check("dashboard single-target route audits full-length Kerberos AS-REP captures",
+                  started_kerberos.status_code == 200
+                  and kerberos_state.get("state") == "done"
+                  and kerberos_state.get("found") is True
+                  and kerberos_state.get("plaintext") == kerberos_password)
     finally:
         webapp.storage.AuditDB = original_audit_db
         if original_wordlist_dirs is None:

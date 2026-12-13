@@ -2322,6 +2322,12 @@ test("Astro completes Python single-target audits for encoded legacy formats", a
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
 
+  const identifyField = page.locator("#identify-hash");
+  await identifyField.fill(legacyProtocolVectors.kerberos.asrep);
+  await expect(identifyField).toHaveValue(legacyProtocolVectors.kerberos.asrep);
+  await page.getByRole("button", { name: "Identify format" }).click();
+  await expect(page.locator(".identify-result-list")).toContainText("krb5asrep");
+
   const cases = [
     ...legacyProtocolVectors.argon2.targets.map((target: string) => ({
       algorithm: "argon2",
