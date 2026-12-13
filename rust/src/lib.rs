@@ -2209,7 +2209,7 @@ mod tests {
         // CRLF, surrounding whitespace, comments, canonical aliases, and
         // case-insensitive raw hex should produce a stable ordered list.
         let input = format!(
-            "  # imported targets\\r\\n\\r\\n MD5 : {} \\r\\n SHA-256 : {} \\r\\n sha256:{} \\r\\n",
+            "  # imported targets\r\n\r\n MD5 : {} \r\n SHA-256 : {} \r\n sha256:{} \r\n",
             md5.to_ascii_uppercase(),
             sha.to_ascii_uppercase(),
             sha
@@ -2222,14 +2222,17 @@ mod tests {
         assert_eq!(targets[1].target, sha);
 
         // A selected default algorithm also accepts unprefixed raw digests.
-        let unprefixed = parse_hashlist(&format!("  {}  \\r\\n", sha.to_ascii_uppercase()), Some("SHA-256"))
-            .unwrap();
+        let unprefixed = parse_hashlist(
+            &format!("  {}  \r\n", sha.to_ascii_uppercase()),
+            Some("SHA-256"),
+        )
+        .unwrap();
         assert_eq!(unprefixed.len(), 1);
         assert_eq!(unprefixed[0].algorithm, "sha256");
         assert_eq!(unprefixed[0].target, sha);
 
         let malformed = [
-            ("missing algorithm prefix", format!("# header\\n\\n{sha}")),
+            ("missing algorithm prefix", format!("# header\n\n{sha}")),
             ("unknown algorithm", "not-a-real-algorithm:abcd".to_string()),
             ("empty digest", "sha256:".to_string()),
             ("non-hex digest", "sha256:not-a-hex-digest".to_string()),
@@ -2242,7 +2245,7 @@ mod tests {
             assert!(parse_hashlist(&value, None).is_err(), "accepted {label}: {value}");
         }
 
-        let comments_only = parse_hashlist("# comment\\r\\n  # another comment\\r\\n", None);
+        let comments_only = parse_hashlist("# comment\r\n  # another comment\r\n", None);
         assert!(comments_only.is_err());
     }
 
