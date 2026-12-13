@@ -235,8 +235,12 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
       { cache: "no-store" }
     );
     const failedPayload = await failedResponse.json();
+    const maxHistoryResponse = await fetch("/api/v1/history?limit=100", { cache: "no-store" });
+    const maxHistoryPayload = await maxHistoryResponse.json();
     const exportResponse = await fetch(`/api/v1/history/export?${params}`, { cache: "no-store" });
     const exportPayload = await exportResponse.json();
+    const maxExportResponse = await fetch("/api/v1/history/export?limit=1000", { cache: "no-store" });
+    const maxExportPayload = await maxExportResponse.json();
 
     const invalidQueries = [
       "/api/v1/history?algo=not_a_real_hash_algorithm",
@@ -246,8 +250,10 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
       "/api/v1/history?from=2026-12-13&to=2026-12-12",
       "/api/v1/history?limit=0",
       "/api/v1/history?limit=101",
+      "/api/v1/history?limit=not-a-number",
       "/api/v1/history/export?limit=0",
-      "/api/v1/history/export?limit=1001"
+      "/api/v1/history/export?limit=1001",
+      "/api/v1/history/export?limit=not-a-number"
     ];
     const invalidStatuses = [];
     for (const path of invalidQueries) {
@@ -262,8 +268,12 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
       allPayload,
       failedStatus: failedResponse.status,
       failedPayload,
+      maxHistoryStatus: maxHistoryResponse.status,
+      maxHistoryCount: maxHistoryPayload.history?.length,
       exportStatus: exportResponse.status,
       exportPayload,
+      maxExportStatus: maxExportResponse.status,
+      maxExportCount: maxExportPayload.count,
       invalidStatuses,
       rowHasPlaintext: !!row && Object.prototype.hasOwnProperty.call(row, "plaintext")
     };
@@ -281,12 +291,18 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
   expect(result.filteredPayload.stats).toEqual(result.allPayload.stats);
   expect(result.failedStatus).toBe(200);
   expect(result.failedPayload.history).toEqual([]);
+  expect(result.maxHistoryStatus).toBe(200);
+  expect(result.maxHistoryCount).toBeGreaterThanOrEqual(1);
+  expect(result.maxHistoryCount).toBeLessThanOrEqual(100);
   expect(result.exportStatus).toBe(200);
   expect(result.exportPayload.count).toBe(1);
   expect(result.exportPayload.history).toHaveLength(1);
   expect(result.exportPayload.history[0].target_hash).toBe(targetHash);
   expect(result.exportPayload.history[0]).not.toHaveProperty("plaintext");
-  expect(result.invalidStatuses).toEqual(Array(9).fill(400));
+  expect(result.maxExportStatus).toBe(200);
+  expect(result.maxExportCount).toBeGreaterThanOrEqual(1);
+  expect(result.maxExportCount).toBeLessThanOrEqual(1000);
+  expect(result.invalidStatuses).toEqual(Array(11).fill(400));
 }
 
 async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | null, backend: "python" | "rust") {
