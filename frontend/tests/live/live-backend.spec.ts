@@ -116,6 +116,11 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
   expect(started.pauseStatus, JSON.stringify(started)).toBe(200);
   expect(started.pausedState, JSON.stringify(started)).toBe("paused");
 
+  const duplicatePauseStatus = await page.evaluate(async () =>
+    (await fetch("/pause", { method: "POST" })).status
+  );
+  expect(duplicatePauseStatus).toBe(409);
+
   let injectedPollFailures = 0;
   let allowPollingRecovery = false;
   await page.route("**/api/v1/session", async (route, request) => {
@@ -144,7 +149,9 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
     const clearResponse = await fetch("/api/v1/history/clear", { method: "POST" });
     const clearPayload = await clearResponse.json();
     const resumeResponse = await fetch("/resume", { method: "POST" });
+    const duplicateResumeResponse = await fetch("/resume", { method: "POST" });
     const stopResponse = await fetch("/stop", { method: "POST" });
+    const repeatedStopResponse = await fetch("/stop", { method: "POST" });
 
     const stopDeadline = Date.now() + 8_000;
     let finalState = "unknown";
@@ -159,7 +166,9 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
       clearStatus: clearResponse.status,
       clearPayload,
       resumeStatus: resumeResponse.status,
+      duplicateResumeStatus: duplicateResumeResponse.status,
       stopStatus: stopResponse.status,
+      repeatedStopStatus: repeatedStopResponse.status,
       finalState
     };
   });
@@ -168,7 +177,9 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
   expect(result.clearPayload.api_version).toBe(1);
   expect(result.clearPayload.error).toContain("active");
   expect(result.resumeStatus, JSON.stringify(result)).toBe(200);
+  expect(result.duplicateResumeStatus, JSON.stringify(result)).toBe(409);
   expect(result.stopStatus, JSON.stringify(result)).toBe(200);
+  expect(result.repeatedStopStatus, JSON.stringify(result)).toBe(200);
   expect(["cancelled", "completed", "idle"]).toContain(result.finalState);
 }
 
