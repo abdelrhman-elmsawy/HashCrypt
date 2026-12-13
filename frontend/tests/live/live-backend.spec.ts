@@ -1853,6 +1853,27 @@ test("Python hashlist start validates saved target contents against real parsers
       });
       statuses[fixture.key] = response.status;
     }
+
+    // LM is the Python Hashlist's slow-format candidate cap: 128 candidates.
+    // 129 valid candidates must be rejected by the real session endpoint.
+    const lmCandidateId = await save(
+      `live-python-lm-limit-candidates-${suffix}.txt`,
+      Array.from({ length: 129 }, (_, index) => "lm-candidate-" + index).join("\n") + "\n"
+    );
+    const lmHashlistId = await save(
+      `live-python-lm-limit-target-${suffix}.txt`,
+      "lm:" + "0".repeat(32) + "\n"
+    );
+    const lmLimitResponse = await fetch("/api/v1/session/hashlist/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hashlist_wordlist_id: lmHashlistId,
+        wordlist_id: lmCandidateId,
+        algorithm: ""
+      })
+    });
+    statuses.lmCandidateLimit = lmLimitResponse.status;
     return statuses;
   });
 
@@ -1864,7 +1885,8 @@ test("Python hashlist start validates saved target contents against real parsers
     emptySalt: 400,
     malformedPbkdf2: 400,
     malformedLegacyDigest: 400,
-    unsupportedPrefix: 400
+    unsupportedPrefix: 400,
+    lmCandidateLimit: 400
   });
 });
 
