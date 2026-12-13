@@ -1612,19 +1612,28 @@ test("Astro completes one mixed Rust hashlist job for all adaptive and salted fo
     .toContainText(String(targetEntries.length));
 });
 
-test("Astro completes Rust encoded hashlist jobs for Argon2 variants and scrypt", async ({ page }) => {
+test("Astro completes Rust encoded hashlist jobs across Argon2, scrypt and legacy protocols", async ({ page }) => {
   test.setTimeout(120_000);
   await forwardApiToBackend(page, 5002);
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
 
-  const targetEntries = legacyProtocolVectors.argon2.targets
-    .map((target: string) => "argon2:" + target)
-    .concat(["scrypt:" + legacyProtocolVectors.scrypt.target]);
+  const targetEntries = [
+    ...legacyProtocolVectors.argon2.targets.map((target: string) => "argon2:" + target),
+    "scrypt:" + legacyProtocolVectors.scrypt.target,
+    "netntlmv1:" + legacyProtocolVectors.netntlmv1.standard,
+    "netntlmv1:" + legacyProtocolVectors.netntlmv1.ess,
+    "wpa_eapol:" + legacyProtocolVectors.wpa_eapol.target,
+    "krb5tgs:" + legacyProtocolVectors.kerberos.tgs,
+    "krb5asrep:" + legacyProtocolVectors.kerberos.asrep
+  ];
   const candidates = Array.from(new Set([
     legacyProtocolVectors.argon2.password,
     legacyProtocolVectors.scrypt.password,
-    "wrong"
+    legacyProtocolVectors.netntlmv1.password,
+    legacyProtocolVectors.wpa_eapol.password,
+    legacyProtocolVectors.kerberos.password,
+    legacyProtocolVectors.wrong_candidate
   ]));
 
   const targetsName = "live-rust-encoded-targets-" + Date.now() + ".txt";
