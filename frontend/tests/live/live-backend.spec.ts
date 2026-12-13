@@ -1787,6 +1787,51 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   for (const name of malformedEncodedNames) {
     expect(await submitHashlist(name, smallCandidatesName)).toBe(400);
   }
+
+  // The Rust adaptive-candidate boundary is inclusive at 128; prove the
+  // immediately adjacent valid request is accepted, then cancel it promptly.
+  const boundary = await page.evaluate(async ({ target, candidates }) => {
+    const suffix = Date.now();
+    const save = async (name: string, content: string) => {
+      const response = await fetch("/api/v1/wordlists", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, content })
+      });
+      const payload = await response.json();
+      if (response.status !== 201 || typeof payload.id !== "string") {
+        throw new Error("Could not save Rust adaptive-boundary fixture: " + response.status);
+      }
+      return payload.id as string;
+    };
+    const hashlistId = await save(
+      "live-rust-adaptive-boundary-target-" + suffix + ".txt",
+      "bcrypt:" + target + "\n"
+    );
+    const candidateId = await save(
+      "live-rust-adaptive-boundary-candidates-" + suffix + ".txt",
+      candidates.join("\n") + "\n"
+    );
+    const createdResponse = await fetch("/api/v1/jobs/hashlist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hashlist_wordlist_id: hashlistId, wordlist_id: candidateId })
+    });
+    const created = await createdResponse.json();
+    let cancelStatus = 0;
+    if (createdResponse.status === 200 && typeof created.id === "string") {
+      const cancelled = await fetch("/api/v1/jobs/" + encodeURIComponent(created.id) + "/cancel", {
+        method: "POST"
+      });
+      cancelStatus = cancelled.status;
+    }
+    return { createStatus: createdResponse.status, cancelStatus, error: created.error };
+  }, {
+    target: makeBcryptTarget(0).replace("$2a$05$", "$2a$12$"),
+    candidates: Array.from({ length: 128 }, (_, index) => "adaptive-boundary-" + index)
+  });
+  expect(boundary.createStatus, JSON.stringify(boundary)).toBe(200);
+  expect([200, 409]).toContain(boundary.cancelStatus);
 });
 
 test("Rust API rejects a saved hashlist above the unique-target limit", async ({ page }) => {
@@ -1958,6 +2003,26 @@ test("Python hashlist start validates saved target contents against real parsers
       })
     });
     statuses.lmCandidateLimit = lmLimitResponse.status;
+
+    // The documented Python slow-format boundary is inclusive: 128 candidates
+    // are accepted, while the 129-candidate request above is rejected.
+    const lmBoundaryCandidateId = await save(
+      `live-python-lm-boundary-candidates-${suffix}.txt`,
+      Array.from({ length: 128 }, (_, index) => "lm-boundary-" + index).join("\n") + "\n"
+    );
+    const lmBoundaryResponse = await fetch("/api/v1/session/hashlist/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hashlist_wordlist_id: lmHashlistId,
+        wordlist_id: lmBoundaryCandidateId,
+        algorithm: ""
+      })
+    });
+    statuses.lmCandidateBoundary = lmBoundaryResponse.status;
+    if (lmBoundaryResponse.status === 202) {
+      await fetch("/stop", { method: "POST" });
+    }
     return statuses;
   });
 
@@ -1970,7 +2035,8 @@ test("Python hashlist start validates saved target contents against real parsers
     malformedPbkdf2: 400,
     malformedLegacyDigest: 400,
     unsupportedPrefix: 400,
-    lmCandidateLimit: 400
+    lmCandidateLimit: 400,
+    lmCandidateBoundary: 202
   });
 });
 
