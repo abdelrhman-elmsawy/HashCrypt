@@ -1661,8 +1661,7 @@ test("Astro completes Rust encoded hashlist jobs for Argon2 variants and scrypt"
   const detail = jobs.locator(".job-detail");
   const status = detail.locator(".detail-pair").filter({ hasText: "Status" });
   await expect(status).toContainText("completed", { timeout: 60_000 });
-  await expect(detail.locator(".detail-pair").filter({ hasText: "Targets" }))
-    .toContainText(String(targetEntries.length));
+  await expect(detail.getByText("Targets" + targetEntries.length, { exact: true })).toBeVisible();
   await expect(detail.locator(".detail-pair").filter({ hasText: "Matched targets" }))
     .toContainText(String(targetEntries.length));
 });
@@ -1690,7 +1689,7 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   const saltedTargets = Array.from({ length: 129 }, (_, index) =>
     "sha256_pass_salt:pepper:" + index.toString(16).padStart(64, "0")
   );
-  const oneAdaptiveTarget = ["argon2:" + legacyProtocolVectors.argon2.targets[0]];
+  const oneEncodedTarget = ["argon2:" + legacyProtocolVectors.argon2.targets[0]];
   const malformedAdaptiveTarget = ["bcrypt:not-a-valid-bcrypt"];
   const smallCandidates = ["not-a-match"];
   const oversizedCandidates = Array.from({ length: 129 }, (_, index) => "candidate-" + index);
@@ -1730,7 +1729,7 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
 
   await saveHashlist(adaptiveLimitName, adaptiveTargets);
   await saveHashlist(saltedLimitName, saltedTargets);
-  await saveHashlist(encodedOneName, oneAdaptiveTarget);
+  await saveHashlist(encodedOneName, oneEncodedTarget);
   await saveHashlist(malformedName, malformedAdaptiveTarget);
   await saveHashlist(malformedRawName, ["sha256:not-a-hex-digest"]);
   await saveHashlist(unsupportedAlgorithmName, ["not-a-real-algorithm:abcd"]);
