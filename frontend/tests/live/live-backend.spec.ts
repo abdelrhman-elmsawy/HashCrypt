@@ -2316,6 +2316,92 @@ test("Python wordlist API enforces the 10 MiB saved-input boundary", async ({ pa
   expect(status).toBe(400);
 });
 
+test("Astro completes Python single-target audits for encoded legacy formats", async ({ page }) => {
+  test.setTimeout(240_000);
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const cases = [
+    ...legacyProtocolVectors.argon2.targets.map((target: string) => ({
+      algorithm: "argon2",
+      target,
+      plaintext: legacyProtocolVectors.argon2.password
+    })),
+    {
+      algorithm: "scrypt",
+      target: legacyProtocolVectors.scrypt.target,
+      plaintext: legacyProtocolVectors.scrypt.password
+    },
+    {
+      algorithm: "netntlmv1",
+      target: legacyProtocolVectors.netntlmv1.standard,
+      plaintext: legacyProtocolVectors.netntlmv1.password
+    },
+    {
+      algorithm: "netntlmv1",
+      target: legacyProtocolVectors.netntlmv1.ess,
+      plaintext: legacyProtocolVectors.netntlmv1.password
+    },
+    {
+      algorithm: "wpa_eapol",
+      target: legacyProtocolVectors.wpa_eapol.target,
+      plaintext: legacyProtocolVectors.wpa_eapol.password
+    },
+    {
+      algorithm: "krb5tgs",
+      target: legacyProtocolVectors.kerberos.tgs,
+      plaintext: legacyProtocolVectors.kerberos.password
+    },
+    {
+      algorithm: "krb5asrep",
+      target: legacyProtocolVectors.kerberos.asrep,
+      plaintext: legacyProtocolVectors.kerberos.password
+    },
+    {
+      algorithm: "md5crypt",
+      target: legacyProtocolVectors.md5crypt.target,
+      plaintext: legacyProtocolVectors.md5crypt.password
+    },
+    {
+      algorithm: "sha256crypt",
+      target: legacyProtocolVectors.sha256crypt.target,
+      plaintext: legacyProtocolVectors.sha256crypt.password
+    }
+  ];
+  const candidates = Array.from(new Set([
+    legacyProtocolVectors.wrong_candidate,
+    ...cases.map((item) => item.plaintext)
+  ]));
+  const candidatesName = "live-python-encoded-candidates-" + Date.now() + ".txt";
+
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name: candidatesName,
+    mimeType: "text/plain",
+    buffer: Buffer.from(candidates.join("\n") + "\n")
+  });
+  await page.getByRole("button", { name: "Save to server library" }).click();
+  await expect(page.locator(".wordlist-library-list")).toContainText(candidatesName);
+
+  const panel = page.locator(".python-session-panel");
+  await panel.locator("#python-session-mode").selectOption("single");
+  await selectSavedWordlist(panel.locator("#python-session-wordlist"), candidatesName);
+
+  for (const item of cases) {
+    await panel.locator("#python-session-hash").fill(item.target);
+    await panel.locator("#python-session-algorithm").fill(item.algorithm);
+    await panel.getByRole("button", { name: "Start Python audit" }).click();
+    await expect(panel.locator(".success-message")).toContainText("Python audit session started.");
+    await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 30_000 });
+    await expect(
+      panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Match found" })
+    ).toContainText("Yes");
+    await expect(
+      panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Attempts" })
+    ).not.toContainText("0");
+  }
+});
+
 test("Astro completes a real Python multi-target hashlist audit", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
