@@ -393,6 +393,9 @@ struct JobRecord {
     // A terminal state remains active for History-clear purposes until its
     // final async-job snapshot and audit event are committed atomically.
     persistence_pending: bool,
+    // True while the worker is verifying the candidate outside the job-store lock.
+    // Paused checkpoint reads wait for this boundary before returning durable state.
+    in_flight: bool,
     error: Option<String>,
 }
 
@@ -1726,6 +1729,7 @@ async fn run_job(id: String) {
                         return;
                     }
                     job.status = JobStatus::Running;
+                    job.in_flight = true;
                     Some((
                         job.algorithm.clone(),
                         job.target.clone(),
@@ -1764,6 +1768,7 @@ async fn run_job(id: String) {
             let Some(job) = store.get_mut(&id) else {
                 return;
             };
+            job.in_flight = false;
             job.elapsed_sec += candidate_started.elapsed().as_secs_f64();
             if job.status == JobStatus::Cancelled {
                 let snapshot = job.clone();
@@ -1950,6 +1955,7 @@ async fn insert_job(
         matches,
         status: status.clone(),
         persistence_pending: status == JobStatus::Completed,
+        in_flight: false,
         error: None,
     };
     store.insert(id.clone(), record.clone());
@@ -2155,9 +2161,20 @@ async fn job_checkpoint(
     // in-memory checkpoint may be ahead of the last committed SQLite snapshot.
     // Flush the authoritative latest state, then return the persisted snapshot
     // below rather than advertising progress that a process restart could lose.
-    let live_snapshot = {
-        let store = job_store().lock().await;
-        store.get(&id).cloned()
+    let live_snapshot = loop {
+        let snapshot = {
+            let store = job_store().lock().await;
+            store.get(&id).cloned()
+        };
+        match snapshot {
+            Some(snapshot) if snapshot.in_flight && snapshot.status == JobStatus::Paused => {
+                // Pause changes the visible state immediately, but the worker may
+                // still be completing one blocking verification. Do not return a
+                // restart checkpoint until that candidate has been accounted for.
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            other => break other,
+        }
     };
     if let Some(snapshot) = live_snapshot {
         persist_job_snapshot(id.clone(), snapshot)
@@ -3901,6 +3918,7 @@ mod tests {
             matches: Vec::new(),
             status: JobStatus::Paused,
             persistence_pending: false,
+            in_flight: false,
             error: None,
         };
         let mut delayed = current.clone();
@@ -4165,6 +4183,7 @@ mod tests {
             matches: Vec::new(),
             status: JobStatus::Completed,
             persistence_pending: true,
+            in_flight: false,
             error: None,
         };
         job_store().lock().await.insert(id.clone(), record.clone());
@@ -7316,6 +7335,7 @@ mod tests {
             matches: Vec::new(),
             status: JobStatus::Running,
             persistence_pending: false,
+            in_flight: false,
             error: None,
         };
         job_store().lock().await.insert(live_id.clone(), live_job);
