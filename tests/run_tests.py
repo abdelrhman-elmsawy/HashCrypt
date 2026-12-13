@@ -2573,6 +2573,14 @@ def t_webapp():
               and response.get_json().get("error") ==
                   "saved checkpoint could not be loaded"
               and "private checkpoint path" not in response.get_data(as_text=True))
+        response = client.get("/api/v1/session/checkpoint")
+        v1_error_payload = response.get_json(silent=True) or {}
+        check("v1 checkpoint inspection hides internal storage errors",
+              response.status_code == 503
+              and v1_error_payload.get("api_version") == 1
+              and v1_error_payload.get("backend") == "python"
+              and v1_error_payload.get("error") == "saved checkpoint is unavailable"
+              and "private checkpoint path" not in response.get_data(as_text=True))
     finally:
         webapp.checkpoint.load_checkpoint = original_checkpoint_loader
 
@@ -3999,22 +4007,45 @@ def t_checkpoint_storage():
         check("checkpoint saves and reloads exact candidate offsets",
               save_checkpoint(path, payload) is None
               and load_checkpoint(path) == payload)
+        original_replace = os.replace
+        def failing_checkpoint_replace(source, destination):
+            raise OSError("simulated atomic checkpoint replacement failure")
+        os.replace = failing_checkpoint_replace
+        try:
+            try:
+                save_checkpoint(path, {"replacement": "must not persist"})
+                replace_failure_observed = False
+            except OSError:
+                replace_failure_observed = True
+        finally:
+            os.replace = original_replace
+        temporary_files = [
+            name for name in os.listdir(os.path.dirname(path))
+            if name.startswith(".hashcrypt-checkpoint-")
+        ]
+        check("checkpoint atomic replace failure preserves the last good snapshot",
+              replace_failure_observed
+              and load_checkpoint(path) == payload
+              and temporary_files == [])
         check("checkpoint clear removes persisted state",
               clear_checkpoint(path) and load_checkpoint(path) is None
               and not clear_checkpoint(path))
+        save_checkpoint(path, payload)
         try:
             save_checkpoint(path, {"oversized": "x" * (1024 * 1024)})
             oversized_save_rejected = False
         except CheckpointError:
             oversized_save_rejected = True
         check("checkpoint refuses oversized payloads before replacing saved state",
-              oversized_save_rejected and load_checkpoint(path) is None)
+              oversized_save_rejected and load_checkpoint(path) == payload)
+        save_checkpoint(path, payload)
         try:
             save_checkpoint(path, {"non_finite": float("nan")})
             non_finite_rejected = False
         except CheckpointError:
             non_finite_rejected = True
-        check("checkpoint rejects non-finite JSON numbers", non_finite_rejected)
+        check("checkpoint rejects non-finite JSON numbers without replacing saved state",
+              non_finite_rejected and load_checkpoint(path) == payload)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write('{"schema_version":true,"payload":{}}')
         try:
@@ -4191,6 +4222,24 @@ def t_webapp_checkpoint_api():
               and versioned_discarded.headers.get("Cache-Control") == "no-store"
               and versioned_discarded.headers.get("X-Content-Type-Options") == "nosniff"
               and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is None)
+        original_clear_checkpoint = checkpoint_store.clear_checkpoint
+        def failing_checkpoint_clear(path):
+            raise OSError("private checkpoint path and filesystem details")
+        checkpoint_store.clear_checkpoint = failing_checkpoint_clear
+        try:
+            with webapp._job_lock:
+                webapp._job.clear()
+                webapp._job.update({"state": "idle"})
+            failed_discard = client.post("/api/v1/session/checkpoint/discard")
+            failed_discard_payload = failed_discard.get_json(silent=True) or {}
+            check("v1 checkpoint discard hides internal filesystem errors",
+                  failed_discard.status_code == 503
+                  and failed_discard_payload.get("api_version") == 1
+                  and failed_discard_payload.get("backend") == "python"
+                  and failed_discard_payload.get("error") == "saved checkpoint could not be discarded"
+                  and "private checkpoint path" not in failed_discard.get_data(as_text=True))
+        finally:
+            checkpoint_store.clear_checkpoint = original_clear_checkpoint
         # Checkpoint writers must hold the job lock across the atomic file write;
         # otherwise a delayed runner snapshot could recreate a discarded file.
         lock_observations = []
