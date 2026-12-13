@@ -340,10 +340,8 @@ test("Rust salted mixed-hashlist checkpoint survives restart and resumes both sa
     );
     expect(paused.status).toBe(200);
     expect(paused.data.status).toBe("paused");
-    // Let any in-flight bounded bcrypt verification finish before reading the
-    // durability checkpoint; the worker remains paused afterwards.
-    await pause(900);
-
+    // The checkpoint endpoint waits for any in-flight candidate to be
+    // accounted for while the job is paused, then returns the durable snapshot.
     const checkpointBeforeRestart = await jsonRequest(
       baseUrl,
       "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint",
