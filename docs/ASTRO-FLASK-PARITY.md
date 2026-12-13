@@ -189,3 +189,13 @@ Remaining process-recovery cases:
 - CodeQL [49049520435](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49049520435) passed all 4/4 analyzers.
 - This adds evidence to Python Hashlist parser behavior but does not close the overall Hashlist row: Rust live parser parity, complete byte/entry boundaries, broader malformed encoded formats, duplicate/alias behavior and cancellation/error recovery remain partial. The 31-row matrix remains 11 Verified / 19 Partial / 1 other pending further evidence and the remaining non-Hashlist release gates.
 - The published GitHub Release remains v2.5.3; no version bump or new release assets were created by this test commit.
+
+## Integration continuation — 2026-12-13 (Rust hashlist parser normalization and malformed-input coverage)
+
+- Added a Rust parser regression test for CRLF and blank-line handling, surrounding whitespace, comment-only lines, case-insensitive hexadecimal digests, canonical algorithm aliases (SHA-256 / sha256), stable deduplication/order, and unprefixed raw digests under an explicit default algorithm.
+- The same test rejects unknown algorithms, empty and non-hex digests, malformed salted rows (missing digest, empty salt, invalid digest), malformed encoded PBKDF2 targets, and comment-only input.
+- The regression test is present and passed on both supported CI operating systems: Rust test suite 43 + 80 passed on Ubuntu and 43 + 79 passed on Windows; formatting and Clippy passed on both.
+- Final CI on 3eacf84a91b57f29a3e907364babf31ea6641f50: [49051243682](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49051243682) passed all jobs. Astro desktop/mobile Playwright: 146 passed; live Python/Rust browser integration: 27 passed; Python self-tests: 812 passed on each version 3.9–3.13; Windows compatibility, Rust Windows/Ubuntu and Python source/wheel distribution builds succeeded.
+- CodeQL [49051242908](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49051242908) passed all 4/4 analyzers (Python, JavaScript/TypeScript, Actions and Rust).
+- This closes the newly added parser regression-test task, but does not close the full Hashlist workflow. Hashlist upload/validation and multi-target audit remain Partial pending ordinary-target byte/count boundaries, broader encoded-format parser cases, duplicate/alias semantics across backends, and cancellation/error recovery.
+- The latest published GitHub Release remains v2.5.3. The successful Python distribution artifacts from this CI run are verification artifacts, not GitHub Release assets. A versioned final commit and verified Windows/Linux release archives, checksums and provenance are still required.
