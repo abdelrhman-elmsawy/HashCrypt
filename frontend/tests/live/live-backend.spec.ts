@@ -1664,6 +1664,27 @@ test("Rust API rejects a saved hashlist above the unique-target limit", async ({
   expect(status).toBe(400);
 });
 
+test("Rust wordlist API enforces the 10 MiB saved-input boundary", async ({ page }) => {
+  test.setTimeout(120_000);
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const status = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/wordlists", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "live-rust-over-byte-limit.txt",
+        content: "x".repeat(10 * 1024 * 1024 + 1)
+      })
+    });
+    return response.status;
+  });
+
+  expect(status).toBe(400);
+});
+
 test("Python hashlist start rejects invalid saved-input and configuration payloads", async ({ page }) => {
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
@@ -1793,6 +1814,27 @@ test("Python API rejects a saved hashlist above the unique-target limit", async 
         hashlist_wordlist_id: hashlistId,
         wordlist_id: candidateId,
         algorithm: ""
+      })
+    });
+    return response.status;
+  });
+
+  expect(status).toBe(400);
+});
+
+test("Python wordlist API enforces the 10 MiB saved-input boundary", async ({ page }) => {
+  test.setTimeout(120_000);
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const status = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/wordlists", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "live-python-over-byte-limit.txt",
+        content: "x".repeat(10 * 1024 * 1024 + 1)
       })
     });
     return response.status;
