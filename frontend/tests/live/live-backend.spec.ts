@@ -1833,6 +1833,9 @@ test("Python hashlist start validates saved target contents against real parsers
       { key: "malformedDigest", content: "sha256:not-a-hex-digest\n", algorithm: "" },
       { key: "adaptiveInMixedList", content: "bcrypt:not-a-valid-bcrypt-hash\n", algorithm: "" },
       { key: "saltedInMixedList", content: "sha256_pass_salt:not-a-valid-salted-hash\n", algorithm: "" },
+      { key: "malformedSaltedDigest", content: "sha256_pass_salt:pepper:not-a-hex-digest\n", algorithm: "" },
+      { key: "emptySalt", content: "sha256_pass_salt::" + "0".repeat(64) + "\n", algorithm: "" },
+      { key: "malformedPbkdf2", content: "pbkdf2_sha256:not-a-phc-target\n", algorithm: "" },
       { key: "malformedLegacyDigest", content: "not-a-hex-digest\n", algorithm: "sha256" },
       { key: "unsupportedPrefix", content: "not-a-real-algorithm:abcd\n", algorithm: "" }
     ];
@@ -1857,6 +1860,9 @@ test("Python hashlist start validates saved target contents against real parsers
     malformedDigest: 400,
     adaptiveInMixedList: 400,
     saltedInMixedList: 400,
+    malformedSaltedDigest: 400,
+    emptySalt: 400,
+    malformedPbkdf2: 400,
     malformedLegacyDigest: 400,
     unsupportedPrefix: 400
   });
