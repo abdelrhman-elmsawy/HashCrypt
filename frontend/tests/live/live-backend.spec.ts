@@ -1609,6 +1609,49 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   expect(await submitHashlist(malformedName, smallCandidatesName)).toBe(400);
 });
 
+test("Python hashlist start rejects invalid saved-input and configuration payloads", async ({ page }) => {
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const checks = await page.evaluate(async () => {
+    const hashlistId = "11111111111111111111111111111111";
+    const candidateId = "22222222222222222222222222222222";
+    const post = async (payload: Record<string, unknown>) => {
+      const response = await fetch("/api/v1/session/hashlist/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      return response.status;
+    };
+    const base = { hashlist_wordlist_id: hashlistId, wordlist_id: candidateId };
+    return {
+      malformedHashlistId: await post({ ...base, hashlist_wordlist_id: "../outside" }),
+      sameSavedFileId: await post({ ...base, wordlist_id: hashlistId }),
+      missingSavedFiles: await post(base),
+      invalidAlgorithmType: await post({ ...base, algorithm: 42 }),
+      oversizedAlgorithm: await post({ ...base, algorithm: "x".repeat(65) }),
+      oversizedSalt: await post({ ...base, salt: "s".repeat(257) }),
+      invalidSaltPosition: await post({ ...base, salt_pos: "middle" }),
+      invalidRulesContainer: await post({ ...base, rules: "all" }),
+      invalidRuleType: await post({ ...base, rules: ["capitalize", 7] })
+    };
+  });
+
+  expect(checks).toEqual({
+    malformedHashlistId: 400,
+    sameSavedFileId: 400,
+    missingSavedFiles: 404,
+    invalidAlgorithmType: 400,
+    oversizedAlgorithm: 400,
+    oversizedSalt: 400,
+    invalidSaltPosition: 400,
+    invalidRulesContainer: 400,
+    invalidRuleType: 400
+  });
+});
+
 test("Astro completes a real Python multi-target hashlist audit", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
