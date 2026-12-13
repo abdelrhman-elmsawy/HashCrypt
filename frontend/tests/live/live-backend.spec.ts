@@ -9,6 +9,10 @@ const digestVectors = JSON.parse(
 );
 const rawDigestVectors = digestVectors.raw;
 
+const legacyProtocolVectors = JSON.parse(
+  readFileSync(new URL("../../../rust/tests/fixtures/legacy-protocol-vectors.json", import.meta.url), "utf8")
+);
+
 test.afterEach(async ({ page }) => {
   // Let in-flight background dashboard requests settle before the page fixture
   // closes; otherwise Playwright can report "route.fetch: Test ended" against
@@ -1608,6 +1612,61 @@ test("Astro completes one mixed Rust hashlist job for all adaptive and salted fo
     .toContainText(String(targetEntries.length));
 });
 
+test("Astro completes Rust encoded hashlist jobs for Argon2 variants and scrypt", async ({ page }) => {
+  test.setTimeout(120_000);
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const targetEntries = legacyProtocolVectors.argon2.targets
+    .map((target: string) => "argon2:" + target)
+    .concat(["scrypt:" + legacyProtocolVectors.scrypt.target]);
+  const candidates = Array.from(new Set([
+    legacyProtocolVectors.argon2.password,
+    legacyProtocolVectors.scrypt.password,
+    "wrong"
+  ]));
+
+  const targetsName = "live-rust-encoded-targets-" + Date.now() + ".txt";
+  const candidatesName = "live-rust-encoded-candidates-" + Date.now() + ".txt";
+  await page.locator("#hashlist-import-file").setInputFiles({
+    name: targetsName,
+    mimeType: "text/plain",
+    buffer: Buffer.from(targetEntries.join("\n") + "\n")
+  });
+  await expect(page.locator(".hashlist-import-panel .result-card"))
+    .toContainText(String(targetEntries.length));
+  await page.getByRole("button", { name: "Save hashlist to backend library" }).click();
+  await expect(page.locator(".hashlist-import-panel").getByRole("status"))
+    .toContainText("Hashlist saved to the backend library");
+
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name: candidatesName,
+    mimeType: "text/plain",
+    buffer: Buffer.from(candidates.join("\n") + "\n")
+  });
+  await page.getByRole("button", { name: "Save to server library" }).click();
+  await expect(page.locator(".wordlist-library-list")).toContainText(candidatesName);
+
+  const jobs = page.locator(".jobs-workspace");
+  await jobs.getByLabel("Audit mode").selectOption("hashlist");
+  await selectSavedWordlist(jobs.locator("#job-hashlist-file"), targetsName);
+  await selectSavedWordlist(jobs.locator("#job-hashlist-candidates"), candidatesName);
+  await jobs.locator("#job-algorithm").fill("");
+  await jobs.getByRole("button", { name: "Create hashlist job" }).click();
+  await expect(jobs.locator(".success-message")).toContainText(
+    "Hashlist audit job created for " + targetEntries.length + " targets:"
+  );
+
+  const detail = jobs.locator(".job-detail");
+  const status = detail.locator(".detail-pair").filter({ hasText: "Status" });
+  await expect(status).toContainText("completed", { timeout: 60_000 });
+  await expect(detail.locator(".detail-pair").filter({ hasText: "Targets" }))
+    .toContainText(String(targetEntries.length));
+  await expect(detail.locator(".detail-pair").filter({ hasText: "Matched targets" }))
+    .toContainText(String(targetEntries.length));
+});
+
 test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ page }) => {
   test.setTimeout(120_000);
   await forwardApiToBackend(page, 5002);
@@ -1631,7 +1690,7 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   const saltedTargets = Array.from({ length: 129 }, (_, index) =>
     "sha256_pass_salt:pepper:" + index.toString(16).padStart(64, "0")
   );
-  const oneAdaptiveTarget = ["bcrypt:" + digestVectors.adaptive.find((item) => item.algorithm === "bcrypt").target];
+  const oneAdaptiveTarget = ["argon2:" + legacyProtocolVectors.argon2.targets[0]];
   const malformedAdaptiveTarget = ["bcrypt:not-a-valid-bcrypt"];
   const smallCandidates = ["not-a-match"];
   const oversizedCandidates = Array.from({ length: 129 }, (_, index) => "candidate-" + index);
@@ -1659,7 +1718,7 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
 
   const adaptiveLimitName = "live-rust-adaptive-target-limit-" + Date.now() + ".txt";
   const saltedLimitName = "live-rust-salted-target-limit-" + Date.now() + ".txt";
-  const adaptiveOneName = "live-rust-adaptive-one-target-" + Date.now() + ".txt";
+  const encodedOneName = "live-rust-encoded-one-target-" + Date.now() + ".txt";
   const malformedName = "live-rust-malformed-adaptive-" + Date.now() + ".txt";
   const malformedRawName = "live-rust-malformed-raw-" + Date.now() + ".txt";
   const unsupportedAlgorithmName = "live-rust-unsupported-algorithm-" + Date.now() + ".txt";
@@ -1671,7 +1730,7 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
 
   await saveHashlist(adaptiveLimitName, adaptiveTargets);
   await saveHashlist(saltedLimitName, saltedTargets);
-  await saveHashlist(adaptiveOneName, oneAdaptiveTarget);
+  await saveHashlist(encodedOneName, oneAdaptiveTarget);
   await saveHashlist(malformedName, malformedAdaptiveTarget);
   await saveHashlist(malformedRawName, ["sha256:not-a-hex-digest"]);
   await saveHashlist(unsupportedAlgorithmName, ["not-a-real-algorithm:abcd"]);
@@ -1696,7 +1755,7 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
 
   expect(await submitHashlist(adaptiveLimitName, smallCandidatesName)).toBe(400);
   expect(await submitHashlist(saltedLimitName, smallCandidatesName)).toBe(400);
-  expect(await submitHashlist(adaptiveOneName, largeCandidatesName)).toBe(400);
+  expect(await submitHashlist(encodedOneName, largeCandidatesName)).toBe(400);
   expect(await submitHashlist(malformedName, smallCandidatesName)).toBe(400);
   expect(await submitHashlist(malformedRawName, smallCandidatesName)).toBe(400);
   expect(await submitHashlist(unsupportedAlgorithmName, smallCandidatesName)).toBe(400);
