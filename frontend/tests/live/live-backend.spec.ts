@@ -1733,6 +1733,17 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   const malformedSaltedName = "live-rust-malformed-salted-" + Date.now() + ".txt";
   const emptySaltName = "live-rust-empty-salt-" + Date.now() + ".txt";
   const malformedPbkdf2Name = "live-rust-malformed-pbkdf2-" + Date.now() + ".txt";
+  const malformedEncodedTargets = [
+    ["argon2", "$argon2id$v=19$m=65536,t=4,p=1$c2FsdHNhbHQ$AAAAAAAAAAAAAAAAAAAAAA"],
+    ["scrypt", "$scrypt$ln=17,r=8,p=1$c2FsdHNhbHQ$AAAAAAAAAAAAAAAAAAAAAA"],
+    ["netntlmv1", "not-a-valid-netntlmv1-record"],
+    ["wpa_eapol", "WPA*02*not-a-valid-eapol-record"],
+    ["krb5tgs", "$krb5tgs$23$user$realm$spn$not-a-valid-checksum$not-a-valid-edata2"],
+    ["krb5asrep", "$krb5asrep$23$user@REALM:not-a-valid-checksum:not-a-valid-edata2"]
+  ];
+  const malformedEncodedNames = malformedEncodedTargets.map(([algorithm]) =>
+    "live-rust-malformed-" + algorithm + "-" + Date.now() + ".txt"
+  );
   const smallCandidatesName = "live-rust-small-candidates-" + Date.now() + ".txt";
   const largeCandidatesName = "live-rust-large-candidates-" + Date.now() + ".txt";
 
@@ -1745,6 +1756,9 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   await saveHashlist(malformedSaltedName, ["sha256_pass_salt:pepper:not-a-hex-digest"]);
   await saveHashlist(emptySaltName, ["sha256_pass_salt::" + "0".repeat(64)]);
   await saveHashlist(malformedPbkdf2Name, ["pbkdf2_sha256:not-a-phc-target"]);
+  for (const [index, [algorithm, target]] of malformedEncodedTargets.entries()) {
+    await saveHashlist(malformedEncodedNames[index], [algorithm + ":" + target]);
+  }
   await saveCandidates(smallCandidatesName, smallCandidates);
   await saveCandidates(largeCandidatesName, oversizedCandidates);
 
@@ -1770,6 +1784,9 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   expect(await submitHashlist(malformedSaltedName, smallCandidatesName)).toBe(400);
   expect(await submitHashlist(emptySaltName, smallCandidatesName)).toBe(400);
   expect(await submitHashlist(malformedPbkdf2Name, smallCandidatesName)).toBe(400);
+  for (const name of malformedEncodedNames) {
+    expect(await submitHashlist(name, smallCandidatesName)).toBe(400);
+  }
 });
 
 test("Rust API rejects a saved hashlist above the unique-target limit", async ({ page }) => {
