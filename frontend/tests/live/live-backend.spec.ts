@@ -1652,6 +1652,59 @@ test("Python hashlist start rejects invalid saved-input and configuration payloa
   });
 });
 
+test("Python hashlist start validates saved target contents against real parsers", async ({ page }) => {
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const results = await page.evaluate(async () => {
+    const suffix = Date.now();
+    const save = async (name: string, content: string) => {
+      const response = await fetch("/api/v1/wordlists", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, content })
+      });
+      const body = await response.json();
+      if (response.status !== 201 || typeof body.id !== "string") {
+        throw new Error(`Could not save live hashlist fixture: ${response.status}`);
+      }
+      return body.id as string;
+    };
+    const candidateId = await save(`live-python-validation-candidates-${suffix}.txt`, "dragon\n");
+    const fixtures = [
+      { key: "malformedDigest", content: "sha256:not-a-hex-digest\n", algorithm: "" },
+      { key: "adaptiveInMixedList", content: "bcrypt:not-a-valid-bcrypt-hash\n", algorithm: "" },
+      { key: "saltedInMixedList", content: "sha256_pass_salt:not-a-valid-salted-hash\n", algorithm: "" },
+      { key: "malformedLegacyDigest", content: "not-a-hex-digest\n", algorithm: "sha256" },
+      { key: "unsupportedPrefix", content: "not-a-real-algorithm:abcd\n", algorithm: "" }
+    ];
+    const statuses: Record<string, number> = {};
+    for (const fixture of fixtures) {
+      const hashlistId = await save(`live-python-validation-${fixture.key}-${suffix}.txt`, fixture.content);
+      const response = await fetch("/api/v1/session/hashlist/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hashlist_wordlist_id: hashlistId,
+          wordlist_id: candidateId,
+          algorithm: fixture.algorithm
+        })
+      });
+      statuses[fixture.key] = response.status;
+    }
+    return statuses;
+  });
+
+  expect(results).toEqual({
+    malformedDigest: 400,
+    adaptiveInMixedList: 400,
+    saltedInMixedList: 400,
+    malformedLegacyDigest: 400,
+    unsupportedPrefix: 400
+  });
+});
+
 test("Astro completes a real Python multi-target hashlist audit", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
