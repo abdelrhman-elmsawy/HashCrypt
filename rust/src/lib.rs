@@ -2238,11 +2238,20 @@ mod tests {
             ("non-hex digest", "sha256:not-a-hex-digest".to_string()),
             ("missing salted digest", "sha256_salt_pass:salt".to_string()),
             ("empty salted salt", format!("sha256_salt_pass::{sha}")),
-            ("invalid salted digest", "sha256_salt_pass:salt:bad".to_string()),
-            ("malformed encoded target", "pbkdf2_sha256:not-a-phc-target".to_string()),
+            (
+                "invalid salted digest",
+                "sha256_salt_pass:salt:bad".to_string(),
+            ),
+            (
+                "malformed encoded target",
+                "pbkdf2_sha256:not-a-phc-target".to_string(),
+            ),
         ];
         for (label, value) in malformed {
-            assert!(parse_hashlist(&value, None).is_err(), "accepted {label}: {value}");
+            assert!(
+                parse_hashlist(&value, None).is_err(),
+                "accepted {label}: {value}"
+            );
         }
 
         let comments_only = parse_hashlist("# comment\r\n  # another comment\r\n", None);
