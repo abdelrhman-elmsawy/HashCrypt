@@ -2259,6 +2259,28 @@ mod tests {
     }
 
     #[test]
+    fn mixed_hashlist_parser_enforces_unique_target_limit() {
+        let make_input = |count: usize| {
+            (0..count)
+                .map(|index| format!("sha256:{index:064x}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        let at_limit = parse_hashlist(&make_input(100_000), None).unwrap();
+        assert_eq!(at_limit.len(), 100_000);
+
+        let over_limit = make_input(100_001);
+        let error = parse_hashlist(&over_limit, None).unwrap_err();
+        assert!(error.to_string().contains("100,000-target limit"));
+
+        // Repeated rows do not consume additional unique-target capacity.
+        let duplicates = format!("{}\n{}", "sha256:".to_string() + &"a".repeat(64), "sha256:".to_string() + &"A".repeat(64));
+        let parsed = parse_hashlist(&duplicates, None).unwrap();
+        assert_eq!(parsed.len(), 1);
+    }
+
+    #[test]
     fn md5crypt_known_answer_validation_and_bounded_search_work() {
         let vectors = legacy_protocol_vectors();
         let target = vectors["md5crypt"]["target"].as_str().unwrap();

@@ -3727,6 +3727,25 @@ def t_hashlist():
             size_rejected = True
         check("hashlist loader enforces byte limits", size_rejected)
 
+        # The configurable boundary is exact, unique targets count once, and
+        # duplicates do not consume the target budget.
+        limited_path = os.path.join(d, "limited-targets.txt")
+        with open(limited_path, "w", encoding="utf-8") as fh:
+            fh.write(targets[0] + "\n" + targets[0].upper() + "\n" + targets[1] + "\n")
+        limited_loaded = load_hashlist(limited_path, "sha256", max_entries=2)
+        check("single-format hashlist accepts the exact unique-entry limit and ignores duplicates",
+              limited_loaded == targets)
+        extra_digest = cracker.compute_digest("delta", "sha256")
+        with open(limited_path, "a", encoding="utf-8") as fh:
+            fh.write(extra_digest + "\n")
+        try:
+            load_hashlist(limited_path, "sha256", max_entries=2)
+            entry_limit_rejected = False
+        except ValueError:
+            entry_limit_rejected = True
+        check("single-format hashlist rejects the first unique entry over its limit",
+              entry_limit_rejected)
+
         ripemd_target = cracker.compute_digest("alpha", "ripemd160")
         ripemd_path = os.path.join(d, "ripemd-targets.txt")
         with open(ripemd_path, "w", encoding="utf-8") as fh:
@@ -3857,6 +3876,30 @@ def t_hashlist():
             unknown_algorithm_rejected = True
         check("mixed parser rejects unknown algorithm prefixes",
               unknown_algorithm_rejected)
+
+        mixed_limit_path = os.path.join(mixed_dir, "mixed-limit.txt")
+        with open(mixed_limit_path, "w", encoding="utf-8") as fh:
+            fh.write(f"md5:{mixed_targets[0][1]}\\n")
+            fh.write(f"md5:{mixed_targets[0][1].upper()}\\n")
+            fh.write(f"sha256:{mixed_targets[1][1]}\\n")
+        mixed_limited = load_mixed_hashlist(mixed_limit_path, max_entries=2)
+        check("mixed hashlist accepts exact unique-entry limit and ignores duplicates",
+              mixed_limited == mixed_targets[:2])
+        with open(mixed_limit_path, "a", encoding="utf-8") as fh:
+            fh.write(f"ntlm:{mixed_targets[2][1]}\\n")
+        try:
+            load_mixed_hashlist(mixed_limit_path, max_entries=2)
+            mixed_limit_rejected = False
+        except ValueError:
+            mixed_limit_rejected = True
+        check("mixed hashlist rejects the first unique entry over its limit",
+              mixed_limit_rejected)
+        try:
+            load_mixed_hashlist(mixed_limit_path, max_bytes=1)
+            mixed_byte_limit_rejected = False
+        except ValueError:
+            mixed_byte_limit_rejected = True
+        check("mixed hashlist enforces byte limits", mixed_byte_limit_rejected)
     
         adaptive_path = os.path.join(mixed_dir, "adaptive-mixed.txt")
         with open(adaptive_path, "w", encoding="utf-8") as fh:
