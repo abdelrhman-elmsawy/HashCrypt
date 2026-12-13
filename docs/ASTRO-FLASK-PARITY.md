@@ -1,7 +1,7 @@
 # Flask to Astro behavior parity
 
 Status: **in progress; release blocked**
-Reviewed: 2026-12-12
+Reviewed: 2026-12-13
 Baseline: Flask dashboard and API in `hashcrypt/webapp.py`, `hashcrypt/templates/index.html`, and `hashcrypt/static/dashboard.js`; Astro client in `frontend/src`; backend contract in [API-CONTRACT.md](API-CONTRACT.md).
 
 “Verified” means an Astro workflow reaches the selected backend, handles the response, and has an automated regression test. A matching component or mocked visual alone is not enough. “Partial” identifies missing parity checks or behavior; “Missing” identifies a Flask workflow without an equivalent Astro action. Python and Rust capability differences remain authoritative in each backend's format/job capability response.
@@ -275,3 +275,12 @@ Remaining process-recovery cases:
 - The live Astro-to-backend integration suite now proves both sides of the Python LM and Rust adaptive hashlist candidate boundary: 128 candidates are accepted and 129 are rejected.
 - Rust's 128-candidate acceptance case is cancelled immediately after job creation to avoid spending resources on an intentionally long adaptive audit. Python's accepted LM boundary case is stopped immediately after the session is queued.
 - CI run [49064170146](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49064170146) passed: live Python/Rust integration **35/35**, Astro desktop/mobile **146/146**, Rust Ubuntu **44 + 80**, Rust Windows **44 + 79**, and Python 3.9–3.13 matrix. Portable run [49064170136](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49064170136) passed both platform builds and both clean-runner verifications.
+
+
+## Checkpoint durability regression — 2026-12-13
+
+- Rust async jobs now mark the candidate currently being verified as in flight. A paused checkpoint read waits until that verification has been accounted for, then persists the authoritative latest job record and returns the committed SQLite checkpoint. This closes the race where a candidate could finish after the pause response and after a stale checkpoint had already been read.
+- The full-process restart regression no longer relies on a fixed 900 ms sleep. It pauses the job, reads the checkpoint through the server's synchronization boundary, terminates the first process, starts a second process against the same data directory, and asserts that the recovered checkpoint is byte-for-structure identical before attempting resume.
+- CI run [49072686951](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49072686951) passed all 12 jobs on `52542c59bb41791ad5cf992ebfd828da224e7596`: Python self-tests **826 passed / 0 failed** on each supported Python 3.9–3.13 job; Astro desktop/mobile Playwright **146 passed**; live Python/Rust integration **36 passed**; Rust tests **44 + 80 on Ubuntu** and **44 + 79 on Windows**, with rustfmt and Clippy passing; Windows compatibility and Python source/wheel distribution builds succeeded.
+- Portable run [49072686975](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49072686975) built Windows x64 and Linux x86_64 archives and passed both clean-runner verification jobs. The publication job was skipped because this is not a versioned release commit.
+- This closes the specific Rust paused-checkpoint/in-flight-candidate regression. It does not close the overall Hashlist/checkpoint parity rows, which still retain broader failure-path, lifecycle-race, and malformed-metadata coverage gaps. The published GitHub Release remains **v2.5.3**.
