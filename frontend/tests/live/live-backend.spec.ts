@@ -1582,6 +1582,9 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   const malformedName = "live-rust-malformed-adaptive-" + Date.now() + ".txt";
   const malformedRawName = "live-rust-malformed-raw-" + Date.now() + ".txt";
   const unsupportedAlgorithmName = "live-rust-unsupported-algorithm-" + Date.now() + ".txt";
+  const malformedSaltedName = "live-rust-malformed-salted-" + Date.now() + ".txt";
+  const emptySaltName = "live-rust-empty-salt-" + Date.now() + ".txt";
+  const malformedPbkdf2Name = "live-rust-malformed-pbkdf2-" + Date.now() + ".txt";
   const smallCandidatesName = "live-rust-small-candidates-" + Date.now() + ".txt";
   const largeCandidatesName = "live-rust-large-candidates-" + Date.now() + ".txt";
 
@@ -1591,6 +1594,9 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   await saveHashlist(malformedName, malformedAdaptiveTarget);
   await saveHashlist(malformedRawName, ["sha256:not-a-hex-digest"]);
   await saveHashlist(unsupportedAlgorithmName, ["not-a-real-algorithm:abcd"]);
+  await saveHashlist(malformedSaltedName, ["sha256_pass_salt:pepper:not-a-hex-digest"]);
+  await saveHashlist(emptySaltName, ["sha256_pass_salt::" + "0".repeat(64)]);
+  await saveHashlist(malformedPbkdf2Name, ["pbkdf2_sha256:not-a-phc-target"]);
   await saveCandidates(smallCandidatesName, smallCandidates);
   await saveCandidates(largeCandidatesName, oversizedCandidates);
 
@@ -1613,6 +1619,9 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   expect(await submitHashlist(malformedName, smallCandidatesName)).toBe(400);
   expect(await submitHashlist(malformedRawName, smallCandidatesName)).toBe(400);
   expect(await submitHashlist(unsupportedAlgorithmName, smallCandidatesName)).toBe(400);
+  expect(await submitHashlist(malformedSaltedName, smallCandidatesName)).toBe(400);
+  expect(await submitHashlist(emptySaltName, smallCandidatesName)).toBe(400);
+  expect(await submitHashlist(malformedPbkdf2Name, smallCandidatesName)).toBe(400);
 });
 
 test("Python hashlist start rejects invalid saved-input and configuration payloads", async ({ page }) => {
