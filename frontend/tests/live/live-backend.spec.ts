@@ -1624,6 +1624,46 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   expect(await submitHashlist(malformedPbkdf2Name, smallCandidatesName)).toBe(400);
 });
 
+test("Rust API rejects a saved hashlist above the unique-target limit", async ({ page }) => {
+  test.setTimeout(120_000);
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const status = await page.evaluate(async () => {
+    const suffix = Date.now();
+    const content = Array.from(
+      { length: 100_001 },
+      (_, index) => "sha256:" + index.toString(16).padStart(64, "0")
+    ).join("\n") + "\n";
+    const save = async (name: string, value: string) => {
+      const response = await fetch("/api/v1/wordlists", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, content: value })
+      });
+      const body = await response.json();
+      if (response.status !== 201 || typeof body.id !== "string") {
+        throw new Error("Could not save over-limit Rust hashlist: " + response.status);
+      }
+      return body.id as string;
+    };
+    const hashlistId = await save("live-rust-over-limit-" + suffix + ".txt", content);
+    const candidateId = await save("live-rust-over-limit-candidates-" + suffix + ".txt", "no-match\n");
+    const response = await fetch("/api/v1/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hashlist_wordlist_id: hashlistId,
+        wordlist_id: candidateId
+      })
+    });
+    return response.status;
+  });
+
+  expect(status).toBe(400);
+});
+
 test("Python hashlist start rejects invalid saved-input and configuration payloads", async ({ page }) => {
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
@@ -1718,6 +1758,47 @@ test("Python hashlist start validates saved target contents against real parsers
     malformedLegacyDigest: 400,
     unsupportedPrefix: 400
   });
+});
+
+test("Python API rejects a saved hashlist above the unique-target limit", async ({ page }) => {
+  test.setTimeout(120_000);
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const status = await page.evaluate(async () => {
+    const suffix = Date.now();
+    const content = Array.from(
+      { length: 100_001 },
+      (_, index) => "sha256:" + index.toString(16).padStart(64, "0")
+    ).join("\n") + "\n";
+    const save = async (name: string, value: string) => {
+      const response = await fetch("/api/v1/wordlists", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, content: value })
+      });
+      const body = await response.json();
+      if (response.status !== 201 || typeof body.id !== "string") {
+        throw new Error("Could not save over-limit Python hashlist: " + response.status);
+      }
+      return body.id as string;
+    };
+    const hashlistId = await save("live-python-over-limit-" + suffix + ".txt", content);
+    const candidateId = await save("live-python-over-limit-candidates-" + suffix + ".txt", "no-match\n");
+    const response = await fetch("/api/v1/session/hashlist/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hashlist_wordlist_id: hashlistId,
+        wordlist_id: candidateId,
+        algorithm: ""
+      })
+    });
+    return response.status;
+  });
+
+  expect(status).toBe(400);
 });
 
 test("Astro completes a real Python multi-target hashlist audit", async ({ page }) => {
