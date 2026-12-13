@@ -12,6 +12,23 @@
     const token = typeof config.token === "string" ? config.token : null;
     const historyUnlockTokens = new Map();
 
+    const MAX_PYTHON_HASH_TARGET_CHARS = 16384;
+
+    function validatePythonHashTarget(value) {
+      if (typeof value !== "string") {
+        throw new TypeError("hash must be a string");
+      }
+      const hash = value.trim();
+      const printable = Array.from(hash).every((char) => char.charCodeAt(0) >= 32);
+      const overlongRawHex = hash.length > 512 && /^[0-9a-f]+$/i.test(hash);
+      if (!hash || hash.length > MAX_PYTHON_HASH_TARGET_CHARS || !printable || overlongRawHex) {
+        throw new TypeError(
+          "hash must be printable; encoded targets are limited to 16,384 characters and raw hexadecimal targets to 512"
+        );
+      }
+      return hash;
+    }
+
     function getHistoryUnlockSession(backend) {
       const session = historyUnlockTokens.get(backend);
       if (!session) return null;
@@ -412,9 +429,7 @@
         if (!options || typeof options !== "object" || Array.isArray(options)) {
           throw new TypeError("Python session start requires an options object");
         }
-        if (typeof options.hash !== "string" || !options.hash.trim() || options.hash.length > 512) {
-          throw new TypeError("target hash must contain 1 to 512 characters");
-        }
+        const hash = validatePythonHashTarget(options.hash);
         if (options.algorithm !== undefined &&
             (typeof options.algorithm !== "string" || options.algorithm.length > 64)) {
           throw new TypeError("algorithm must be a string of at most 64 characters");
@@ -451,7 +466,7 @@
           throw new RangeError("min_length must not exceed max_length");
         }
         const body = {
-          hash: options.hash.trim(),
+          hash,
           algorithm: options.algorithm || "",
           charset: options.charset || "",
           threads: integerOptions.threads[0],
@@ -572,10 +587,7 @@
 
       async estimatePythonSession(options) {
         if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError("Python estimate requires an options object");
-        if (typeof options.hash !== "string" || !options.hash.trim() || options.hash.trim().length > 512 ||
-            !Array.from(options.hash.trim()).every((char) => char.charCodeAt(0) >= 32)) {
-          throw new TypeError("hash must be printable and between 1 and 512 characters");
-        }
+        const hash = validatePythonHashTarget(options.hash);
         const algorithm = options.algorithm === undefined ? "" : options.algorithm;
         const charset = options.charset === undefined ? "" : options.charset;
         if (typeof algorithm !== "string" || algorithm.length > 64) throw new TypeError("algorithm must be a string of at most 64 characters");
@@ -591,7 +603,7 @@
           throw new RangeError("candidate budget must be between 1 and 10,000,000");
         }
         const payload = await requestForm("/estimate", {
-          hash: options.hash.trim(), algo: algorithm, charset,
+          hash, algo: algorithm, charset,
           minlen: minLength, maxlen: maxLength, candidate_budget: budget
         });
         const count = (value) => Number.isSafeInteger(value) && value >= 0;

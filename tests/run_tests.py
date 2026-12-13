@@ -2053,6 +2053,14 @@ def t_webapp():
         "/api/v1/identify", json={"hash": "a" * 513},
     )
     oversized_raw_hex_payload = oversized_raw_hex_response.get_json(silent=True) or {}
+    oversized_raw_hex_estimate = client.post(
+        "/estimate",
+        data={"hash": "a" * 513, "algo": "sha256", "charset": "abc", "minlen": "1", "maxlen": "1"},
+    )
+    oversized_raw_hex_estimate_payload = oversized_raw_hex_estimate.get_json(silent=True) or {}
+    check("Python estimate preserves the 512-character raw hexadecimal limit",
+          oversized_raw_hex_estimate.status_code == 400
+          and "raw hexadecimal" in oversized_raw_hex_estimate_payload.get("error", ""))
     check("v1 identify preserves the 512-character raw hexadecimal limit",
           oversized_raw_hex_response.status_code == 400
           and "raw hexadecimal" in oversized_raw_hex_payload.get("error", ""))

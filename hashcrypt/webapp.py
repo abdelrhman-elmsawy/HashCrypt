@@ -1195,6 +1195,8 @@ else:
             return jsonify(error="no hash supplied"), 400
         if len(h) > MAX_HASH_TARGET_CHARS or not h.isprintable():
             return jsonify(error=f"hash must be printable and no longer than {MAX_HASH_TARGET_CHARS} characters"), 400
+        if len(h) > 512 and re.fullmatch(r"[0-9a-fA-F]+", h):
+            return jsonify(error="raw hexadecimal hash input exceeds 512 characters"), 400
         try:
             min_len = int(request.form.get("minlen", 1) or 1)
             max_len = int(request.form.get("maxlen", 6) or 6)
