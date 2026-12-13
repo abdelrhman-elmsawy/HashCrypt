@@ -1650,7 +1650,7 @@ test("Rust API rejects a saved hashlist above the unique-target limit", async ({
     };
     const hashlistId = await save("live-rust-over-limit-" + suffix + ".txt", content);
     const candidateId = await save("live-rust-over-limit-candidates-" + suffix + ".txt", "no-match\n");
-    const response = await fetch("/api/v1/jobs", {
+    const response = await fetch("/api/v1/jobs/hashlist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
