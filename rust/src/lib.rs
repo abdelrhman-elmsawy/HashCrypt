@@ -2202,6 +2202,51 @@ mod tests {
         assert!(result.unmatched.is_empty());
     }
     #[test]
+    fn mixed_hashlist_parser_normalizes_lines_aliases_and_rejects_malformed_rows() {
+        let md5 = digest_hex("md5", b"alpha").unwrap();
+        let sha = digest_hex("sha256", b"beta").unwrap();
+
+        // CRLF, surrounding whitespace, comments, canonical aliases, and
+        // case-insensitive raw hex should produce a stable ordered list.
+        let input = format!(
+            "  # imported targets\\r\\n\\r\\n MD5 : {} \\r\\n SHA-256 : {} \\r\\n sha256:{} \\r\\n",
+            md5.to_ascii_uppercase(),
+            sha.to_ascii_uppercase(),
+            sha
+        );
+        let targets = parse_hashlist(&input, None).unwrap();
+        assert_eq!(targets.len(), 2);
+        assert_eq!(targets[0].algorithm, "md5");
+        assert_eq!(targets[0].target, md5);
+        assert_eq!(targets[1].algorithm, "sha256");
+        assert_eq!(targets[1].target, sha);
+
+        // A selected default algorithm also accepts unprefixed raw digests.
+        let unprefixed = parse_hashlist(&format!("  {}  \\r\\n", sha.to_ascii_uppercase()), Some("SHA-256"))
+            .unwrap();
+        assert_eq!(unprefixed.len(), 1);
+        assert_eq!(unprefixed[0].algorithm, "sha256");
+        assert_eq!(unprefixed[0].target, sha);
+
+        let malformed = [
+            ("missing algorithm prefix", format!("# header\\n\\n{sha}")),
+            ("unknown algorithm", "not-a-real-algorithm:abcd".to_string()),
+            ("empty digest", "sha256:".to_string()),
+            ("non-hex digest", "sha256:not-a-hex-digest".to_string()),
+            ("missing salted digest", "sha256_salt_pass:salt".to_string()),
+            ("empty salted salt", format!("sha256_salt_pass::{sha}")),
+            ("invalid salted digest", "sha256_salt_pass:salt:bad".to_string()),
+            ("malformed encoded target", "pbkdf2_sha256:not-a-phc-target".to_string()),
+        ];
+        for (label, value) in malformed {
+            assert!(parse_hashlist(&value, None).is_err(), "accepted {label}: {value}");
+        }
+
+        let comments_only = parse_hashlist("# comment\\r\\n  # another comment\\r\\n", None);
+        assert!(comments_only.is_err());
+    }
+
+    #[test]
     fn md5crypt_known_answer_validation_and_bounded_search_work() {
         let vectors = legacy_protocol_vectors();
         let target = vectors["md5crypt"]["target"].as_str().unwrap();
