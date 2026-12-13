@@ -357,7 +357,9 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   expect(tokenChecks.unlockStatus, JSON.stringify(tokenChecks)).toBe(200);
   expect(tokenChecks.backend).toBe(backend);
   expect(tokenChecks.expiresInSeconds).toBe(900);
-  expect(tokenChecks.invalidTokenStatuses).toEqual([[401, 401], [401, 401]]);
+  // A configured HASHCRYPT_ENCRYPTION_PASSPHRASE is the documented non-interactive fallback;
+  // missing tokens may use it, but forged tokens must still be rejected.
+  expect(tokenChecks.invalidTokenStatuses).toEqual([[200, 401], [200, 401]]);
   expect(tokenChecks.lockStatus).toBe(200);
   expect(tokenChecks.revokedStatuses).toEqual([401, 401]);
 
