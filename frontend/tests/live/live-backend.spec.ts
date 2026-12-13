@@ -1868,25 +1868,15 @@ test("Python hashlist session can be stopped while processing a full-size saved 
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
 
-  const result = await page.evaluate(async () => {
+  const targetCandidate = "candidate-249999-abcdefghijklmnop";
+  const targetDigest = createHash("sha3-512").update(targetCandidate).digest("hex");
+  const result = await page.evaluate(async ({ targetDigest }) => {
     const suffix = Date.now();
     const candidates = Array.from(
       { length: 250_000 },
       (_, index) => "candidate-" + index.toString().padStart(6, "0") + "-abcdefghijklmnop"
     );
-    const targetCandidate = candidates[candidates.length - 1];
-    const targetDigest = await crypto.subtle.digest(
-      "SHA-3-512" as AlgorithmIdentifier,
-      new TextEncoder().encode(targetCandidate)
-    ).catch(() => null);
-    if (!targetDigest) {
-      // SHA-3 is not guaranteed by WebCrypto; use the precomputed raw SHA-512
-      // fallback below only when the browser does not expose SHA-3.
-      return { setupError: "SHA-3 WebCrypto digest unavailable" };
-    }
-    const digest = Array.from(new Uint8Array(targetDigest))
-      .map((value) => value.toString(16).padStart(2, "0"))
-      .join("");
+    const digest = targetDigest;
     const save = async (name: string, content: string) => {
       const response = await fetch("/api/v1/wordlists", {
         method: "POST",
@@ -1932,9 +1922,8 @@ test("Python hashlist session can be stopped while processing a full-size saved 
       completed: session.progress?.completed,
       total: session.progress?.total
     };
-  });
+  }, { targetDigest });
 
-  expect(result.setupError, JSON.stringify(result)).toBeUndefined();
   expect(result.startStatus, JSON.stringify(result)).toBe(202);
   expect(result.stopStatus, JSON.stringify(result)).toBe(200);
   expect(result.finalStatus, JSON.stringify(result)).toBe("cancelled");
