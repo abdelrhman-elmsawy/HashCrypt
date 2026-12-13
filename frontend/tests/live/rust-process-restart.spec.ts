@@ -447,7 +447,7 @@ test("Rust salted mixed-hashlist checkpoint survives restart and resumes both sa
     });
     expect(unverifiableMatchResume.status).toBe(400);
     expect(unverifiableMatchResume.data.api_version).toBe(1);
-    expect(unverifiableMatchResume.data.error).toContain("match that does not verify");
+    expect(unverifiableMatchResume.data.error).toContain("match metadata is inconsistent");
 
     const checkpointAfterRejectedRequests = await jsonRequest(
       baseUrl,
