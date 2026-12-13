@@ -121,6 +121,15 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
   );
   expect(duplicatePauseStatus).toBe(409);
 
+  const activeCheckpointDiscard = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/session/checkpoint/discard", { method: "POST" });
+    return { status: response.status, payload: await response.json() };
+  });
+  expect(activeCheckpointDiscard.status).toBe(409);
+  expect(activeCheckpointDiscard.payload.api_version).toBe(1);
+  expect(activeCheckpointDiscard.payload.backend).toBe("python");
+  expect(activeCheckpointDiscard.payload.error).toContain("active");
+
   let injectedPollFailures = 0;
   let allowPollingRecovery = false;
   await page.route("**/api/v1/session", async (route, request) => {
