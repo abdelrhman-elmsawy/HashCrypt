@@ -311,6 +311,28 @@ test("Rust salted mixed-hashlist checkpoint survives restart and resumes both sa
     expect(typeof originalJobId).toBe("string");
     expect(created.data.target_count).toBe(3);
 
+    // Wait until at least one candidate has been durably attempted. This
+    // gives the malformed-match tests a valid in-range index to challenge.
+    const progressDeadline = Date.now() + 30_000;
+    let runningCheckpoint: any = null;
+    while (Date.now() < progressDeadline) {
+      const current = await jsonRequest(
+        baseUrl,
+        "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint",
+      );
+      expect(current.status).toBe(200);
+      runningCheckpoint = current.data.checkpoint;
+      if (runningCheckpoint.next_index >= 1) break;
+      const status = await jsonRequest(
+        baseUrl,
+        "/api/v1/jobs/" + encodeURIComponent(originalJobId),
+      );
+      expect(status.status).toBe(200);
+      expect(status.data.status).toBe("running");
+      await pause(100);
+    }
+    expect(runningCheckpoint?.next_index).toBeGreaterThanOrEqual(1);
+
     const paused = await jsonRequest(
       baseUrl,
       "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/pause",
