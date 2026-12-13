@@ -1439,10 +1439,11 @@ test("Rust hashlist jobs support pause, resume, cancel, and reject controls afte
       hashlist_wordlist_id: hashlistId,
       wordlist_id: candidateId
     });
-    if (created.status !== 200 || typeof created.data.job?.id !== "string") {
+    // V1JobCreatedResponse flattens JobCreatedResponse into the envelope.
+    if (created.status !== 200 || typeof created.data.id !== "string") {
       return { created, id: null };
     }
-    const id = encodeURIComponent(created.data.job.id);
+    const id = encodeURIComponent(created.data.id);
     const paused = await request("/api/v1/jobs/" + id + "/pause", "POST");
     const pausedStatus = await request("/api/v1/jobs/" + id);
     const resumed = await request("/api/v1/jobs/" + id + "/resume", "POST");
