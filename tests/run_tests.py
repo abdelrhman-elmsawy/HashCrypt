@@ -3879,14 +3879,14 @@ def t_hashlist():
 
         mixed_limit_path = os.path.join(mixed_dir, "mixed-limit.txt")
         with open(mixed_limit_path, "w", encoding="utf-8") as fh:
-            fh.write(f"md5:{mixed_targets[0][1]}\\n")
-            fh.write(f"md5:{mixed_targets[0][1].upper()}\\n")
-            fh.write(f"sha256:{mixed_targets[1][1]}\\n")
+            fh.write(f"md5:{mixed_targets[0][1]}\n")
+            fh.write(f"md5:{mixed_targets[0][1].upper()}\n")
+            fh.write(f"sha256:{mixed_targets[1][1]}\n")
         mixed_limited = load_mixed_hashlist(mixed_limit_path, max_entries=2)
         check("mixed hashlist accepts exact unique-entry limit and ignores duplicates",
               mixed_limited == mixed_targets[:2])
         with open(mixed_limit_path, "a", encoding="utf-8") as fh:
-            fh.write(f"ntlm:{mixed_targets[2][1]}\\n")
+            fh.write(f"ntlm:{mixed_targets[2][1]}\n")
         try:
             load_mixed_hashlist(mixed_limit_path, max_entries=2)
             mixed_limit_rejected = False

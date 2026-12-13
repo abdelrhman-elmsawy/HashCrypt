@@ -2275,7 +2275,9 @@ mod tests {
         assert!(error.to_string().contains("100,000-target limit"));
 
         // Repeated rows do not consume additional unique-target capacity.
-        let duplicates = format!("{}\n{}", "sha256:".to_string() + &"a".repeat(64), "sha256:".to_string() + &"A".repeat(64));
+        let lowercase = format!("sha256:{}", "a".repeat(64));
+        let uppercase_alias = format!("SHA-256:{}", "A".repeat(64));
+        let duplicates = format!("{lowercase}\n{uppercase_alias}");
         let parsed = parse_hashlist(&duplicates, None).unwrap();
         assert_eq!(parsed.len(), 1);
     }
