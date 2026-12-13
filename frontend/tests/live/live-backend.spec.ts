@@ -1209,7 +1209,13 @@ test("Astro completes Python dictionary audits for all 17 raw digest formats", a
     );
     await panel.getByRole("button", { name: "Start Python audit" }).click();
     const response = await responsePromise;
-    expect(response.status(), vector.algorithm).toBe(200);
+    expect(response.status(), vector.algorithm).toBe(202);
+    await expect(response.json(), vector.algorithm).resolves.toMatchObject({
+      api_version: 1,
+      backend: "python",
+      started: true,
+      state: "queued"
+    });
     await expect(panel.locator(".panel-head .tag"), vector.algorithm)
       .toHaveText("completed", { timeout: 30_000 });
     await expect(panel.locator(".python-session-metrics"), vector.algorithm).toContainText("Yes");
