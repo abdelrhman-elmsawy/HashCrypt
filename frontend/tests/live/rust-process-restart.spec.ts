@@ -389,6 +389,44 @@ test("Rust salted mixed-hashlist checkpoint survives restart and resumes both sa
     expect(invalidVersionResume.data.api_version).toBe(1);
     expect(invalidVersionResume.data.error).toContain("version or progress metadata is invalid");
 
+    const outOfRangeMatchCheckpoint = {
+      ...savedCheckpoint,
+      hashlist: {
+        ...savedCheckpoint.hashlist,
+        matches: [{
+          algorithm: "sha256_pass_salt",
+          target: appendDigest,
+          candidate_index: savedCheckpoint.next_index,
+        }],
+      },
+    };
+    const outOfRangeMatchResume = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: outOfRangeMatchCheckpoint,
+      candidates,
+    });
+    expect(outOfRangeMatchResume.status).toBe(400);
+    expect(outOfRangeMatchResume.data.api_version).toBe(1);
+    expect(outOfRangeMatchResume.data.error).toContain("match metadata is inconsistent");
+
+    const unverifiableMatchCheckpoint = {
+      ...savedCheckpoint,
+      hashlist: {
+        ...savedCheckpoint.hashlist,
+        matches: [{
+          algorithm: "sha256_pass_salt",
+          target: appendDigest,
+          candidate_index: 0,
+        }],
+      },
+    };
+    const unverifiableMatchResume = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: unverifiableMatchCheckpoint,
+      candidates,
+    });
+    expect(unverifiableMatchResume.status).toBe(400);
+    expect(unverifiableMatchResume.data.api_version).toBe(1);
+    expect(unverifiableMatchResume.data.error).toContain("match that does not verify");
+
     const checkpointAfterRejectedRequests = await jsonRequest(
       baseUrl,
       "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint",
