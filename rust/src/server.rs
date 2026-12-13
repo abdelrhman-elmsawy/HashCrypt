@@ -5329,6 +5329,17 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(expired.status(), StatusCode::UNAUTHORIZED);
+        let expired_export = router()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/history/export?include_plaintext=true")
+                    .header("x-hashcrypt-unlock-token", &expiring_token)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(expired_export.status(), StatusCode::UNAUTHORIZED);
 
         if let Some(value) = previous {
             std::env::set_var("HASHCRYPT_DATA_DIR", value);
