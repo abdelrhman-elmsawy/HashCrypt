@@ -1282,6 +1282,8 @@ else:
             return jsonify(error="no hash supplied"), 400
         if len(h) > MAX_HASH_TARGET_CHARS or not h.isprintable():
             return jsonify(error=f"hash must be printable and no longer than {MAX_HASH_TARGET_CHARS} characters"), 400
+        if len(h) > 512 and re.fullmatch(r"[0-9a-fA-F]+", h):
+            return jsonify(error="raw hexadecimal hash input exceeds 512 characters"), 400
         analysis = identifier.analyze_hash(h)
         return jsonify(length=analysis.length, charset=analysis.charset,
                        best=analysis.best, crackable=analysis.crackable,
@@ -1390,6 +1392,8 @@ else:
         value = value.strip()
         if not value or len(value) > MAX_HASH_TARGET_CHARS or not value.isprintable():
             return jsonify(api_version=1, error=f"hash must be printable and contain 1 to {MAX_HASH_TARGET_CHARS} characters"), 400
+        if len(value) > 512 and re.fullmatch(r"[0-9a-fA-F]+", value):
+            return jsonify(api_version=1, error="raw hexadecimal hash input exceeds 512 characters"), 400
         if re.fullmatch(r"[0-9a-fA-F]+", value):
             # Keep raw-digest candidate ordering identical to Rust's identify_hash().
             candidates_by_length = {

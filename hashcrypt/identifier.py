@@ -100,7 +100,7 @@ STRUCTURAL_MARKERS: list[tuple[str, str, float]] = [
                                         "NetNTLMv2",                               0.96),
     (r"^\$krb5tgs\$\d+\$[^$]+\$[^$]+\$[^$]+\$[^$]+\$[A-Fa-f0-9]+$",
                                         "Kerberos 5 TGS-REP",                      0.95),
-    (r"^\$krb5asrep\$\d+\$[^$]+@[^$]+:[A-Fa-f0-9]+$",
+    (r"^\$krb5asrep\$\d+\$(?:[^$\r\n]+:[A-Fa-f0-9]{32}\$(?:[A-Fa-f0-9]{2}){32,8192}|[^$\r\n]+@[^$\r\n]+:[A-Fa-f0-9]+)$",
                                         "Kerberos 5 AS-REP",                       0.95),
     (r"^WPA\*01\*[A-Fa-f0-9]{32}\*[A-Fa-f0-9]{12}\*[A-Fa-f0-9]{12}\*[A-Fa-f0-9]{2,64}\*\*\*$",
                                         "WPA PMKID (22000)",                       0.99),

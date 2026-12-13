@@ -2049,6 +2049,19 @@ def t_webapp():
           and long_kerberos_response.status_code == 200
           and long_kerberos_payload.get("input") == kerberos_asrep_target
           and long_kerberos_payload.get("candidates") == ["krb5asrep"])
+    oversized_raw_hex_response = client.post(
+        "/api/v1/identify", json={"hash": "a" * 513},
+    )
+    oversized_raw_hex_payload = oversized_raw_hex_response.get_json(silent=True) or {}
+    check("v1 identify preserves the 512-character raw hexadecimal limit",
+          oversized_raw_hex_response.status_code == 400
+          and "raw hexadecimal" in oversized_raw_hex_payload.get("error", ""))
+    malformed_kerberos_target = "$krb5asrep$23$user@REALM:" + "a" * 31 + "$" + "b" * 64
+    malformed_kerberos_response = client.post(
+        "/api/v1/identify", json={"hash": malformed_kerberos_target},
+    )
+    check("v1 identify rejects malformed Kerberos AS-REP checksum lengths",
+          malformed_kerberos_response.status_code == 400)
     oversized_identify_target = "x" * (webapp.MAX_HASH_TARGET_CHARS + 1)
     oversized_identify_response = client.post(
         "/api/v1/identify", json={"hash": oversized_identify_target},
