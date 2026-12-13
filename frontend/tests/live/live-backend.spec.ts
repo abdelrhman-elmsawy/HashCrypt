@@ -116,10 +116,11 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
   expect(started.pauseStatus, JSON.stringify(started)).toBe(200);
   expect(started.pausedState, JSON.stringify(started)).toBe("paused");
 
-  let injectedPollFailure = false;
+  let injectedPollFailures = 0;
+  let allowPollingRecovery = false;
   await page.route("**/api/v1/session", async (route, request) => {
-    if (request.method() === "GET" && !injectedPollFailure) {
-      injectedPollFailure = true;
+    if (request.method() === "GET" && !allowPollingRecovery) {
+      injectedPollFailures += 1;
       await route.fulfill({
         status: 503,
         contentType: "application/json",
@@ -132,8 +133,11 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
 
   const pollingAlert = page.locator(".python-session-panel .form-error[role='alert']");
   await expect(pollingAlert).toBeVisible({ timeout: 5_000 });
+  await expect.poll(() => injectedPollFailures, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
+  await expect(pollingAlert).toBeVisible();
+  allowPollingRecovery = true;
   await expect(pollingAlert).toBeHidden({ timeout: 5_000 });
-  expect(injectedPollFailure).toBe(true);
+  expect(injectedPollFailures).toBeGreaterThanOrEqual(2);
   await page.unroute("**/api/v1/session");
 
   const result = await page.evaluate(async () => {
