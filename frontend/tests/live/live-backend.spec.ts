@@ -1580,6 +1580,8 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   const saltedLimitName = "live-rust-salted-target-limit-" + Date.now() + ".txt";
   const adaptiveOneName = "live-rust-adaptive-one-target-" + Date.now() + ".txt";
   const malformedName = "live-rust-malformed-adaptive-" + Date.now() + ".txt";
+  const malformedRawName = "live-rust-malformed-raw-" + Date.now() + ".txt";
+  const unsupportedAlgorithmName = "live-rust-unsupported-algorithm-" + Date.now() + ".txt";
   const smallCandidatesName = "live-rust-small-candidates-" + Date.now() + ".txt";
   const largeCandidatesName = "live-rust-large-candidates-" + Date.now() + ".txt";
 
@@ -1587,6 +1589,8 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   await saveHashlist(saltedLimitName, saltedTargets);
   await saveHashlist(adaptiveOneName, oneAdaptiveTarget);
   await saveHashlist(malformedName, malformedAdaptiveTarget);
+  await saveHashlist(malformedRawName, ["sha256:not-a-hex-digest"]);
+  await saveHashlist(unsupportedAlgorithmName, ["not-a-real-algorithm:abcd"]);
   await saveCandidates(smallCandidatesName, smallCandidates);
   await saveCandidates(largeCandidatesName, oversizedCandidates);
 
@@ -1607,6 +1611,8 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   expect(await submitHashlist(saltedLimitName, smallCandidatesName)).toBe(400);
   expect(await submitHashlist(adaptiveOneName, largeCandidatesName)).toBe(400);
   expect(await submitHashlist(malformedName, smallCandidatesName)).toBe(400);
+  expect(await submitHashlist(malformedRawName, smallCandidatesName)).toBe(400);
+  expect(await submitHashlist(unsupportedAlgorithmName, smallCandidatesName)).toBe(400);
 });
 
 test("Python hashlist start rejects invalid saved-input and configuration payloads", async ({ page }) => {
