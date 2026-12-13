@@ -1401,6 +1401,86 @@ test("Rust live job API pauses, resumes, cancels, and rejects controls after can
   expect(result.cancelAfterCancel.status).toBe(409);
 });
 
+test("Rust hashlist jobs support pause, resume, cancel, and reject controls after cancellation", async ({ page }) => {
+  test.setTimeout(60_000);
+  await forwardApiToBackend(page, 5002);
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+
+  const vector = digestVectors.adaptive.find((item) => item.algorithm === "bcrypt");
+  expect(vector).toBeTruthy();
+  const candidates = Array.from(
+    { length: 127 },
+    (_, index) => "wrong-hashlist-lifecycle-candidate-" + index
+  );
+
+  const result = await page.evaluate(async ({ target, candidates }) => {
+    const request = async (path: string, method = "GET", body?: unknown) => {
+      const response = await fetch(path, {
+        method,
+        headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: "no-store"
+      });
+      const text = await response.text();
+      return { status: response.status, data: text ? JSON.parse(text) : {} };
+    };
+    const suffix = Date.now();
+    const save = async (name: string, content: string) => {
+      const response = await request("/api/v1/wordlists", "POST", { name, content });
+      if (response.status !== 201 || typeof response.data.id !== "string") {
+        throw new Error("Could not save hashlist lifecycle input: " + response.status);
+      }
+      return response.data.id as string;
+    };
+    const hashlistId = await save("live-rust-lifecycle-target-" + suffix + ".txt", "bcrypt:" + target + "\n");
+    const candidateId = await save("live-rust-lifecycle-candidates-" + suffix + ".txt", candidates.join("\n") + "\n");
+    const created = await request("/api/v1/jobs/hashlist", "POST", {
+      hashlist_wordlist_id: hashlistId,
+      wordlist_id: candidateId
+    });
+    if (created.status !== 200 || typeof created.data.job?.id !== "string") {
+      return { created, id: null };
+    }
+    const id = encodeURIComponent(created.data.job.id);
+    const paused = await request("/api/v1/jobs/" + id + "/pause", "POST");
+    const pausedStatus = await request("/api/v1/jobs/" + id);
+    const resumed = await request("/api/v1/jobs/" + id + "/resume", "POST");
+    const cancelled = await request("/api/v1/jobs/" + id + "/cancel", "POST");
+    const finalStatus = await request("/api/v1/jobs/" + id);
+    const resumeAfterCancel = await request("/api/v1/jobs/" + id + "/resume", "POST");
+    const pauseAfterCancel = await request("/api/v1/jobs/" + id + "/pause", "POST");
+    const cancelAfterCancel = await request("/api/v1/jobs/" + id + "/cancel", "POST");
+    return {
+      created,
+      id,
+      paused,
+      pausedStatus,
+      resumed,
+      cancelled,
+      finalStatus,
+      resumeAfterCancel,
+      pauseAfterCancel,
+      cancelAfterCancel
+    };
+  }, { target: vector.target, candidates });
+
+  expect(result.created.status, JSON.stringify(result.created.data)).toBe(200);
+  expect(result.paused.status, JSON.stringify(result.paused.data)).toBe(200);
+  expect(result.paused.data.job?.status ?? result.paused.data.status).toBe("paused");
+  expect(result.pausedStatus.status).toBe(200);
+  expect(result.pausedStatus.data.status).toBe("paused");
+  expect(result.resumed.status, JSON.stringify(result.resumed.data)).toBe(200);
+  expect(result.resumed.data.job?.status ?? result.resumed.data.status).toBe("running");
+  expect(result.cancelled.status, JSON.stringify(result.cancelled.data)).toBe(200);
+  expect(result.cancelled.data.job?.status ?? result.cancelled.data.status).toBe("cancelled");
+  expect(result.finalStatus.status).toBe(200);
+  expect(result.finalStatus.data.status).toBe("cancelled");
+  expect(result.resumeAfterCancel.status).toBe(409);
+  expect(result.pauseAfterCancel.status).toBe(409);
+  expect(result.cancelAfterCancel.status).toBe(409);
+});
+
 test("Astro verifies Rust async audit jobs with both salted digest placements", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5002);
