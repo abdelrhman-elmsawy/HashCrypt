@@ -306,6 +306,61 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
 }
 
 async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | null, backend: "python" | "rust") {
+  const tokenChecks = await page.evaluate(async () => {
+    const passphrase = "hashcrypt-live-history-passphrase-2026";
+    const unlockResponse = await fetch("/api/v1/history/unlock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ passphrase })
+    });
+    const unlockPayload = await unlockResponse.json();
+    if (unlockResponse.status !== 200 || typeof unlockPayload.session_token !== "string") {
+      return { unlockStatus: unlockResponse.status, unlockPayload };
+    }
+    const token = unlockPayload.session_token;
+    const invalidTokenStatuses = [];
+    for (const path of [
+      "/api/v1/history?include_plaintext=true",
+      "/api/v1/history/export?include_plaintext=true"
+    ]) {
+      const missing = await fetch(path, { cache: "no-store" });
+      const forged = await fetch(path, {
+        cache: "no-store",
+        headers: { "X-HashCrypt-Unlock-Token": "invalid-live-history-token" }
+      });
+      invalidTokenStatuses.push([missing.status, forged.status]);
+    }
+    const lockResponse = await fetch("/api/v1/history/lock", {
+      method: "POST",
+      headers: { "X-HashCrypt-Unlock-Token": token }
+    });
+    const revokedStatuses = [];
+    for (const path of [
+      "/api/v1/history?include_plaintext=true",
+      "/api/v1/history/export?include_plaintext=true"
+    ]) {
+      const response = await fetch(path, {
+        cache: "no-store",
+        headers: { "X-HashCrypt-Unlock-Token": token }
+      });
+      revokedStatuses.push(response.status);
+    }
+    return {
+      unlockStatus: unlockResponse.status,
+      backend: unlockPayload.backend,
+      expiresInSeconds: unlockPayload.expires_in_seconds,
+      invalidTokenStatuses,
+      lockStatus: lockResponse.status,
+      revokedStatuses
+    };
+  });
+  expect(tokenChecks.unlockStatus, JSON.stringify(tokenChecks)).toBe(200);
+  expect(tokenChecks.backend).toBe(backend);
+  expect(tokenChecks.expiresInSeconds).toBe(900);
+  expect(tokenChecks.invalidTokenStatuses).toEqual([[401, 401], [401, 401]]);
+  expect(tokenChecks.lockStatus).toBe(200);
+  expect(tokenChecks.revokedStatuses).toEqual([401, 401]);
+
   const history = page.locator(".history-workspace");
   await page.getByRole("link", { name: "Audit history" }).click();
   await history.getByLabel("Encryption passphrase").fill("hashcrypt-live-history-passphrase-2026");
