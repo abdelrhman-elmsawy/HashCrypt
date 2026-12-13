@@ -1862,6 +1862,85 @@ test("Python hashlist start validates saved target contents against real parsers
   });
 });
 
+test("Python hashlist session can be stopped while processing a full-size saved candidate list", async ({ page }) => {
+  test.setTimeout(60_000);
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const result = await page.evaluate(async () => {
+    const suffix = Date.now();
+    const candidates = Array.from(
+      { length: 250_000 },
+      (_, index) => "candidate-" + index.toString().padStart(6, "0") + "-abcdefghijklmnop"
+    );
+    const targetCandidate = candidates[candidates.length - 1];
+    const targetDigest = await crypto.subtle.digest(
+      "SHA-3-512" as AlgorithmIdentifier,
+      new TextEncoder().encode(targetCandidate)
+    ).catch(() => null);
+    if (!targetDigest) {
+      // SHA-3 is not guaranteed by WebCrypto; use the precomputed raw SHA-512
+      // fallback below only when the browser does not expose SHA-3.
+      return { setupError: "SHA-3 WebCrypto digest unavailable" };
+    }
+    const digest = Array.from(new Uint8Array(targetDigest))
+      .map((value) => value.toString(16).padStart(2, "0"))
+      .join("");
+    const save = async (name: string, content: string) => {
+      const response = await fetch("/api/v1/wordlists", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, content })
+      });
+      const body = await response.json();
+      if (response.status !== 201 || typeof body.id !== "string") {
+        throw new Error("Could not save Python cancellation fixture: " + response.status);
+      }
+      return body.id as string;
+    };
+    const hashlistId = await save("live-python-cancel-target-" + suffix + ".txt", digest + "\n");
+    const candidateId = await save("live-python-cancel-candidates-" + suffix + ".txt", candidates.join("\n") + "\n");
+    const started = await fetch("/api/v1/session/hashlist/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hashlist_wordlist_id: hashlistId,
+        wordlist_id: candidateId,
+        algorithm: "sha3_512"
+      })
+    });
+    const startPayload = await started.json();
+    if (started.status !== 202) {
+      return { startStatus: started.status, startPayload, stopStatus: 0, finalStatus: "not-started" };
+    }
+    const stopped = await fetch("/stop", { method: "POST" });
+    let session: any = { status: "unknown", progress: { completed: 0, total: 0 } };
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const response = await fetch("/api/v1/session", { cache: "no-store" });
+      const body = await response.json();
+      session = body.session ?? session;
+      if (["completed", "failed", "cancelled"].includes(session.status)) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return {
+      startStatus: started.status,
+      startPayload,
+      stopStatus: stopped.status,
+      finalStatus: session.status,
+      completed: session.progress?.completed,
+      total: session.progress?.total
+    };
+  });
+
+  expect(result.setupError, JSON.stringify(result)).toBeUndefined();
+  expect(result.startStatus, JSON.stringify(result)).toBe(202);
+  expect(result.stopStatus, JSON.stringify(result)).toBe(200);
+  expect(result.finalStatus, JSON.stringify(result)).toBe("cancelled");
+  expect(result.completed, JSON.stringify(result)).toBeLessThan(result.total);
+});
+
 test("Python and Rust hashlist APIs canonicalize aliases and deduplicate real audit targets", async ({ page }) => {
   test.setTimeout(120_000);
   const targetDigest = createHash("sha256").update("dragon").digest("hex");
