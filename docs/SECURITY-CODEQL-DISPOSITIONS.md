@@ -50,3 +50,14 @@ derivation.
 Do not dismiss unrelated findings or future uses of weak algorithms under this
 disposition. Re-review this file and the CI boundary check whenever the
 compatibility implementation changes.
+
+## Alert-specific administrative disposition
+
+- CodeQL alert #152 on `main`, at the LM DES call in
+  `rust/src/legacy_hash_compat.rs`, is an accepted legacy-compatibility
+  exception. The repository owner approved an administrative **Won't fix**
+  dismissal so the LM and NetNTLMv1 verification formats can remain available.
+- This is a documented risk acceptance, not a claim that DES is secure. It
+  does not suppress CodeQL, remove the finding from future scans, or authorize
+  any additional DES use. Any new use of weak cryptography must be reviewed
+  separately.
