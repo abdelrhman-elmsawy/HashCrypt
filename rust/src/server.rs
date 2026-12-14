@@ -2403,8 +2403,18 @@ async fn api_v1_clear_history(
         crate::db::clear_history(&connection).map_err(|error| error.to_string())
     })
     .await
-    .map_err(|_| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, "audit history clear failed"))?
-    .map_err(|_| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, "audit history could not be cleared"))?;
+    .map_err(|_| {
+        api_v1_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "audit history clear failed",
+        )
+    })?
+    .map_err(|_| {
+        api_v1_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit history could not be cleared",
+        )
+    })?;
 
     Ok((
         no_store_headers(),
@@ -2594,7 +2604,12 @@ async fn api_v1_history(
         Ok::<_, String>((history, stats))
     })
     .await
-    .map_err(|_| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, "audit history request failed"))?;
+    .map_err(|_| {
+        api_v1_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "audit history request failed",
+        )
+    })?;
     let (history, stats) = result.map_err(|_| {
         api_v1_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -2692,7 +2707,12 @@ async fn api_v1_export_history(
         )
     })
     .await
-    .map_err(|_| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, "audit history export failed"))?;
+    .map_err(|_| {
+        api_v1_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "audit history export failed",
+        )
+    })?;
     let history = result.map_err(|_| {
         api_v1_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -5137,12 +5157,7 @@ mod tests {
         ];
         for (uri, expected_error) in cases {
             let response = router()
-                .oneshot(
-                    Request::builder()
-                        .uri(uri)
-                        .body(Body::empty())
-                        .unwrap(),
-                )
+                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
@@ -5151,7 +5166,9 @@ mod tests {
             assert_eq!(value["api_version"], API_VERSION);
             assert_eq!(value["error"], expected_error);
             assert!(
-                !value.to_string().contains(&blocked_data_dir.to_string_lossy().to_string()),
+                !value
+                    .to_string()
+                    .contains(&blocked_data_dir.to_string_lossy().to_string()),
                 "{uri} must not disclose the private data path"
             );
         }
