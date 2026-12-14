@@ -677,14 +677,14 @@ test("reads versioned Python and Rust audit history through one adapter contract
       return {
         ok: true, status: 200,
         json: async () => isRust ? {
-          api_version: 1, backend: "rust", limit: 50, offset: 0
+          api_version: 1, backend: "rust", limit: 50, offset: 0,
           stats: { sessions: 2, recovered: 1, attempts: 12, average_elapsed: 0.5, best_rate: 20, wordlists_tracked: 1 },
           history: [{ id: 7, ts_utc: "2026-12-07 10:00:00 UTC", hash_algo: "sha256",
             target_hash: "abc", method: "async-job", found: true, attempts: 12,
             total_candidates: 20, elapsed_sec: 1.5, rate_hps: 8, workers: 1, engine: "rust-async",
             plaintext_encrypted: true }]
         } : {
-          api_version: 1, backend: "python", limit: 25, offset: 0
+          api_version: 1, backend: "python", limit: 25, offset: 0,
           stats: { sessions: 1, recovered: 0, attempts: 3, average_elapsed: 0.4, best_rate: 7.5, wordlists_tracked: 0 },
           history: [{ id: 8, ts_utc: "2026-12-06 10:00:00 UTC", hash_algo: "md5",
             target_hash: "def", method: "dictionary", found: false, attempts: 3,
@@ -720,7 +720,7 @@ test("history unlock tokens stay in memory and gate plaintext reads and exports"
       }
       if (url.includes("/api/v1/history?")) {
         return { ok: true, status: 200, json: async () => ({
-          api_version: 1, backend: "rust", limit: 25, offset: 0 stats: { sessions: 1, recovered: 1, attempts: 5, average_elapsed: 1, best_rate: 5, wordlists_tracked: 0 },
+          api_version: 1, backend: "rust", limit: 25, offset: 0, stats: { sessions: 1, recovered: 1, attempts: 5, average_elapsed: 1, best_rate: 5, wordlists_tracked: 0 },
           history: [{ id: 1, hash_algo: "sha256", target_hash: "abc",
             found: true, plaintext: "recovered-secret", plaintext_encrypted: true }]
         }) };
@@ -775,7 +775,7 @@ test("history unlock state expires after inactivity and refreshes on plaintext a
       }
       if (url.includes("/api/v1/history?")) {
         return { ok: true, status: 200, json: async () => ({
-          api_version: 1, backend: "rust", limit: 25, offset: 0
+          api_version: 1, backend: "rust", limit: 25, offset: 0,
           stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 },
           history: []
         }) };
@@ -1007,7 +1007,7 @@ test("validates audit statistics and rejects malformed history and export metada
     average_elapsed: 0.5, best_rate: 20, wordlists_tracked: 1
   };
   const validHistory = {
-    api_version: 1, backend: "rust", limit: 25, offset: 0 stats: validStats,
+    api_version: 1, backend: "rust", limit: 25, offset: 0, stats: validStats,
     history: [{
       id: 1, ts_utc: "2026-12-09 10:00:00 UTC", hash_algo: "sha256",
       target_hash: "abc", method: "dictionary", found: true,
