@@ -2392,6 +2392,7 @@ test("exports filtered audit history as spreadsheet-safe CSV", async ({ page }) 
   });
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
+  await expect(page.locator(".history-workspace")).toContainText("latest 1,000 records matching");
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export CSV" }).click();
   const download = await downloadPromise;

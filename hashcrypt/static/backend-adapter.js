@@ -686,6 +686,9 @@
 
       async getJobs() {
         const payload = await readCapabilities();
+        if (!payload.capabilities.read) {
+          throw new Error("This backend does not support v1 job listing");
+        }
         return Object.freeze({
           backend: payload.backend,
           capabilities: payload.capabilities,

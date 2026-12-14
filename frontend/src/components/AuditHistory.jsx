@@ -208,6 +208,9 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
 
   return <section className="history-workspace" id="audit-history" aria-labelledby="history-heading">
     <div className="section-heading"><div><div className="eyebrow">RECORDS</div><h2 id="history-heading">Audit History</h2><p>Search saved audit sessions. Recovered values stay hidden until you unlock and explicitly reveal them.</p></div><div className="wordlist-actions"><button className="secondary-button" type="button" onClick={clearHistory} disabled={clearing || exporting || loading || connectionLoading || unlocked || activeJobs > 0} title={unlocked ? "Lock history before clearing" : activeJobs > 0 ? "Stop active audit jobs before clearing" : undefined}>{clearing ? "Clearing…" : "Clear history"}</button><button className="secondary-button" type="button" onClick={exportHistoryCsv} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export CSV"}</button><button className="secondary-button" type="button" onClick={exportHistory} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export JSON"}</button><button className="refresh-button" type="button" onClick={() => loadHistory()} disabled={loading || connectionLoading}>{loading ? "Loading…" : "Refresh history"}</button></div></div>
+    <p className="history-summary-note" role="note">
+      CSV and JSON downloads include at most the latest 1,000 records matching the current filters. Narrow filters to target older or specific records.
+    </p>
     <section className="panel">
       <div className="panel-head"><h2>Recovered value access</h2><span className="tag">{unlocked ? "Unlocked" : "Locked"}</span></div>
       <div className="panel-body">

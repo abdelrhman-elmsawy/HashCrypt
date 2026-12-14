@@ -158,6 +158,32 @@ test("adapter attaches an in-memory bearer token and uses configured origin", as
   assert.equal(capture.init.headers.Authorization, "Bearer test-token");
 });
 
+test("each job capability independently gates its matching adapter operation", async () => {
+  const cases = [
+    ["read", (adapter) => adapter.getJobs()],
+    ["read_detail", (adapter) => adapter.getJob("job-1")],
+    ["create", (adapter) => adapter.createJob({ algorithm: "sha256", target: "abc", candidates: ["one"] })],
+    ["pause", (adapter) => adapter.controlJob("job-1", "pause")],
+    ["resume", (adapter) => adapter.resumeJob({ version: 1, algorithm: "sha256", target: "abc", next_index: 0, attempts: 0 }, ["one"])],
+    ["cancel", (adapter) => adapter.controlJob("job-1", "cancel")],
+    ["checkpoint", (adapter) => adapter.getJobCheckpoint("job-1")],
+    ["discard_checkpoint", (adapter) => adapter.discardJobCheckpoint("job-1")]
+  ];
+  for (const [disabledCapability, invoke] of cases) {
+    const capabilities = {
+      read: true, read_detail: true, create: true, pause: true,
+      resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
+    };
+    capabilities[disabledCapability] = false;
+    const capture = {};
+    const adapter = createBackendAdapter({
+      fetchImpl: fakeFetch({ api_version: 1, backend: "rust", capabilities, jobs: [] }, 200, capture)
+    });
+    await assert.rejects(invoke(adapter), /does not support/);
+    assert.equal(capture.url, "/api/v1/jobs", disabledCapability);
+  }
+});
+
 test("job lifecycle methods use versioned routes and gate unsupported operations", async () => {
   const calls = [];
   const capabilities = {

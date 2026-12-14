@@ -159,8 +159,10 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
     const clearPayload = await clearResponse.json();
     const resumeResponse = await fetch("/resume", { method: "POST" });
     const duplicateResumeResponse = await fetch("/resume", { method: "POST" });
-    const stopResponse = await fetch("/stop", { method: "POST" });
-    const repeatedStopResponse = await fetch("/stop", { method: "POST" });
+    const [stopResponse, repeatedStopResponse] = await Promise.all([
+      fetch("/stop", { method: "POST" }),
+      fetch("/stop", { method: "POST" })
+    ]);
 
     const stopDeadline = Date.now() + 8_000;
     let finalState = "unknown";
@@ -1552,7 +1554,12 @@ test("Rust live job API pauses, resumes, cancels, and rejects controls after can
     const paused = await request("/api/v1/jobs/" + id + "/pause", "POST");
     const pausedStatus = await request("/api/v1/jobs/" + id);
     const resumed = await request("/api/v1/jobs/" + id + "/resume", "POST");
-    const cancelled = await request("/api/v1/jobs/" + id + "/cancel", "POST");
+    const cancelResponses = await Promise.all([
+      request("/api/v1/jobs/" + id + "/cancel", "POST"),
+      request("/api/v1/jobs/" + id + "/cancel", "POST")
+    ]);
+    const cancelled = cancelResponses.find((response) => response.status === 200) ?? cancelResponses[0];
+    const duplicateCancel = cancelResponses.find((response) => response.status === 409) ?? null;
     const finalStatus = await request("/api/v1/jobs/" + id);
     const resumeAfterCancel = await request("/api/v1/jobs/" + id + "/resume", "POST");
     const pauseAfterCancel = await request("/api/v1/jobs/" + id + "/pause", "POST");
@@ -1563,7 +1570,9 @@ test("Rust live job API pauses, resumes, cancels, and rejects controls after can
       paused,
       pausedStatus,
       resumed,
+      cancelStatuses: cancelResponses.map((response) => response.status).sort((left, right) => left - right),
       cancelled,
+      duplicateCancel,
       finalStatus,
       resumeAfterCancel,
       pauseAfterCancel,
@@ -1578,8 +1587,10 @@ test("Rust live job API pauses, resumes, cancels, and rejects controls after can
   expect(result.pausedStatus.data.status).toBe("paused");
   expect(result.resumed.status, JSON.stringify(result.resumed.data)).toBe(200);
   expect(result.resumed.data.status).toBe("running");
+  expect(result.cancelStatuses).toEqual([200, 409]);
   expect(result.cancelled.status, JSON.stringify(result.cancelled.data)).toBe(200);
   expect(result.cancelled.data.status).toBe("cancelled");
+  expect(result.duplicateCancel).not.toBeNull();
   expect(result.finalStatus.status).toBe(200);
   expect(result.finalStatus.data.status).toBe("cancelled");
   expect(result.resumeAfterCancel.status).toBe(409);
