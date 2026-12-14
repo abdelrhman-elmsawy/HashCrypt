@@ -227,10 +227,33 @@ test("Rust job checkpoint survives a full process restart and resumes from the p
     expect(checkpointAfterRejectedRequests.status).toBe(200);
     expect(checkpointAfterRejectedRequests.data.checkpoint).toEqual(savedCheckpoint);
 
-    const resumed = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
-      checkpoint: persistedCheckpoint.data.checkpoint,
-      candidates,
+    // Resume is intentionally snapshot-based: once a client has fetched a
+    // validated checkpoint, deleting the server-side durable copy cannot revoke
+    // that in-memory payload. Both operations may therefore succeed together.
+    const [resumed, discardedSnapshot] = await Promise.all([
+      jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+        checkpoint: persistedCheckpoint.data.checkpoint,
+        candidates,
+      }),
+      jsonRequest(
+        baseUrl,
+        "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint/discard",
+        "POST",
+      ),
+    ]);
+    expect(discardedSnapshot.status).toBe(200);
+    expect(discardedSnapshot.data).toMatchObject({
+      api_version: 1, backend: "rust", id: originalJobId, discarded: true
     });
+    const discardedCheckpoint = await jsonRequest(
+      baseUrl,
+      "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint",
+    );
+    expect(discardedCheckpoint.status).toBe(404);
+    const jobsAfterSnapshotDiscard = await jsonRequest(baseUrl, "/api/v1/jobs");
+    expect(jobsAfterSnapshotDiscard.status).toBe(200);
+    expect(jobsAfterSnapshotDiscard.data.jobs.some((job: any) => job.id === originalJobId)).toBe(false);
+
     expect(resumed.status).toBe(200);
     expect(resumed.data.api_version).toBe(1);
     expect(resumed.data.backend).toBe("rust");

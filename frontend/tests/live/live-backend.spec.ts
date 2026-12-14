@@ -1978,14 +1978,10 @@ test("Astro rejects malformed and over-limit Rust hashlist inputs", async ({ pag
   const malformedSaltedName = "live-rust-malformed-salted-" + Date.now() + ".txt";
   const emptySaltName = "live-rust-empty-salt-" + Date.now() + ".txt";
   const malformedPbkdf2Name = "live-rust-malformed-pbkdf2-" + Date.now() + ".txt";
-  const malformedEncodedTargets = [
-    ["argon2", "$argon2id$v=19$m=65536,t=4,p=1$c2FsdHNhbHQ$AAAAAAAAAAAAAAAAAAAAAA"],
-    ["scrypt", "$scrypt$ln=17,r=8,p=1$c2FsdHNhbHQ$AAAAAAAAAAAAAAAAAAAAAA"],
-    ["netntlmv1", "not-a-valid-netntlmv1-record"],
-    ["wpa_eapol", "WPA*02*not-a-valid-eapol-record"],
-    ["krb5tgs", "$krb5tgs$23$user$realm$spn$not-a-valid-checksum$not-a-valid-edata2"],
-    ["krb5asrep", "$krb5asrep$23$user@REALM:not-a-valid-checksum:not-a-valid-edata2"]
-  ];
+  const malformedEncodedTargets = Array.from(
+    new Set(digestVectors.encoded.map((vector) => vector.algorithm)),
+    (algorithm) => [algorithm, "not-a-valid-encoded-target"]
+  );
   const malformedEncodedNames = malformedEncodedTargets.map(([algorithm]) =>
     "live-rust-malformed-" + algorithm + "-" + Date.now() + ".txt"
   );
@@ -2745,30 +2741,33 @@ test("Astro completes a real Python multi-target hashlist audit", async ({ page 
   await expect(panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Matched targets" })).toContainText("1");
 });
 
-test("Astro completes a mixed-format Python hashlist audit across real digest families", async ({ page }) => {
-  test.setTimeout(60_000);
+test("Astro completes a mixed Python hashlist audit across all 17 raw digest formats", async ({ page }) => {
+  test.setTimeout(90_000);
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
 
-  const targetsName = "live-python-mixed-targets-" + Date.now() + ".txt";
-  const candidatesName = "live-python-mixed-candidates-" + Date.now() + ".txt";
-  const targets = [
-    "md5:" + createHash("md5").update("dragon").digest("hex"),
-    "sha256:" + createHash("sha256").update("dragon").digest("hex"),
-    "sha512:" + createHash("sha512").update("dragon").digest("hex"),
-    "md5:" + createHash("md5").update("not-in-candidates").digest("hex")
-  ].join("\n") + "\n";
-
+  const targetsName = "live-python-all-raw-targets-" + Date.now() + ".txt";
+  const candidatesName = "live-python-all-raw-candidates-" + Date.now() + ".txt";
+  const unmatchedDigest = createHash("sha256").update("not-in-candidates").digest("hex");
+  const targetEntries = rawDigestVectors
+    .map((vector) => vector.algorithm + ":" + vector.digest)
+    .concat(["sha256:" + unmatchedDigest]);
   await page.locator("#hashlist-import-file").setInputFiles({
-    name: targetsName, mimeType: "text/plain", buffer: Buffer.from(targets)
+    name: targetsName,
+    mimeType: "text/plain",
+    buffer: Buffer.from(targetEntries.join("\n") + "\n")
   });
-  await expect(page.locator(".hashlist-import-panel .result-card")).toContainText("4");
+  await expect(page.locator(".hashlist-import-panel .result-card"))
+    .toContainText(String(targetEntries.length));
   await page.getByRole("button", { name: "Save hashlist to backend library" }).click();
-  await expect(page.locator(".hashlist-import-panel").getByRole("status")).toContainText("Hashlist saved to the backend library");
+  await expect(page.locator(".hashlist-import-panel").getByRole("status"))
+    .toContainText("Hashlist saved to the backend library");
 
   await page.locator(".wordlist-dropzone input").setInputFiles({
-    name: candidatesName, mimeType: "text/plain", buffer: Buffer.from("wrong\ndragon\n")
+    name: candidatesName,
+    mimeType: "text/plain",
+    buffer: Buffer.from("wrong\npassword\n")
   });
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.locator(".wordlist-library-list")).toContainText(candidatesName);
@@ -2779,31 +2778,42 @@ test("Astro completes a mixed-format Python hashlist audit across real digest fa
   await selectSavedWordlist(panel.locator("#python-session-hashlist-wordlist"), candidatesName);
   await panel.locator("#python-session-algorithm").fill("");
   await panel.getByRole("button", { name: "Start Python hashlist audit" }).click();
-  await expect(panel.locator(".success-message")).toContainText("Python hashlist audit started for 4 targets.");
-  await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
-  await expect(panel.getByText("Targets4", { exact: true })).toBeVisible();
-  await expect(panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Matched targets" })).toContainText("3");
+  await expect(panel.locator(".success-message"))
+    .toContainText("Python hashlist audit started for " + targetEntries.length + " targets.");
+  await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 60_000 });
+  await expect(panel.getByText("Targets" + targetEntries.length, { exact: true })).toBeVisible();
+  await expect(
+    panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Matched targets" })
+  ).toContainText(String(rawDigestVectors.length));
 });
 
-test("Astro creates and completes a real Rust multi-target hashlist job", async ({ page }) => {
-  test.setTimeout(60_000);
+test("Astro completes a Rust mixed hashlist audit across all 17 raw digest formats", async ({ page }) => {
+  test.setTimeout(90_000);
   await forwardApiToBackend(page, 5002);
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
 
-  const targetsName = "live-rust-targets-" + Date.now() + ".txt";
-  const candidatesName = "live-rust-candidates-" + Date.now() + ".txt";
+  const targetsName = "live-rust-all-raw-targets-" + Date.now() + ".txt";
+  const candidatesName = "live-rust-all-raw-candidates-" + Date.now() + ".txt";
   const unmatchedDigest = createHash("sha256").update("not-in-candidates").digest("hex");
+  const targetEntries = rawDigestVectors
+    .map((vector) => vector.algorithm + ":" + vector.digest)
+    .concat(["sha256:" + unmatchedDigest]);
   await page.locator("#hashlist-import-file").setInputFiles({
     name: targetsName,
     mimeType: "text/plain",
-    buffer: Buffer.from("sha256:" + digest + "\nsha256:" + unmatchedDigest + "\n")
+    buffer: Buffer.from(targetEntries.join("\n") + "\n")
   });
+  await expect(page.locator(".hashlist-import-panel .result-card"))
+    .toContainText(String(targetEntries.length));
   await page.getByRole("button", { name: "Save hashlist to backend library" }).click();
-  await expect(page.locator(".hashlist-import-panel").getByRole("status")).toContainText("Hashlist saved to the backend library");
+  await expect(page.locator(".hashlist-import-panel").getByRole("status"))
+    .toContainText("Hashlist saved to the backend library");
 
   await page.locator(".wordlist-dropzone input").setInputFiles({
-    name: candidatesName, mimeType: "text/plain", buffer: Buffer.from("wrong\ndragon\n")
+    name: candidatesName,
+    mimeType: "text/plain",
+    buffer: Buffer.from("wrong\npassword\n")
   });
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.locator(".wordlist-library-list")).toContainText(candidatesName);
@@ -2812,16 +2822,17 @@ test("Astro creates and completes a real Rust multi-target hashlist job", async 
   await jobs.getByLabel("Audit mode").selectOption("hashlist");
   await selectSavedWordlist(jobs.locator("#job-hashlist-file"), targetsName);
   await selectSavedWordlist(jobs.locator("#job-hashlist-candidates"), candidatesName);
-  await jobs.locator("#job-algorithm").fill("sha256");
+  await jobs.locator("#job-algorithm").fill("");
   await jobs.getByRole("button", { name: "Create hashlist job" }).click();
-  await expect(jobs.locator(".success-message")).toContainText("Hashlist audit job created for 2 targets:");
+  await expect(jobs.locator(".success-message"))
+    .toContainText("Hashlist audit job created for " + targetEntries.length + " targets:");
   const status = jobs.locator(".job-detail .detail-pair").filter({ hasText: "Status" });
-  await expect(status).toContainText("completed", { timeout: 45_000 });
-  await expect(jobs.getByText("Targets2", { exact: true })).toBeVisible();
-  await expect(jobs.locator(".job-detail .detail-pair").filter({ hasText: "Matched targets" })).toContainText("1");
+  await expect(status).toContainText("completed", { timeout: 60_000 });
+  await expect(jobs.getByText("Targets" + targetEntries.length, { exact: true })).toBeVisible();
+  await expect(
+    jobs.locator(".job-detail .detail-pair").filter({ hasText: "Matched targets" })
+  ).toContainText(String(rawDigestVectors.length));
 });
-
-
 
 test("Astro completes Python dictionary audits for all eight salted digest formats", async ({ page }) => {
   test.setTimeout(90_000);

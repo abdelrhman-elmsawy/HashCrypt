@@ -4,7 +4,7 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
-### Verification and reliability
+### Expanded integration coverage
 - Added live Python single-target validation-failure and retry coverage, asserting that Astro retains the selected saved wordlist and target input after the backend rejects a malformed digest.
 - Extended live Python brute-force integration coverage across all eight explicit salted digest formats, verifying the submitted salt placement and recovered result end-to-end.
 - Expanded Astro navigation regression coverage across every workspace section and browser back/forward state.
