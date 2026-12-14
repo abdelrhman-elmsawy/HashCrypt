@@ -1570,10 +1570,13 @@ else:
             try:
                 candidate_words = cracker.load_wordlist(
                     wordlist_path, max_bytes=10 * 1024 * 1024, max_entries=250_000)
-                if rules_in:
+            except (OSError, ValueError):
+                return jsonify(error="wordlist could not be loaded or exceeds configured resource limits"), 400
+            if rules_in:
+                try:
                     candidate_words = mutations.mutate_candidates(candidate_words, rules_in)
-            except (OSError, ValueError) as exc:
-                return jsonify(error=str(exc)), 400
+                except ValueError:
+                    return jsonify(error="wordlist mutation rules are invalid"), 400
             if any(algo in cracker.SLOW_ALGOS for algo in algorithms) and len(candidate_words) > cracker.MAX_ADAPTIVE_CANDIDATES:
                 return jsonify(error=(
                     f"Adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} "
