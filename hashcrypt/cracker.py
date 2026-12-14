@@ -928,6 +928,10 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
                 return False
         elif algorithm == "phpass":
             handler = _adaptive_handler(algorithm)
+            try:
+                handler.from_string(target_hash)
+            except (TypeError, ValueError, AttributeError):
+                return False
             if not handler.identify(target_hash) or len(target_hash) != 34:
                 return False
             # Portable phpass stores log2(iterations) in the fourth character
