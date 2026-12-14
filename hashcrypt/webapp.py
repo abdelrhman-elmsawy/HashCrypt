@@ -1554,6 +1554,32 @@ else:
                 f"{candidate_budget:,}-candidate budget"
             )), 400
 
+        resume_phase = (resume_payload or {}).get("phase", "dictionary")
+        resume_algo_index = int((resume_payload or {}).get("algorithm_index", 0))
+        resume_candidate_index = int((resume_payload or {}).get("candidate_index", 0))
+        wordlist_path = _resolve_wordlist(wordlist_in)
+        if wordlist_path is None and not charset_in:
+            return jsonify(error="wordlist path not found and no brute-force charset provided"), 404
+
+        # Validate and materialize the bounded candidate input before registering
+        # a live session. API callers must receive a synchronous 4xx response
+        # for adaptive candidate-limit violations instead of a queued job that
+        # fails later inside its worker thread.
+        candidate_words = []
+        if wordlist_path and resume_phase != "bruteforce":
+            try:
+                candidate_words = cracker.load_wordlist(
+                    wordlist_path, max_bytes=10 * 1024 * 1024, max_entries=250_000)
+                if rules_in:
+                    candidate_words = mutations.mutate_candidates(candidate_words, rules_in)
+            except (OSError, ValueError) as exc:
+                return jsonify(error=str(exc)), 400
+            if any(algo in cracker.SLOW_ALGOS for algo in algorithms) and len(candidate_words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+                return jsonify(error=(
+                    f"Adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} "
+                    "dictionary candidates per run"
+                )), 400
+
         with _job_lock:
             if _job.get("state") in ("starting", "running", "stopping", "paused"):
                 return jsonify(error="a crack job is already active — stop it first"), 409
@@ -1563,7 +1589,7 @@ else:
                 "algorithm": algo_input or "auto",
                 "progress": 0, "total": 0, "percent": 0.0, "rate": 0.0,
                 "started_at": time.time(), "threads": threads,
-                "wordlist": _resolve_wordlist(wordlist_in),
+                "wordlist": wordlist_path,
                 "charset": charset_in, "minlen": min_len, "maxlen": max_len,
                 "max_candidates": candidate_budget,
                 "salt": salt_in, "salt_pos": salt_pos_in, "rules": rules_in,
@@ -1572,22 +1598,12 @@ else:
                 "workers": threads, "stop_event": threading.Event(), "pause_event": threading.Event(),
                 "resume_payload": resume_payload,
             })
-            if _job["wordlist"] is None and not charset_in:
-                _job["state"] = "error"
-                _job["error"] = ("wordlist path not found and no brute-force "
-                                 "charset provided")
-                return jsonify(error=_job["error"]), 404
-
         stop_event = _job["stop_event"]
         config = {"hash": h, "algo": algo_input or "", "threads": threads,
                   "wordlist": _job["wordlist"], "charset": charset_in,
                   "minlen": min_len, "maxlen": max_len,
                   "max_candidates": candidate_budget,
                   "salt": salt_in, "salt_pos": salt_pos_in, "rules": rules_in}
-        resume_phase = (resume_payload or {}).get("phase", "dictionary")
-        resume_algo_index = int((resume_payload or {}).get("algorithm_index", 0))
-        resume_candidate_index = int((resume_payload or {}).get("candidate_index", 0))
-
         def runner():
             try:
                 cursor = {"phase": resume_phase, "algorithm_index": resume_algo_index,
@@ -1624,16 +1640,7 @@ else:
                 pass_results = []
                 # ---- dictionary phase first (if a wordlist is available) ----
                 if wl and resume_phase != "bruteforce":
-                    # The unauthenticated local dashboard must not load
-                    # arbitrarily large files into memory from a form field.
-                    words = cracker.load_wordlist(
-                        wl, max_bytes=10 * 1024 * 1024, max_entries=250_000)
-                    if rules:
-                        words = mutations.mutate_candidates(words, rules)
-                    if any(algo in cracker.SLOW_ALGOS for algo in algorithms) and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
-                        raise ValueError(
-                            f"Adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} dictionary candidates per run"
-                        )
+                    words = candidate_words
                     with _job_lock:
                         _job["total"] = len(words)
                     start_dict_index = resume_algo_index if resume_phase == "dictionary" else 0

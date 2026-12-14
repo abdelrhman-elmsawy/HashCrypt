@@ -1982,6 +1982,42 @@ test("Python hashlist start rejects invalid saved-input and configuration payloa
   });
 });
 
+test("Python single-target adaptive candidate limit is rejected before queueing", async ({ page }) => {
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const result = await page.evaluate(async () => {
+    const name = "python-single-lm-over-limit-" + Date.now() + ".txt";
+    const content = Array.from({ length: 129 }, (_, index) => "candidate-" + index).join("\n") + "\n";
+    const savedResponse = await fetch("/api/v1/wordlists", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, content })
+    });
+    const savedPayload = await savedResponse.json();
+    if (!savedResponse.ok || typeof savedPayload.id !== "string") {
+      return { savedStatus: savedResponse.status, savedPayload };
+    }
+    const startResponse = await fetch("/api/v1/session/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hash: "AAD3B435B51404EEAAD3B435B51404EE",
+        algorithm: "lm",
+        wordlist_id: savedPayload.id
+      })
+    });
+    return { savedStatus: savedResponse.status, startStatus: startResponse.status, startPayload: await startResponse.json() };
+  });
+
+  expect(result.savedStatus).toBe(201);
+  expect(result.startStatus).toBe(400);
+  expect(result.startPayload.api_version).toBe(1);
+  expect(result.startPayload.backend).toBe("python");
+  expect(result.startPayload.error).toContain("Adaptive formats are capped at 128 dictionary candidates per run");
+});
+
 test("Python hashlist start validates saved target contents against real parsers", async ({ page }) => {
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
