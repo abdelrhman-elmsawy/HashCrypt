@@ -5172,9 +5172,9 @@ def t_dashboard_input_uploads():
 
                 adaptive_api_cases = [
                     ("bcrypt", passlib_bcrypt.using(rounds=4).hash("alpha")),
-                    ("md5crypt", md5_crypt.using(salt="api-salt").hash("alpha")),
-                    ("sha256crypt", sha256_crypt.using(salt="api-salt", rounds=1000).hash("alpha")),
-                    ("sha512crypt", sha512_crypt.using(salt="api-salt", rounds=1000).hash("alpha")),
+                    ("md5crypt", md5_crypt.using(salt="apisalt1").hash("alpha")),
+                    ("sha256crypt", sha256_crypt.using(salt="apisalt1", rounds=1000).hash("alpha")),
+                    ("sha512crypt", sha512_crypt.using(salt="apisalt1", rounds=1000).hash("alpha")),
                     ("phpass", phpass.using(salt="apisalt1").hash("alpha")),
                     ("lm", cracker.compute_digest("alpha", "lm")[:16]),
                 ]
