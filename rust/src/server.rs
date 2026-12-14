@@ -2852,19 +2852,16 @@ async fn api_v1_job_checkpoint(
 
 async fn api_v1_discard_job_checkpoint(
     Path(id): Path<String>,
-) -> Result<
-    (HeaderMap, Json<V1JobCheckpointDiscardResponse>),
-    (StatusCode, Json<ApiV1Error>),
-> {
+) -> Result<(HeaderMap, Json<V1JobCheckpointDiscardResponse>), (StatusCode, Json<ApiV1Error>)> {
     // Serialize discard with job creation and history clearing. An in-process
     // worker, or a terminal state whose final durable write is still pending,
     // must never lose its checkpoint between a status check and the DB delete.
     let _lifecycle_guard = job_lifecycle_lock().lock().await;
     let active = {
         let store = job_store().lock().await;
-        store.get(&id).is_some_and(|job| {
-            job.persistence_pending || is_active_job_status(job.status)
-        })
+        store
+            .get(&id)
+            .is_some_and(|job| job.persistence_pending || is_active_job_status(job.status))
     };
     if active {
         return Err(api_v1_error(

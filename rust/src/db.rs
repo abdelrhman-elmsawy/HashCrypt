@@ -1105,7 +1105,9 @@ mod tests {
         assert_eq!(history_after.len(), history_before.len());
         assert_eq!(history_after[0].target_hash, history_before[0].target_hash);
         let audit_events: i64 = connection
-            .query_row("SELECT COUNT(*) FROM async_job_audit_events", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM async_job_audit_events", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(audit_events, 0);
     }
