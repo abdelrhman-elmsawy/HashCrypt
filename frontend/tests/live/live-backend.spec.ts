@@ -2689,6 +2689,47 @@ test("Astro creates and completes a real Rust multi-target hashlist job", async 
 
 
 
+test("Astro completes Python dictionary audits for all eight salted digest formats", async ({ page }) => {
+  test.setTimeout(90_000);
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const name = "live-python-all-salted-" + Date.now() + ".txt";
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name, mimeType: "text/plain", buffer: Buffer.from("wrong\ndragon\n")
+  });
+  await page.getByRole("button", { name: "Save to server library" }).click();
+  await expect(page.locator(".wordlist-library-list")).toContainText(name);
+
+  const panel = page.locator(".python-session-panel");
+  await selectSavedWordlist(panel.locator("#python-session-wordlist"), name);
+  await panel.getByLabel("Brute-force character set").fill("");
+  const formats = [
+    { algorithm: "md5_pass_salt", digest: "md5", position: "append" },
+    { algorithm: "md5_salt_pass", digest: "md5", position: "prepend" },
+    { algorithm: "sha1_pass_salt", digest: "sha1", position: "append" },
+    { algorithm: "sha1_salt_pass", digest: "sha1", position: "prepend" },
+    { algorithm: "sha256_pass_salt", digest: "sha256", position: "append" },
+    { algorithm: "sha256_salt_pass", digest: "sha256", position: "prepend" },
+    { algorithm: "sha512_pass_salt", digest: "sha512", position: "append" },
+    { algorithm: "sha512_salt_pass", digest: "sha512", position: "prepend" }
+  ];
+
+  for (const item of formats) {
+    const input = item.position === "prepend" ? "pepperdragon" : "dragonpepper";
+    const target = createHash(item.digest).update(input).digest("hex");
+    await panel.getByLabel("Target hash").fill(target);
+    await panel.getByLabel("Hash format").fill(item.algorithm);
+    await panel.getByLabel("External salt").fill("pepper");
+    await panel.getByLabel("Salt position").selectOption(item.position);
+    await panel.getByRole("button", { name: "Start Python audit" }).click();
+    await expect(panel.locator(".success-message")).toContainText("Python audit session started.");
+    await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 20_000 });
+    await expect(panel.locator(".python-session-metrics")).toContainText("Yes");
+  }
+});
+
 test("Astro completes real salted Python hashlist audits with prepend and append placements", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
@@ -2822,17 +2863,22 @@ test("Astro preserves manual salt position in live Python dictionary and brute-f
   await runDictionary("append");
   await runDictionary("prepend");
 
-  await selector.selectOption("");
-  await panel.getByLabel("Target hash").fill(targetFor("ab", "prepend"));
-  await panel.getByLabel("Hash format").fill("sha256");
-  await panel.getByLabel("Brute-force character set").fill("ab");
-  await panel.getByLabel("Minimum length").fill("2");
-  await panel.getByLabel("Maximum length").fill("2");
-  await panel.getByLabel("Candidate budget").fill("4");
-  await panel.getByLabel("External salt").fill("pepper");
-  await panel.getByLabel("Salt position").selectOption("prepend");
-  await panel.getByRole("button", { name: "Start Python audit" }).click();
-  await expect(panel.locator(".success-message")).toContainText("Python audit session started.");
-  await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
-  await expect(panel.locator(".python-session-metrics")).toContainText("Yes");
+  const runBruteForce = async (position: "append" | "prepend") => {
+    await selector.selectOption("");
+    await panel.getByLabel("Target hash").fill(targetFor("ab", position));
+    await panel.getByLabel("Hash format").fill("sha256");
+    await panel.getByLabel("Brute-force character set").fill("ab");
+    await panel.getByLabel("Minimum length").fill("2");
+    await panel.getByLabel("Maximum length").fill("2");
+    await panel.getByLabel("Candidate budget").fill("4");
+    await panel.getByLabel("External salt").fill("pepper");
+    await panel.getByLabel("Salt position").selectOption(position);
+    await panel.getByRole("button", { name: "Start Python audit" }).click();
+    await expect(panel.locator(".success-message")).toContainText("Python audit session started.");
+    await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
+    await expect(panel.locator(".python-session-metrics")).toContainText("Yes");
+  };
+
+  await runBruteForce("append");
+  await runBruteForce("prepend");
 });

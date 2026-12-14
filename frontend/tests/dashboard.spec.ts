@@ -592,6 +592,10 @@ test("guards Python auto-fit for adaptive formats and candidate budgets that can
   await panel.getByRole("button", { name: "Auto-fit lengths" }).click();
   await expect(panel.getByRole("alert")).toContainText("The selected charset is too large for the configured candidate budget");
   await expect(panel.getByLabel("Maximum length")).toHaveValue("6");
+
+  await panel.getByLabel("Brute-force character set").fill("abcdefghij");
+  await panel.getByLabel("Candidate budget").fill("10000000");
+  await expect(panel.locator(".python-keyspace-preview")).toContainText("LARGE SPACE");
 });
 
 test("starts a Python audit from a saved wordlist in the Astro workspace", async ({ page }) => {
@@ -1220,6 +1224,14 @@ test("creates an audit job through the Rust lifecycle API", async ({ page }) => 
   await page.getByLabel(/Candidate values/).fill("hello\nworld");
   await page.getByRole("button", { name: "Create job" }).click();
   await expect(page.getByRole("status")).toContainText("Audit job created: job-new-001");
+});
+
+test("displays Rust hashlist target and candidate safety limits before job creation", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  const jobs = page.locator(".jobs-workspace");
+  await jobs.getByLabel("Audit mode").selectOption("hashlist");
+  await expect(jobs).toContainText("Rust enforces 100,000 ordinary targets, 128 salted targets, and 128 targets/candidates for adaptive or encoded formats.");
 });
 
 test("creates a Rust hashlist audit job from two saved library inputs", async ({ page }) => {
