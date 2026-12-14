@@ -1224,6 +1224,48 @@ async function verifyLiveReportPeriods(page: Page, backend: "python" | "rust", p
   expect(invalidPeriod.payload.error).toContain("7, 30, or 90 days");
 }
 
+test("Python live brute-force estimate enforces candidate budgets and length boundaries", async ({ page }) => {
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const results = await page.evaluate(async () => {
+    const estimate = async (values) => {
+      const response = await fetch("/estimate", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(values),
+        cache: "no-store"
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const withinBudget = await estimate({
+      hash: "5d41402abc4b2a76b9719d911017c592",
+      algo: "md5", charset: "ab", minlen: "1", maxlen: "3", candidate_budget: "100"
+    });
+    const overBudget = await estimate({
+      hash: "5d41402abc4b2a76b9719d911017c592",
+      algo: "md5", charset: "ab", minlen: "1", maxlen: "3", candidate_budget: "10"
+    });
+    const invalidLength = await estimate({
+      hash: "5d41402abc4b2a76b9719d911017c592",
+      algo: "md5", charset: "ab", minlen: "1", maxlen: "9", candidate_budget: "100"
+    });
+    return { withinBudget, overBudget, invalidLength };
+  });
+
+  expect(results.withinBudget.status).toBe(200);
+  expect(results.withinBudget.body.total_candidates).toBe(14);
+  expect(results.withinBudget.body.within_budget).toBe(true);
+  expect(results.withinBudget.body.warning_level).toBe("none");
+  expect(results.overBudget.status).toBe(200);
+  expect(results.overBudget.body.total_candidates).toBe(14);
+  expect(results.overBudget.body.within_budget).toBe(false);
+  expect(results.overBudget.body.warning_level).toBe("high");
+  expect(results.invalidLength.status).toBe(400);
+  expect(results.invalidLength.body.error).toContain("1 <= min <= max <= 8");
+});
+
 test("Astro validates live report periods and date boundaries through Python", async ({ page }) => {
   test.setTimeout(60_000);
   await verifyLiveReportPeriods(page, "python", 5001);
@@ -2567,6 +2609,46 @@ test("Astro completes a real Python multi-target hashlist audit", async ({ page 
   await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
   await expect(panel.getByText("Targets2", { exact: true })).toBeVisible();
   await expect(panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Matched targets" })).toContainText("1");
+});
+
+test("Astro completes a mixed-format Python hashlist audit across real digest families", async ({ page }) => {
+  test.setTimeout(60_000);
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const targetsName = "live-python-mixed-targets-" + Date.now() + ".txt";
+  const candidatesName = "live-python-mixed-candidates-" + Date.now() + ".txt";
+  const targets = [
+    "md5:" + createHash("md5").update("dragon").digest("hex"),
+    "sha256:" + createHash("sha256").update("dragon").digest("hex"),
+    "sha512:" + createHash("sha512").update("dragon").digest("hex"),
+    "md5:" + createHash("md5").update("not-in-candidates").digest("hex")
+  ].join("\n") + "\n";
+
+  await page.locator("#hashlist-import-file").setInputFiles({
+    name: targetsName, mimeType: "text/plain", buffer: Buffer.from(targets)
+  });
+  await expect(page.locator(".hashlist-import-panel .result-card")).toContainText("4");
+  await page.getByRole("button", { name: "Save hashlist to backend library" }).click();
+  await expect(page.locator(".hashlist-import-panel").getByRole("status")).toContainText("Hashlist saved to the backend library");
+
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name: candidatesName, mimeType: "text/plain", buffer: Buffer.from("wrong\ndragon\n")
+  });
+  await page.getByRole("button", { name: "Save to server library" }).click();
+  await expect(page.locator(".wordlist-library-list")).toContainText(candidatesName);
+
+  const panel = page.locator(".python-session-panel");
+  await panel.getByLabel("Audit mode").selectOption("hashlist");
+  await selectSavedWordlist(panel.locator("#python-session-hashlist"), targetsName);
+  await selectSavedWordlist(panel.locator("#python-session-hashlist-wordlist"), candidatesName);
+  await panel.locator("#python-session-algorithm").fill("");
+  await panel.getByRole("button", { name: "Start Python hashlist audit" }).click();
+  await expect(panel.locator(".success-message")).toContainText("Python hashlist audit started for 4 targets.");
+  await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
+  await expect(panel.getByText("Targets4", { exact: true })).toBeVisible();
+  await expect(panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Matched targets" })).toContainText("3");
 });
 
 test("Astro creates and completes a real Rust multi-target hashlist job", async ({ page }) => {
