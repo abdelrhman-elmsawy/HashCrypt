@@ -1278,78 +1278,57 @@ test("Python live session pauses, resumes, cancels, and rejects stale controls",
   await expect(page.getByText("Connected · python")).toBeVisible();
 
   const target = createHash("sha3-512").update("outside-the-candidate-space").digest("hex");
-  const result = await page.evaluate(async ({ target }) => {
-    const request = async (path: string, method = "GET", body?: unknown) => {
-      const response = await fetch(path, {
-        method,
-        headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        cache: "no-store"
-      });
-      const text = await response.text();
-      return { status: response.status, data: text ? JSON.parse(text) : {} };
-    };
-    const started = await request("/api/v1/session/start", "POST", {
-      hash: target,
-      algorithm: "sha3_512",
-      charset: "abcdefghijklmnopqrstuvwxyz012345",
-      min_length: 4,
-      max_length: 4,
-      max_candidates: 1_048_576,
-      threads: 1
+  const started = await page.evaluate(async ({ target }) => {
+    const response = await fetch("/api/v1/session/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hash: target,
+        algorithm: "sha3_512",
+        charset: "abcdefghijklmnopqrstuvwxyz012345",
+        min_length: 4,
+        max_length: 4,
+        max_candidates: 1_048_576,
+        threads: 1
+      }),
+      cache: "no-store"
     });
-    if (started.status !== 202) return { started, running: null, paused: null, resumed: null, stopped: null };
-
-    const waitFor = async (statuses: string[], timeoutMs = 12_000) => {
-      const deadline = Date.now() + timeoutMs;
-      let session: any = null;
-      while (Date.now() < deadline) {
-        const response = await request("/api/v1/session");
-        session = response.data.session ?? session;
-        if (session && statuses.includes(session.status)) return session;
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-      throw new Error("Python session did not reach " + statuses.join("/") + ": " + JSON.stringify(session));
-    };
-
-    const running = await waitFor(["running"]);
-    const paused = await request("/pause", "POST");
-    const pausedSession = await waitFor(["paused"]);
-    const resumed = await request("/resume", "POST");
-    const resumedSession = await waitFor(["running"]);
-    const stopped = await request("/stop", "POST");
-    const cancelledSession = await waitFor(["cancelled", "completed", "failed"]);
-    const stalePause = await request("/pause", "POST");
-    const staleResume = await request("/resume", "POST");
-    return {
-      started,
-      running,
-      paused,
-      pausedSession,
-      resumed,
-      resumedSession,
-      stopped,
-      cancelledSession,
-      stalePause,
-      staleResume
-    };
+    return { status: response.status, data: await response.json() };
   }, { target });
+  expect(started.status, JSON.stringify(started)).toBe(202);
 
-  expect(result.started.status, JSON.stringify(result)).toBe(202);
-  expect(result.running?.status).toBe("running");
-  expect(result.paused.status, JSON.stringify(result.paused)).toBe(200);
-  expect(result.paused.data.state).toBe("paused");
-  expect(result.pausedSession.status).toBe("paused");
-  expect(result.resumed.status, JSON.stringify(result.resumed)).toBe(200);
-  expect(result.resumed.data.state).toBe("running");
-  expect(result.resumedSession.status).toBe("running");
-  expect(result.stopped.status, JSON.stringify(result.stopped)).toBe(200);
-  expect(result.cancelledSession.status).toBe("cancelled");
-  expect(result.cancelledSession.progress.completed).toBeLessThan(result.cancelledSession.progress.total);
-  expect(result.stalePause.status).toBe(409);
-  expect(result.staleResume.status).toBe(409);
+  const panel = page.locator(".python-session-panel");
+  const status = panel.locator(".panel-head .tag");
+  await expect(status).toHaveText("running", { timeout: 12_000 });
+
+  await panel.getByRole("button", { name: "Pause" }).click();
+  await expect(status).toHaveText("paused", { timeout: 12_000 });
+  await expect(panel.getByRole("button", { name: "Resume" })).toBeVisible();
+
+  await panel.getByRole("button", { name: "Resume" }).click();
+  await expect(status).toHaveText("running", { timeout: 12_000 });
+  await expect(panel.getByRole("button", { name: "Stop" })).toBeVisible();
+
+  await panel.getByRole("button", { name: "Stop" }).click();
+  await expect(status).toHaveText("cancelled", { timeout: 12_000 });
+
+  const terminal = await page.evaluate(async () => {
+    const sessionResponse = await fetch("/api/v1/session", { cache: "no-store" });
+    const sessionPayload = await sessionResponse.json();
+    const stalePause = await fetch("/pause", { method: "POST", cache: "no-store" });
+    const staleResume = await fetch("/resume", { method: "POST", cache: "no-store" });
+    return {
+      session: sessionPayload.session,
+      stalePauseStatus: stalePause.status,
+      staleResumeStatus: staleResume.status
+    };
+  });
+
+  expect(terminal.session.status).toBe("cancelled");
+  expect(terminal.session.progress.completed).toBeLessThan(terminal.session.progress.total);
+  expect(terminal.stalePauseStatus).toBe(409);
+  expect(terminal.staleResumeStatus).toBe(409);
 });
-
 test("Astro completes a real Rust audit job through the live Axum API", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5002);
