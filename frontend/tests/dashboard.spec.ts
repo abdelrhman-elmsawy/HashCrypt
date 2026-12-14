@@ -99,7 +99,7 @@ async function mockApi(page) {
   });
   await page.route("**/api/v1/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, offset: 0 stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: [] })
+    body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, offset: 0, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: [] })
   }));
 }
 
@@ -1289,7 +1289,7 @@ test("resumes an interrupted job only after the exact candidate list is re-suppl
   }));
   await page.route("**/api/v1/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, offset: 0 stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: [] })
+    body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, offset: 0, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: [] })
   }));
   let interruptedJobDetailReads = 0;
   await page.route("**/api/v1/jobs/job-interrupted", (route) => {
@@ -1376,7 +1376,7 @@ test("renders and filters Rust audit history without exposing plaintext", async 
   await page.route("**/api/v1/history**", async (route) => {
     historyRequests.push(new URL(route.request().url()));
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-      api_version: 1, backend: "rust", limit: 25, offset: 0
+      api_version: 1, backend: "rust", limit: 25, offset: 0,
       stats: { sessions: 12, recovered: 5, attempts: 90, average_elapsed: 1.2, best_rate: 20, wordlists_tracked: 2 },
       history: [{ id: 11, ts_utc: "2026-12-07 10:00:00 UTC", hash_algo: "sha256", target_hash: "abc123",
         method: "async-job", found: true, attempts: 12, total_candidates: 20, elapsed_sec: 1.5,
@@ -1418,7 +1418,7 @@ test("uses the versioned Python history endpoint with the same filter contract",
   }));
   await page.route("**/api/v1/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ api_version: 1, backend: "python", limit: 25, offset: 0
+    body: JSON.stringify({ api_version: 1, backend: "python", limit: 25, offset: 0,
       stats: { sessions: 1, recovered: 0, attempts: 4, average_elapsed: 0.5, best_rate: 8, wordlists_tracked: 0 },
       history: [{ id: 3, ts_utc: "2026-12-06 09:00:00 UTC", hash_algo: "md5",
         target_hash: "fedcba", method: "dictionary", found: false, attempts: 4, total_candidates: 8,
@@ -1475,7 +1475,7 @@ test("resetting history filters reloads the unfiltered records", async ({ page }
     historyQueries.push(url.searchParams.get("q") || "");
     const target = url.searchParams.get("q") ? "filtered-target" : "default-target";
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-      api_version: 1, backend: "rust", limit: 25, offset: 0
+      api_version: 1, backend: "rust", limit: 25, offset: 0,
       stats: { sessions: 2, recovered: 1, attempts: 8, average_elapsed: 1, best_rate: 8, wordlists_tracked: 0 },
       history: [{ id: 31, ts_utc: "2026-12-14 01:00:00 UTC", hash_algo: "sha256", target_hash: target,
         method: "dictionary", found: true, attempts: 4, total_candidates: 8, elapsed_sec: 1,
@@ -1534,7 +1534,7 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
     }
     if (path === "/api/v1/history" && method === "GET") {
       await route.fulfill({ status: 200, contentType: "application/json",
-        body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, offset: 0 stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: [] }) }); return;
+        body: JSON.stringify({ api_version: 1, backend: "rust", limit: 25, offset: 0, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: [] }) }); return;
     }
     if (path === "/api/v1/wordlists" && method === "GET") {
       if (failLibraryRefresh) {
@@ -1742,7 +1742,7 @@ test("keeps recovered values hidden until history is explicitly unlocked", async
   await page.route("**/api/v1/history**", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({
-      api_version: 1, backend: "rust", limit: 25, offset: 0 stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 },
+      api_version: 1, backend: "rust", limit: 25, offset: 0, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 },
       history: [{ id: 21, ts_utc: "2026-12-08 05:00:00 UTC", hash_algo: "sha256",
         target_hash: "secret-target", method: "async-job", found: true, attempts: 3,
         total_candidates: 5, elapsed_sec: 0.2, rate_hps: 15, workers: 1,
@@ -1799,7 +1799,7 @@ test("unlocks, reveals and locks encrypted audit history through the session tok
       expect(route.request().headers()["x-hashcrypt-unlock-token"]).toBe(token);
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-      api_version: 1, backend: "rust", limit: 25, offset: 0 stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 },
+      api_version: 1, backend: "rust", limit: 25, offset: 0, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 },
       history: [{ id: 22, ts_utc: "2026-12-09 05:00:00 UTC", hash_algo: "sha256",
         target_hash: "protected-target", method: "async-job", found: true, attempts: 3,
         total_candidates: 5, elapsed_sec: 0.2, rate_hps: 15, workers: 1,
@@ -1852,7 +1852,7 @@ test("ignores stale history responses when plaintext visibility changes quickly"
     historyRead += 1;
     if (historyRead === 1) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-        api_version: 1, backend: "rust", limit: 25, offset: 0
+        api_version: 1, backend: "rust", limit: 25, offset: 0,
         stats: { sessions: 1, recovered: 1, attempts: 2, average_elapsed: 1, best_rate: 2, wordlists_tracked: 0 },
         history: [{ id: 1, ts_utc: "2026-12-12 10:00:00 UTC", hash_algo: "sha256", target_hash: "initial-safe-target",
           method: "async-job", found: true, attempts: 2, total_candidates: 2, elapsed_sec: 1, rate_hps: 2, workers: 1, engine: "rust" }]
@@ -1863,7 +1863,7 @@ test("ignores stale history responses when plaintext visibility changes quickly"
       markStaleRequestStarted();
       await staleResponseGate;
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-        api_version: 1, backend: "rust", limit: 25, offset: 0
+        api_version: 1, backend: "rust", limit: 25, offset: 0,
         stats: { sessions: 1, recovered: 1, attempts: 2, average_elapsed: 1, best_rate: 2, wordlists_tracked: 0 },
         history: [{ id: 2, ts_utc: "2026-12-12 10:01:00 UTC", hash_algo: "sha256", target_hash: "stale-revealed-target",
           method: "async-job", found: true, attempts: 2, total_candidates: 2, elapsed_sec: 1, rate_hps: 2, workers: 1, engine: "rust",
@@ -1872,7 +1872,7 @@ test("ignores stale history responses when plaintext visibility changes quickly"
       return;
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-      api_version: 1, backend: "rust", limit: 25, offset: 0
+      api_version: 1, backend: "rust", limit: 25, offset: 0,
       stats: { sessions: 1, recovered: 1, attempts: 3, average_elapsed: 1, best_rate: 3, wordlists_tracked: 0 },
       history: [{ id: 3, ts_utc: "2026-12-12 10:02:00 UTC", hash_algo: "sha256", target_hash: "latest-hidden-target",
         method: "async-job", found: true, attempts: 3, total_candidates: 3, elapsed_sec: 1, rate_hps: 3, workers: 1, engine: "rust" }]
@@ -1919,7 +1919,7 @@ test("re-locks history when JSON or CSV export reports an expired unlock session
     await route.fulfill({
       status: 200, contentType: "application/json",
       body: JSON.stringify({
-        api_version: 1, backend: "rust", limit: 25, offset: 0
+        api_version: 1, backend: "rust", limit: 25, offset: 0,
         stats: { sessions: 1, recovered: 1, attempts: 2, average_elapsed: 0.1, best_rate: 20, wordlists_tracked: 0 },
         history: [{
           id: 31, ts_utc: "2026-12-10 08:00:00 UTC", hash_algo: "sha256",
@@ -2024,7 +2024,7 @@ test("re-locks the history UI when the backend expires an unlock session", async
       return;
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-      api_version: 1, backend: "rust", limit: 25, offset: 0 stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: []
+      api_version: 1, backend: "rust", limit: 25, offset: 0, stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: []
     }) });
   });
 
