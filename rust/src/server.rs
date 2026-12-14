@@ -5143,21 +5143,30 @@ mod tests {
 
         let cases = [
             (
+                Method::GET,
                 "/api/v1/history",
                 "audit history is temporarily unavailable",
             ),
             (
+                Method::GET,
                 "/api/v1/history/export",
                 "audit history export is temporarily unavailable",
             ),
             (
+                Method::POST,
                 "/api/v1/history/clear",
                 "audit history could not be cleared",
             ),
         ];
-        for (uri, expected_error) in cases {
+        for (method, uri, expected_error) in cases {
             let response = router()
-                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(uri)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
