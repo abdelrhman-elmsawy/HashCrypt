@@ -1318,13 +1318,19 @@ mod tests {
 
     fn random_test_token(length: usize) -> String {
         use rand::{distributions::Alphanumeric, Rng};
-        rand::thread_rng().sample_iter(&Alphanumeric).take(length).map(char::from).collect()
+        rand::thread_rng()
+            .sample_iter(&Alphanumeric)
+            .take(length)
+            .map(char::from)
+            .collect()
     }
 
     fn random_bruteforce_candidate() -> String {
         use rand::Rng;
         let mut rng = rand::thread_rng();
-        (0..2).map(|_| if rng.gen_range(0..2) == 0 { 'a' } else { 'b' }).collect()
+        (0..2)
+            .map(|_| if rng.gen_range(0..2) == 0 { 'a' } else { 'b' })
+            .collect()
     }
 
     fn legacy_protocol_vectors() -> serde_json::Value {
