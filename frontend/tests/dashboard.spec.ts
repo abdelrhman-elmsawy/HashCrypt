@@ -1577,6 +1577,15 @@ test("refreshes the Python session wordlist choices after saving a list", async 
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.locator("#python-session-wordlist option", { hasText: "hashes.txt" })).toHaveCount(1);
   await expect(page.locator("#python-session-wordlist")).toHaveValue(saved.id);
+
+  await page.getByRole("button", { name: "Remove from form" }).click();
+  await expect(page.locator("#python-session-wordlist")).toHaveValue("");
+  await expect(page.locator(".wordlist-loaded")).toHaveCount(0);
+
+  await input.setInputFiles({ name: "hashes.txt", mimeType: "text/plain", buffer: Buffer.from("hash-a\\nhash-b\\n") });
+  await page.getByRole("button", { name: "Save to server library" }).click();
+  await expect(page.locator("#python-session-wordlist")).toHaveValue(saved.id);
+
   failLibraryRefresh = true;
   await page.getByRole("button", { name: "Refresh library" }).click();
   await expect(page.locator("#python-session-wordlist")).toHaveValue(saved.id);
