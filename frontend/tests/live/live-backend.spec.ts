@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, pbkdf2Sync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -1277,18 +1277,19 @@ test("Python live session pauses, resumes, cancels, and rejects stale controls",
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
 
-  const target = createHash("sha3-512").update("outside-the-candidate-space").digest("hex");
+  const salt = "hashcrypt-lifecycle-salt";
+  const target = `$pbkdf2-sha256$1000000${Buffer.from(salt).toString("base64")}${pbkdf2Sync("outside-the-candidate-space", salt, 1_000_000, 32, "sha256").toString("base64")}`;
   const started = await page.evaluate(async ({ target }) => {
     const response = await fetch("/api/v1/session/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         hash: target,
-        algorithm: "sha3_512",
+        algorithm: "pbkdf2_sha256",
         charset: "abcdefghijklmnopqrstuvwxyz012345",
-        min_length: 4,
-        max_length: 4,
-        max_candidates: 1_048_576,
+        min_length: 1,
+        max_length: 1,
+        max_candidates: 32,
         threads: 1
       }),
       cache: "no-store"
