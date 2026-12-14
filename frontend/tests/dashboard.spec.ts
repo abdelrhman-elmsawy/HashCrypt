@@ -1002,7 +1002,7 @@ test("keeps the dashboard usable on a mobile viewport", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Backend capabilities" })).toBeVisible();
 
-  for (const width of [320, 390, 640]) {
+  for (const width of [320, 390, 640, 768]) {
     await page.setViewportSize({ width, height: 844 });
     const overflow = await page.evaluate(() => ({
       document: document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -2541,6 +2541,23 @@ test("tracks every Astro workspace navigation section and browser history state"
   await expect(benchmark).toHaveAttribute("aria-current", "page");
   await page.goForward();
   await expect(security).toHaveAttribute("aria-current", "page");
+
+  // At tablet widths the sidebar is compact and visually icon-only. Every
+  // navigation link must still expose its name to keyboard and screen-reader users.
+  await page.setViewportSize({ width: 768, height: 1024 });
+  const tabletOverview = page.getByRole("link", { name: "Overview" });
+  await expect(tabletOverview).toBeVisible();
+  await expect(tabletOverview).toHaveAttribute("aria-label", "Overview");
+  for (const [href, label] of mainNavigation) {
+    const link = page.getByRole("link", { name: label });
+    await expect(link, label).toBeVisible();
+    await expect(link, label).toHaveAttribute("aria-label", label);
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(href.replace("#", "\\#") + "$"));
+    await expect(link, label).toHaveAttribute("aria-current", "page");
+  }
+  await page.getByRole("link", { name: "Security & access" }).click();
+  await expect(page).toHaveURL(/#security$/);
 });
 
 

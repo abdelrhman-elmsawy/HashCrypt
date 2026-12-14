@@ -4070,6 +4070,60 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn api_v1_checkpoint_reports_corrupt_persisted_snapshot_as_versioned_error() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        let id = "corrupt-persisted-checkpoint".to_string();
+        {
+            let connection = crate::db::open(None).unwrap();
+            crate::db::save_job_snapshot(
+                &connection,
+                &id,
+                "interrupted",
+                "sha256",
+                &"0".repeat(64),
+                2,
+                1,
+                1,
+                false,
+                "{invalid checkpoint json",
+                None,
+            )
+            .unwrap();
+        }
+
+        let response = router()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/jobs/{id}/checkpoint"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(payload["api_version"], API_VERSION);
+        assert!(payload["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("stored checkpoint is invalid:"));
+
+        {
+            let connection = crate::db::open(None).unwrap();
+            crate::db::discard_job_checkpoint(&connection, &id).unwrap();
+        }
+        match previous {
+            Some(value) => std::env::set_var("HASHCRYPT_DATA_DIR", value),
+            None => std::env::remove_var("HASHCRYPT_DATA_DIR"),
+        }
+    }
+
     #[test]
     fn history_clear_guard_blocks_only_active_job_states() {
         for status in [JobStatus::Queued, JobStatus::Running, JobStatus::Paused] {
