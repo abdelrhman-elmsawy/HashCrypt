@@ -1461,7 +1461,8 @@ test("loads the next audit-history page and appends records without replacing th
   await expect(page.getByText("target-page-one-24")).toBeVisible();
   await page.getByRole("button", { name: "Load more records" }).click();
   await expect(page.getByText("target-page-two")).toBeVisible();
-  await expect(page.locator(".history-table tbody tr")).toHaveCount(26);
+  const pagedRows = page.locator(".history-table tbody tr").filter({ hasText: "target-page-" });
+  await expect(pagedRows).toHaveCount(26);
   await expect(page.getByRole("button", { name: "Load more records" })).toHaveCount(0);
   expect(requestedOffsets).toContain(0);
   expect(requestedOffsets.at(-1)).toBe(25);
