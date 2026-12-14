@@ -2498,33 +2498,51 @@ test("rejects malformed UTF-8 wordlists without importing partial text", async (
 });
 
 
-test("tracks the active Astro navigation section for pointer and browser navigation", async ({ page }) => {
+test("tracks every Astro workspace navigation section and browser history state", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
 
-  const overview = page.locator('.nav-list a[href="#overview"]');
-  const analytics = page.locator('.nav-list a[href="#analytics"]');
+  const overview = page.locator('nav[aria-label="Main navigation"] a[href="#overview"]');
+  const mainNavigation = [
+    ["#hash-analysis", "Hash analysis"],
+    ["#mutation", "Mutation"],
+    ["#audit-jobs", "Audit jobs"],
+    ["#wordlists", "Wordlists"],
+    ["#hashlist-import", "Hashlist import"],
+    ["#audit-history", "Audit history"],
+    ["#analytics", "Analytics"],
+    ["#benchmark", "Benchmark"]
+  ] as const;
   const security = page.locator('nav[aria-label="Security navigation"] a[href="#security"]');
   const mobileMenu = page.getByRole("button", { name: "Toggle navigation" });
   const openNavigation = async () => {
-    if (await mobileMenu.isVisible()) await mobileMenu.click();
+    if (await mobileMenu.isVisible() && await mobileMenu.getAttribute("aria-expanded") === "false") {
+      await mobileMenu.click();
+    }
   };
 
   await expect(overview).toHaveAttribute("aria-current", "page");
-  await openNavigation();
-  await analytics.click();
-  await expect(page).toHaveURL(/#analytics$/);
-  await expect(analytics).toHaveAttribute("aria-current", "page");
-  await expect(overview).not.toHaveAttribute("aria-current", "page");
+  for (const [href, label] of mainNavigation) {
+    const link = page.locator('nav[aria-label="Main navigation"] a[href="' + href + '"]');
+    await openNavigation();
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(href.replace("#", "\\#") + "$"));
+    await expect(link, label).toHaveAttribute("aria-current", "page");
+    await expect(overview).not.toHaveAttribute("aria-current", "page");
+  }
 
   await openNavigation();
   await security.click();
   await expect(page).toHaveURL(/#security$/);
   await expect(security).toHaveAttribute("aria-current", "page");
   await page.goBack();
-  await expect(analytics).toHaveAttribute("aria-current", "page");
+  const benchmark = page.locator('nav[aria-label="Main navigation"] a[href="#benchmark"]');
+  await expect(benchmark).toHaveAttribute("aria-current", "page");
+  await page.goForward();
+  await expect(security).toHaveAttribute("aria-current", "page");
 });
+
 
 
 test("previews and saves a dedicated hashlist into the shared backend library", async ({ page }) => {

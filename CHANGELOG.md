@@ -5,6 +5,12 @@ All notable HashCrypt changes are documented here.
 ## Unreleased
 
 ### Verification and reliability
+- Added live Python single-target validation-failure and retry coverage, asserting that Astro retains the selected saved wordlist and target input after the backend rejects a malformed digest.
+- Extended live Python brute-force integration coverage across all eight explicit salted digest formats, verifying the submitted salt placement and recovered result end-to-end.
+- Expanded Astro navigation regression coverage across every workspace section and browser back/forward state.
+- Expanded Rust hashlist checkpoint restart tests for inconsistent found/match metadata and attempts to resume fully matched checkpoints.
+
+### Verification and reliability
 - Added live Python mixed-format hashlist coverage across MD5, SHA-256, and SHA-512 targets, including unmatched targets.
 - Added real Python brute-force estimate checks for candidate-budget enforcement and invalid candidate-length boundaries.
 - Added Astro auto-fit guard coverage for adaptive formats and budgets too small to fit one candidate length.

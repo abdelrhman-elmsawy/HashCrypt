@@ -1439,6 +1439,56 @@ test("Astro completes a real Rust audit job through the live Axum API", async ({
 });
 
 
+test("Astro retains Python audit inputs after a real target-validation error and retries successfully", async ({ page }) => {
+  test.setTimeout(90_000);
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const name = "live-python-validation-retry-" + Date.now() + ".txt";
+  await page.locator(".wordlist-dropzone input").setInputFiles({
+    name, mimeType: "text/plain", buffer: Buffer.from("wrong\ndragon\n")
+  });
+  await page.getByRole("button", { name: "Save to server library" }).click();
+  await expect(page.locator(".wordlist-library-list")).toContainText(name);
+
+  const panel = page.locator(".python-session-panel");
+  const selector = panel.getByLabel("Saved candidate wordlist");
+  await selectSavedWordlist(selector, name);
+  const selectedId = await selector.inputValue();
+  expect(selectedId).toMatch(/^[a-f0-9]{32}$/i);
+  await panel.getByLabel("Brute-force character set").fill("");
+  await panel.getByLabel("Hash format").fill("sha256");
+  await panel.getByLabel("Target hash").fill("not-a-valid-sha256-digest");
+
+  const invalidResponsePromise = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/session/start") && response.request().method() === "POST"
+  );
+  await panel.getByRole("button", { name: "Start Python audit" }).click();
+  const invalidResponse = await invalidResponsePromise;
+  expect(invalidResponse.status()).toBe(400);
+  await expect(panel.getByRole("alert")).toContainText("target hash does not match the selected algorithm format");
+  await expect(panel.getByLabel("Target hash")).toHaveValue("not-a-valid-sha256-digest");
+  await expect(selector).toHaveValue(selectedId);
+
+  const validRequestPromise = page.waitForRequest((request) =>
+    request.url().includes("/api/v1/session/start") && request.method() === "POST"
+  );
+  const validResponsePromise = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/session/start") && response.request().method() === "POST"
+  );
+  await panel.getByLabel("Target hash").fill(digest);
+  await panel.getByRole("button", { name: "Start Python audit" }).click();
+  const [validRequest, validResponse] = await Promise.all([validRequestPromise, validResponsePromise]);
+  expect(validRequest.postDataJSON()).toMatchObject({
+    hash: digest, algorithm: "sha256", wordlist_id: selectedId
+  });
+  expect(validResponse.status()).toBe(202);
+  await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
+  await expect(panel.locator(".python-session-metrics")).toContainText("Yes");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+});
+
 test("Astro completes Python dictionary audits for all 17 raw digest formats", async ({ page }) => {
   test.setTimeout(180_000);
   await forwardApiToBackend(page, 5001, true);
@@ -2990,5 +3040,63 @@ test("Astro preserves manual salt position in live Python dictionary and brute-f
   for (const algorithm of ["md5", "sha1", "sha256", "sha512"] as const) {
     await runBruteForce(algorithm, "append");
     await runBruteForce(algorithm, "prepend");
+  } 
+  const runExplicitSaltedBruteForce = async (
+    algorithm: string,
+    digestAlgorithm: "md5" | "sha1" | "sha256" | "sha512",
+    position: "append" | "prepend"
+  ) => {
+    const target = createHash(digestAlgorithm)
+      .update(position === "prepend" ? "pepperd" : "dpepper")
+      .digest("hex");
+    await selector.selectOption("");
+    await panel.getByLabel("Target hash").fill(target);
+    await panel.getByLabel("Hash format").fill(algorithm);
+    await panel.getByLabel("Brute-force character set").fill("d");
+    await panel.getByLabel("Minimum length").fill("1");
+    await panel.getByLabel("Maximum length").fill("1");
+    await panel.getByLabel("Candidate budget").fill("1");
+    await panel.getByLabel("External salt").fill("pepper");
+    await panel.getByLabel("Salt position").selectOption(position);
+
+    const requestPromise = page.waitForRequest((request) =>
+      request.url().includes("/api/v1/session/start") && request.method() === "POST"
+    );
+    const responsePromise = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/session/start") && response.request().method() === "POST"
+    );
+    await panel.getByRole("button", { name: "Start Python audit" }).click();
+    const [request, response] = await Promise.all([requestPromise, responsePromise]);
+    expect(request.postDataJSON()).toMatchObject({
+      hash: target,
+      algorithm,
+      charset: "d",
+      min_length: 1,
+      max_length: 1,
+      max_candidates: 1,
+      salt: "pepper",
+      salt_pos: position
+    });
+    expect(response.status(), algorithm).toBe(202);
+    await expect(response.json(), algorithm).resolves.toMatchObject({
+      api_version: 1, backend: "python", started: true, state: "queued"
+    });
+    await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
+    await expect(panel.locator(".python-session-metrics")).toContainText("Yes");
+  };
+
+  const explicitSaltedFormats = [
+    ["md5_pass_salt", "md5", "append"],
+    ["md5_salt_pass", "md5", "prepend"],
+    ["sha1_pass_salt", "sha1", "append"],
+    ["sha1_salt_pass", "sha1", "prepend"],
+    ["sha256_pass_salt", "sha256", "append"],
+    ["sha256_salt_pass", "sha256", "prepend"],
+    ["sha512_pass_salt", "sha512", "append"],
+    ["sha512_salt_pass", "sha512", "prepend"]
+  ] as const;
+  for (const [algorithm, digestAlgorithm, position] of explicitSaltedFormats) {
+    await runExplicitSaltedBruteForce(algorithm, digestAlgorithm, position);
   }
+
 });
