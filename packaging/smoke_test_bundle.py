@@ -217,9 +217,11 @@ def main() -> int:
                     if response.status != 200 or not asset:
                         fail(f"bundled dashboard asset is unavailable: {asset_path}", process)
 
-            # A first-run dashboard history request must create its audit store
-            # in the configured per-user data directory, not beside the bundle.
-            with urllib.request.urlopen(url + "history", timeout=5) as response:
+            # A first-run dashboard history request creates the SQLite schema in
+            # the configured per-user data directory. Allow extra time for cold
+            # Windows runners, where first-use filesystem/antivirus scanning can
+            # make this initialization slower than ordinary warmed-up API reads.
+            with urllib.request.urlopen(url + "history", timeout=30) as response:
                 history_payload = json.loads(response.read().decode("utf-8"))
                 if response.status != 200 or history_payload.get("history") != []:
                     fail("first-run audit history did not return an empty history", process)
