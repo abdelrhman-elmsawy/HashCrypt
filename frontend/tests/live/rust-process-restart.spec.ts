@@ -264,21 +264,32 @@ test("Rust job checkpoint survives a full process restart and resumes from the p
     expect(persistedHistory.some((row: any) => row.target_hash === target)).toBe(true);
 
     const discardDeadline = Date.now() + 10_000;
-    let discarded: { status: number; data: any } | null = null;
+    let concurrentDiscards: Array<{ status: number; data: any }> | null = null;
     while (Date.now() < discardDeadline) {
-      discarded = await jsonRequest(
-        baseUrl,
-        "/api/v1/jobs/" + encodeURIComponent(resumedJobId) + "/checkpoint/discard",
-        "POST",
-      );
-      if (discarded.status === 200) break;
-      expect(discarded.status).toBe(409);
+      concurrentDiscards = await Promise.all([
+        jsonRequest(
+          baseUrl,
+          "/api/v1/jobs/" + encodeURIComponent(resumedJobId) + "/checkpoint/discard",
+          "POST",
+        ),
+        jsonRequest(
+          baseUrl,
+          "/api/v1/jobs/" + encodeURIComponent(resumedJobId) + "/checkpoint/discard",
+          "POST",
+        ),
+      ]);
+      if (concurrentDiscards.every((response) => response.status === 200)) break;
+      expect(concurrentDiscards.every((response) => response.status === 409)).toBe(true);
       await pause(50);
     }
-    expect(discarded?.status).toBe(200);
-    expect(discarded?.data).toMatchObject({
-      api_version: 1, backend: "rust", id: resumedJobId, discarded: true
-    });
+    expect(concurrentDiscards).toHaveLength(2);
+    expect(concurrentDiscards?.map((response) => response.status)).toEqual([200, 200]);
+    for (const response of concurrentDiscards ?? []) {
+      expect(response.data).toMatchObject({
+        api_version: 1, backend: "rust", id: resumedJobId
+      });
+    }
+    expect(concurrentDiscards?.map((response) => response.data.discarded).sort()).toEqual([false, true]);
 
     const missingCheckpoint = await jsonRequest(
       baseUrl, "/api/v1/jobs/" + encodeURIComponent(resumedJobId) + "/checkpoint",
