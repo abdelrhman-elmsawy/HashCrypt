@@ -1462,10 +1462,9 @@ mod tests {
             salted: Vec<SaltedVector>,
         }
 
-        let fixture: Fixture = serde_json::from_str(include_str!(
-            "../../test-vectors/hash-digests.json"
-        ))
-        .expect("shared salted known-answer vectors must be valid JSON");
+        let fixture: Fixture =
+            serde_json::from_str(include_str!("../../test-vectors/hash-digests.json"))
+                .expect("shared salted known-answer vectors must be valid JSON");
         assert_eq!(fixture.salted.len(), 8);
 
         for vector in fixture.salted {
@@ -1476,27 +1475,31 @@ mod tests {
                 &vector.salt,
                 &candidates,
             )
-            .unwrap_or_else(|error| panic!("{} dictionary search failed: {error}", vector.algorithm));
-            assert_eq!(dictionary.matches.len(), 1, "{} dictionary", vector.algorithm);
+            .unwrap_or_else(|error| {
+                panic!("{} dictionary search failed: {error}", vector.algorithm)
+            });
             assert_eq!(
-                dictionary.matches[0].candidate,
-                vector.password,
+                dictionary.matches.len(),
+                1,
+                "{} dictionary",
+                vector.algorithm
+            );
+            assert_eq!(
+                dictionary.matches[0].candidate, vector.password,
                 "{} dictionary candidate",
                 vector.algorithm
             );
 
-            let hashlist_line = format!(
-                "{}:{}:{}",
-                vector.algorithm, vector.salt, vector.digest
-            );
-            let targets = parse_hashlist(&hashlist_line, None)
-                .unwrap_or_else(|error| panic!("{} hashlist parse failed: {error}", vector.algorithm));
-            let hashlist = search_hashlist(&targets, &candidates)
-                .unwrap_or_else(|error| panic!("{} hashlist search failed: {error}", vector.algorithm));
+            let hashlist_line = format!("{}:{}:{}", vector.algorithm, vector.salt, vector.digest);
+            let targets = parse_hashlist(&hashlist_line, None).unwrap_or_else(|error| {
+                panic!("{} hashlist parse failed: {error}", vector.algorithm)
+            });
+            let hashlist = search_hashlist(&targets, &candidates).unwrap_or_else(|error| {
+                panic!("{} hashlist search failed: {error}", vector.algorithm)
+            });
             assert_eq!(hashlist.matches.len(), 1, "{} hashlist", vector.algorithm);
             assert_eq!(
-                hashlist.matches[0].candidate,
-                vector.password,
+                hashlist.matches[0].candidate, vector.password,
                 "{} hashlist candidate",
                 vector.algorithm
             );
@@ -1504,26 +1507,17 @@ mod tests {
             // A one-symbol keyspace exercises prepend and append placement
             // without turning a format-coverage test into an expensive search.
             let brute_candidate = "d";
-            let brute_digest = salted_digest_hex(
-                &vector.algorithm,
-                brute_candidate,
-                &vector.salt,
-            )
-            .unwrap();
+            let brute_digest =
+                salted_digest_hex(&vector.algorithm, brute_candidate, &vector.salt).unwrap();
             let brute_target = format!("{}:{}", vector.salt, brute_digest);
-            let brute = search_bruteforce(
-                &vector.algorithm,
-                &brute_target,
-                brute_candidate,
-                1,
-                1,
-                1,
-            )
-            .unwrap_or_else(|error| panic!("{} brute-force failed: {error}", vector.algorithm));
+            let brute =
+                search_bruteforce(&vector.algorithm, &brute_target, brute_candidate, 1, 1, 1)
+                    .unwrap_or_else(|error| {
+                        panic!("{} brute-force failed: {error}", vector.algorithm)
+                    });
             assert_eq!(brute.matches.len(), 1, "{} brute-force", vector.algorithm);
             assert_eq!(
-                brute.matches[0].candidate,
-                brute_candidate,
+                brute.matches[0].candidate, brute_candidate,
                 "{} brute-force candidate",
                 vector.algorithm
             );
