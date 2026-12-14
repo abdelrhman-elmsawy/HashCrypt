@@ -5677,6 +5677,7 @@ mod tests {
                 resume: true,
                 cancel: true,
                 checkpoint: true,
+                discard_checkpoint: true,
             },
             jobs: Vec::new(),
         };
@@ -5689,6 +5690,7 @@ mod tests {
         assert_eq!(value["capabilities"]["resume"], true);
         assert_eq!(value["capabilities"]["cancel"], true);
         assert_eq!(value["capabilities"]["checkpoint"], true);
+        assert_eq!(value["capabilities"]["discard_checkpoint"], true);
         assert_eq!(value["jobs"].as_array().unwrap().len(), 0);
     }
 
