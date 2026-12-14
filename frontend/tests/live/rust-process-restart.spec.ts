@@ -479,6 +479,55 @@ test("Rust salted mixed-hashlist checkpoint survives restart and resumes both sa
     expect(invalidVersionResume.status).toBe(400);
     expect(invalidVersionResume.data.api_version).toBe(1);
     expect(invalidVersionResume.data.error).toContain("version or progress metadata is invalid");
+ 
+    const partialMatchesWithFoundFlag = {
+      ...savedCheckpoint,
+      found: true,
+      hashlist: {
+        ...savedCheckpoint.hashlist,
+        matches: [{
+          algorithm: savedCheckpoint.hashlist.targets[0].algorithm,
+          target: savedCheckpoint.hashlist.targets[0].target,
+          candidate_index: candidates.length - 1,
+        }],
+      },
+    };
+    const partialFoundFlagResume = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: partialMatchesWithFoundFlag,
+      candidates,
+    });
+    expect(partialFoundFlagResume.status).toBe(400);
+    expect(partialFoundFlagResume.data.api_version).toBe(1);
+    expect(partialFoundFlagResume.data.error).toContain("match flag is inconsistent");
+
+    const completeMatches = savedCheckpoint.hashlist.targets.map((item) => ({
+      algorithm: item.algorithm,
+      target: item.target,
+      candidate_index: candidates.length - 1,
+    }));
+    const allMatchedButUnflagged = {
+      ...savedCheckpoint,
+      next_index: candidates.length,
+      attempts: candidates.length,
+      found: false,
+      hashlist: { ...savedCheckpoint.hashlist, matches: completeMatches },
+    };
+    const unflaggedCompleteResume = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: allMatchedButUnflagged,
+      candidates,
+    });
+    expect(unflaggedCompleteResume.status).toBe(400);
+    expect(unflaggedCompleteResume.data.api_version).toBe(1);
+    expect(unflaggedCompleteResume.data.error).toContain("match count is inconsistent");
+
+    const allMatchedFlagged = { ...allMatchedButUnflagged, found: true };
+    const completeResume = await jsonRequest(baseUrl, "/api/v1/jobs/resume", "POST", {
+      checkpoint: allMatchedFlagged,
+      candidates,
+    });
+    expect(completeResume.status).toBe(409);
+    expect(completeResume.data.api_version).toBe(1);
+    expect(completeResume.data.error).toContain("all hashlist targets were already matched");
 
     const outOfRangeMatchCheckpoint = {
       ...savedCheckpoint,

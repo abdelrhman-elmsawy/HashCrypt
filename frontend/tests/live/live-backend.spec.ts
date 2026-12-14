@@ -1483,91 +1483,6 @@ test("Astro completes Python dictionary audits for all 17 raw digest formats", a
   }
 });
 
-test("Astro completes Python salted dictionary audits for all eight formats", async ({ page }) => {
-  test.setTimeout(180_000);
-  await forwardApiToBackend(page, 5001, true);
-  await page.goto("/");
-  await expect(page.getByText("Connected · python")).toBeVisible();
-
-  const name = "live-python-salted-digest-matrix-" + Date.now() + ".txt";
-  const candidates = ["not-a-match", ...digestVectors.salted.map((vector) => vector.password)];
-  await page.locator(".wordlist-dropzone input").setInputFiles({
-    name,
-    mimeType: "text/plain",
-    buffer: Buffer.from(candidates.join("\n") + "\n")
-  });
-  await expect(page.locator(".wordlist-loaded")).toContainText(name);
-  await page.getByRole("button", { name: "Save to server library" }).click();
-  await expect(page.locator(".wordlist-library-list")).toContainText(name);
-
-  const panel = page.locator(".python-session-panel");
-  const selector = panel.getByLabel("Saved candidate wordlist");
-  const option = selector.locator("option").filter({ hasText: name });
-  await expect(option).toHaveCount(1, { timeout: 15_000 });
-  const savedId = await option.getAttribute("value");
-  if (!savedId) throw new Error("Python backend did not return a saved salted-digest wordlist ID.");
-  await selector.selectOption(savedId);
-  await panel.getByLabel("Brute-force character set").fill("");
-
-  for (const vector of digestVectors.salted) {
-    const saltPosition = vector.algorithm.endsWith("_salt_pass") ? "prepend" : "append";
-    await panel.getByLabel("Target hash").fill(vector.digest);
-    await panel.getByLabel("Hash format").fill(vector.algorithm);
-    await panel.locator("#python-session-salt").fill(vector.salt);
-    await panel.locator("#python-session-salt-position").selectOption(saltPosition);
-
-    const requestPromise = page.waitForRequest((request) =>
-      request.url().includes("/api/v1/session/start") && request.method() === "POST"
-    );
-    const responsePromise = page.waitForResponse((response) =>
-      response.url().includes("/api/v1/session/start") && response.request().method() === "POST"
-    );
-    await panel.getByRole("button", { name: "Start Python audit" }).click();
-    const [request, response] = await Promise.all([requestPromise, responsePromise]);
-    expect(request.postDataJSON()).toMatchObject({
-      hash: vector.digest,
-      algorithm: vector.algorithm,
-      wordlist_id: savedId,
-      salt: vector.salt,
-      salt_pos: saltPosition
-    });
-    expect(response.status(), vector.algorithm).toBe(202);
-    await expect(response.json(), vector.algorithm).resolves.toMatchObject({
-      api_version: 1,
-      backend: "python",
-      started: true,
-      state: "queued"
-    });
-
-    const completed = await page.evaluate(async ({ algorithm }) => {
-      const deadline = Date.now() + 20_000;
-      while (Date.now() < deadline) {
-        const response = await fetch("/api/v1/session", { cache: "no-store" });
-        const payload = await response.json();
-        const session = payload.session;
-        if (session?.algorithm === algorithm &&
-            ["completed", "failed", "cancelled"].includes(session.status)) {
-          return {
-            status: session.status,
-            algorithm: session.algorithm,
-            found: session.found,
-            attempts: session.attempts,
-            error: session.error
-          };
-        }
-        await new Promise((resolve) => setTimeout(resolve, 40));
-      }
-      throw new Error("Timed out waiting for Python salted audit completion: " + algorithm);
-    }, { algorithm: vector.algorithm });
-
-    expect(completed.status, vector.algorithm).toBe("completed");
-    expect(completed.algorithm).toBe(vector.algorithm);
-    expect(completed.found, vector.algorithm).toBe(true);
-    expect(completed.error, vector.algorithm).toBeNull();
-    await expect(panel.locator(".python-session-metrics"), vector.algorithm).toContainText("Yes");
-  }
-});
-
 test("Astro completes Rust dictionary jobs for all 17 raw digest formats", async ({ page }) => {
   test.setTimeout(180_000);
   await forwardApiToBackend(page, 5002);
@@ -2872,7 +2787,10 @@ test("Astro completes Python dictionary audits for all eight salted digest forma
   await expect(page.locator(".wordlist-library-list")).toContainText(name);
 
   const panel = page.locator(".python-session-panel");
-  await selectSavedWordlist(panel.locator("#python-session-wordlist"), name);
+  const selector = panel.locator("#python-session-wordlist");
+  await selectSavedWordlist(selector, name);
+  const savedWordlistId = await selector.inputValue();
+  expect(savedWordlistId).toMatch(/^[a-f0-9]{32}$/i);
   await panel.getByLabel("Brute-force character set").fill("");
   const formats = [
     { algorithm: "md5_pass_salt", digest: "md5", position: "append" },
@@ -2892,7 +2810,25 @@ test("Astro completes Python dictionary audits for all eight salted digest forma
     await panel.getByLabel("Hash format").fill(item.algorithm);
     await panel.getByLabel("External salt").fill("pepper");
     await panel.getByLabel("Salt position").selectOption(item.position);
+    const requestPromise = page.waitForRequest((request) =>
+      request.url().includes("/api/v1/session/start") && request.method() === "POST"
+    );
+    const responsePromise = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/session/start") && response.request().method() === "POST"
+    );
     await panel.getByRole("button", { name: "Start Python audit" }).click();
+    const [request, response] = await Promise.all([requestPromise, responsePromise]);
+    expect(request.postDataJSON()).toMatchObject({
+      hash: target,
+      algorithm: item.algorithm,
+      wordlist_id: savedWordlistId,
+      salt: "pepper",
+      salt_pos: item.position
+    });
+    expect(response.status(), item.algorithm).toBe(202);
+    await expect(response.json(), item.algorithm).resolves.toMatchObject({
+      api_version: 1, backend: "python", started: true, state: "queued"
+    });
     await expect(panel.locator(".success-message")).toContainText("Python audit session started.");
     await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 20_000 });
     await expect(panel.locator(".python-session-metrics")).toContainText("Yes");
