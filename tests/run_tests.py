@@ -2941,13 +2941,16 @@ def t_webapp():
         response = client.post("/crack", data={
             "hash": target, "wordlist": "audit-failure-test.txt",
         })
-        deadline = time.time() + 3
+        # Windows/Python 3.9 runners can take longer to schedule the
+        # background worker; keep the monkeypatch active until its terminal
+        # state is observed so the test cannot restore AuditDB too early.
+        deadline = time.time() + 10
         state = None
         while time.time() < deadline:
             state = client.get("/status").get_json()
             if state.get("state") in ("error", "done", "aborted"):
                 break
-            time.sleep(0.01)
+            time.sleep(0.02)
         check("dashboard hides audit database initialization details",
               response.status_code == 200 and state is not None
               and state.get("state") == "error"
