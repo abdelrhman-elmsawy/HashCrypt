@@ -6,8 +6,11 @@ not make those algorithms safe.
 
 ## Legacy-only algorithms
 
-MD4, MD5, SHA-1, RIPEMD-160, and LM/DES are retained only for legacy-format
-identification and candidate comparison. They must not be used for:
+MD4, MD5, SHA-1, RIPEMD-160, and LM are retained only for legacy-format
+identification and candidate comparison. NetNTLMv1 is retained only for legacy
+challenge-response comparison and requires DES because the historical wire
+format mandates it. LM also requires DES to reproduce its historical digest.
+These primitives must not be used for:
 
 - password storage or authentication;
 - digital signatures or integrity protection;

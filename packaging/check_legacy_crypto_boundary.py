@@ -37,6 +37,12 @@ if not LEGACY_RUST.is_file():
 legacy_text = LEGACY_RUST.read_text(encoding="utf-8")
 if "Compatibility-only digest implementations" not in legacy_text:
     fail("Rust compatibility module is missing its scope marker")
+
+des_call_count = len(re.findall(r"\bDes\s*::\s*new_from_slice\s*\(", legacy_text))
+if des_call_count != 2:
+    fail(f"expected exactly two DES call sites for LM and NetNTLMv1, found {des_call_count}")
+if "fn netntlmv1_response(" not in legacy_text or "fn compute_lm_hash(" not in legacy_text:
+    fail("the two DES compatibility operations must remain limited to LM and NetNTLMv1")
 for capability in FORBIDDEN_BOUNDARY_CAPABILITIES:
     if capability in legacy_text:
         fail(f"compatibility module must not depend on {capability}")

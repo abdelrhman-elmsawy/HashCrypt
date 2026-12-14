@@ -4692,8 +4692,9 @@ mod tests {
         let salted_targets = (0..129)
             .map(|index| {
                 let value = format!("candidate-{index}");
+                let pepper = hex::encode(rand::random::<[u8; 32]>());
                 let digest =
-                    hashcrypt_rs::salted_digest_hex("sha256_pass_salt", &value, "pepper").unwrap();
+                    hashcrypt_rs::salted_digest_hex("sha256_pass_salt", &value, &pepper).unwrap();
                 format!("sha256_pass_salt:{digest}")
             })
             .collect::<Vec<_>>()

@@ -1,8 +1,8 @@
 //! Compatibility-only digest implementations used to verify legacy hash formats.
 //!
-//! Algorithms such as MD4, MD5, SHA-1, RIPEMD-160, and LM/DES are intentionally
-//! weak and are retained solely so HashCrypt can recognize and compare existing
-//! legacy digests during authorized offline audits. They are not acceptable for
+//! Algorithms such as MD4, MD5, SHA-1, RIPEMD-160, LM, and NetNTLMv1/DES are
+//! intentionally weak and retained solely to reproduce or compare legacy digest
+//! and challenge-response formats during authorized offline audits. They are not acceptable for
 //! password storage, authentication, signatures, integrity protection, encryption,
 //! or any newly generated security token. New security-sensitive operations must
 //! use the dedicated modern primitives in `crypto` (AES-256-GCM and PBKDF2-HMAC-SHA256).
@@ -116,7 +116,6 @@ pub(crate) fn netntlmv1_response(nt_hash: &[u8], challenge_data: &[u8]) -> Resul
         let key = lm_des_key(&key_bytes);
         // DES is mandated by the legacy NetNTLMv1 wire format. This path only verifies
         // existing challenge/response captures; it must never encrypt new application data.
-        // codeql[rust/weak-cryptographic-algorithm]
         let cipher = Des::new_from_slice(&key)
             .map_err(|error| anyhow!("invalid NetNTLMv1 DES key: {error}"))?;
         let mut block = GenericArray::clone_from_slice(&challenge);

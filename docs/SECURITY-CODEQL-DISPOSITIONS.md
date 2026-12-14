@@ -10,17 +10,26 @@ weak cryptography.
   in `rust/src/legacy_hash_compat.rs`. HashCrypt computes exact historical
   digests solely to compare an operator-supplied target during authorized offline
   audits. It does not create password-storage records or use these digests for
-  authentication, signatures, integrity, encryption, or new secrets.
-- Query `rust/weak-cryptographic-algorithm`: DES is used only by the LM
-  compatibility verifier in the same isolated module.
-- Rust CodeQL currently has no supported inline alert-suppression query. Do not
-  add `// codeql[...]` comments expecting them to suppress Rust alerts; the
-  upstream CodeQL project tracks the missing Rust suppression support:
+  authentication, signatures, integrity, encryption, or new security tokens.
+- Query `rust/weak-cryptographic-algorithm`: DES is mandated by the historical
+  LM hash and NetNTLMv1 challenge-response formats. The two DES operations exist
+  only to reproduce those exact legacy values for authorized offline comparison
+  in `compute_lm_hash()` and `netntlmv1_response()`.
+- The Rust CodeQL query currently has no supported inline alert-suppression
+  mechanism. Do not add `// codeql[...]` comments expecting them to suppress
+  Rust alerts; the upstream CodeQL project tracks the missing support:
   https://github.com/github/codeql/issues/21637
+- The DES finding is therefore an intentional compatibility exception, not a
+  claim that DES is secure. It remains visible while LM/NetNTLMv1 support is
+  retained. Removing that finding without hiding analysis requires removing
+  both DES-dependent legacy formats and their tests. Do not replace the
+  implementation with hand-written DES, move it to evade scanning, or exclude
+  the compatibility module from CodeQL.
 
 The module must remain a small, pure compatibility boundary. It must not gain
-file, network, database, authentication, or application-storage responsibilities.
-The CI boundary check rejects known legacy digest and DES APIs outside this file.
+file, network, database, authentication, integrity, or application-storage
+responsibilities. The CI boundary check rejects known legacy digest and DES APIs
+outside this file and asserts the expected number of DES call sites.
 
 ## Python finding
 

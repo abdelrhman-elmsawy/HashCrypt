@@ -1836,7 +1836,6 @@ def t_webapp():
         .read_text(encoding="utf-8")
     )
     kerberos_asrep_target = legacy_protocol_vectors["kerberos"]["asrep"]
-    kerberos_password = legacy_protocol_vectors["kerberos"]["password"]
     webapp._job.clear()
     webapp._job.update({"state": "idle"})
     check("Flask bounds request bodies before parsing",
@@ -2399,8 +2398,10 @@ def t_webapp():
                   and salted_state.get("found") is True
                   and salted_state.get("plaintext") == salted_word)
 
+            # Public, non-secret fixture candidate; the wordlist is temporary test data only.
+            kerberos_candidate = legacy_protocol_vectors["kerberos"]["test_candidate"]
             with open(wordlist_path, "w", encoding="utf-8") as handle:
-                handle.write(kerberos_password + "\n")
+                handle.write(kerberos_candidate + "\n")
             webapp._job.clear()
             webapp._job.update({"state": "idle"})
             started_kerberos = client.post("/crack", data={
@@ -2422,7 +2423,7 @@ def t_webapp():
                   started_kerberos.status_code == 200
                   and kerberos_state.get("state") == "done"
                   and kerberos_state.get("found") is True
-                  and kerberos_state.get("plaintext") == kerberos_password)
+                  and kerberos_state.get("plaintext") == kerberos_candidate)
     finally:
         webapp.storage.AuditDB = original_audit_db
         if original_wordlist_dirs is None:

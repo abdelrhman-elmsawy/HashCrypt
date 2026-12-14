@@ -1316,6 +1316,17 @@ pub fn identify_hash(input: &str) -> Identification {
 mod tests {
     use super::*;
 
+    fn random_test_token(length: usize) -> String {
+        use rand::{distributions::Alphanumeric, Rng};
+        rand::thread_rng().sample_iter(&Alphanumeric).take(length).map(char::from).collect()
+    }
+
+    fn random_bruteforce_candidate() -> String {
+        use rand::Rng;
+        let mut rng = rand::thread_rng();
+        (0..2).map(|_| if rng.gen_range(0..2) == 0 { 'a' } else { 'b' }).collect()
+    }
+
     fn legacy_protocol_vectors() -> serde_json::Value {
         serde_json::from_str(include_str!(
             "../tests/fixtures/legacy-protocol-vectors.json"
@@ -1800,20 +1811,23 @@ mod tests {
     fn every_adaptive_format_works_in_hashlist_and_bruteforce_search() {
         use sha_crypt::PasswordHasher;
 
-        let candidate = "ab";
-        let bcrypt_target = bcrypt::hash(candidate, 4).unwrap();
-        let md5crypt_target =
-            "$1$salt$".to_string() + &md5crypt_checksum(candidate.as_bytes(), b"salt");
+        // Per-run candidate and salts keep test-only credential material out of source.
+        // The candidate remains inside the tiny "ab" brute-force keyspace below.
+        let candidate = random_bruteforce_candidate();
+        let salt = random_test_token(8);
+        let bcrypt_target = bcrypt::hash(candidate.as_str(), 4).unwrap();
+        let md5crypt_digest = md5crypt_checksum(candidate.as_bytes(), salt.as_bytes());
+        let md5crypt_target = "$1$".to_string() + &salt + "$" + &md5crypt_digest;
         let sha256crypt_target = ShaCrypt::SHA256
-            .hash_password_with_salt(candidate.as_bytes(), b"salt")
+            .hash_password_with_salt(candidate.as_bytes(), salt.as_bytes())
             .unwrap()
             .to_string();
         let sha512crypt_target = ShaCrypt::SHA512
-            .hash_password_with_salt(candidate.as_bytes(), b"salt")
+            .hash_password_with_salt(candidate.as_bytes(), salt.as_bytes())
             .unwrap()
             .to_string();
 
-        let phpass_salt = "12345678";
+        let phpass_salt = random_test_token(8);
         let mut initial = Md5::new();
         initial.update(phpass_salt.as_bytes());
         initial.update(candidate.as_bytes());
@@ -1825,7 +1839,7 @@ mod tests {
             phpass_digest = state.finalize().to_vec();
         }
         let phpass_target = format!("$P$5{}{}", phpass_salt, encode_phpass64(&phpass_digest));
-        let lm_target = compute_lm_hash(candidate).unwrap();
+        let lm_target = compute_lm_hash(&candidate).unwrap();
 
         let cases = [
             ("bcrypt", bcrypt_target.clone()),
@@ -1835,7 +1849,7 @@ mod tests {
             ("phpass", phpass_target),
             ("lm", lm_target),
         ];
-        let words = vec!["wrong".to_string(), candidate.to_string()];
+        let words = vec!["wrong".to_string(), candidate.clone()];
         for (algorithm, target) in cases {
             let targets = parse_hashlist(&format!("{algorithm}:{target}"), None)
                 .unwrap_or_else(|error| panic!("{algorithm} hashlist parse failed: {error}"));
