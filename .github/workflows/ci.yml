@@ -416,7 +416,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Install Chromium for browser tests
-        run: npx playwright install --with-deps chromium
+        run: |
+          # The hosted Ubuntu image may include a Microsoft apt source that
+          # intermittently returns 403 and blocks Playwright's dependency setup.
+          # This job only needs Ubuntu packages for Chromium, so remove that
+          # optional source before Playwright runs apt update.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -print0 |
+            while IFS= read -r -d '' source; do
+              if sudo grep -q 'packages.microsoft.com/ubuntu/24.04/prod' "$source"; then
+                sudo rm -f "$source"
+              fi
+            done
+          npx playwright install --with-deps chromium
       - name: Run desktop and mobile browser tests
         run: npm run test:e2e
 
