@@ -1859,6 +1859,7 @@ def t_webapp():
               "capabilities": {
                   "read": True, "read_detail": False, "create": False, "pause": False,
                   "resume": False, "cancel": False, "checkpoint": False,
+                  "discard_checkpoint": False,
               },
               "jobs": [],
           })
