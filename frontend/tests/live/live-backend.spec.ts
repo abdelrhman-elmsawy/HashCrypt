@@ -1271,6 +1271,84 @@ test("Astro completes a real Python audit using a saved backend wordlist", async
   await verifyEncryptedHistory(page, "dragon", "python");
 });
 
+test("Python live session pauses, resumes, cancels, and rejects stale controls", async ({ page }) => {
+  test.setTimeout(60_000);
+  await forwardApiToBackend(page, 5001, true);
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const target = createHash("sha3-512").update("outside-the-candidate-space").digest("hex");
+  const result = await page.evaluate(async ({ target }) => {
+    const request = async (path: string, method = "GET", body?: unknown) => {
+      const response = await fetch(path, {
+        method,
+        headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: "no-store"
+      });
+      const text = await response.text();
+      return { status: response.status, data: text ? JSON.parse(text) : {} };
+    };
+    const started = await request("/api/v1/session/start", "POST", {
+      hash: target,
+      algorithm: "sha3_512",
+      charset: "abcdefghijklmnopqrstuvwxyz012345",
+      min_length: 8,
+      max_length: 8,
+      max_candidates: 10_000_000,
+      threads: 4
+    });
+    if (started.status !== 202) return { started, running: null, paused: null, resumed: null, stopped: null };
+
+    const waitFor = async (statuses: string[], timeoutMs = 12_000) => {
+      const deadline = Date.now() + timeoutMs;
+      let session: any = null;
+      while (Date.now() < deadline) {
+        const response = await request("/api/v1/session");
+        session = response.data.session ?? session;
+        if (session && statuses.includes(session.status)) return session;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      throw new Error("Python session did not reach " + statuses.join("/") + ": " + JSON.stringify(session));
+    };
+
+    const running = await waitFor(["running"]);
+    const paused = await request("/pause", "POST");
+    const pausedSession = await waitFor(["paused"]);
+    const resumed = await request("/resume", "POST");
+    const resumedSession = await waitFor(["running"]);
+    const stopped = await request("/stop", "POST");
+    const cancelledSession = await waitFor(["cancelled", "completed", "failed"]);
+    const stalePause = await request("/pause", "POST");
+    const staleResume = await request("/resume", "POST");
+    return {
+      started,
+      running,
+      paused,
+      pausedSession,
+      resumed,
+      resumedSession,
+      stopped,
+      cancelledSession,
+      stalePause,
+      staleResume
+    };
+  }, { target });
+
+  expect(result.started.status, JSON.stringify(result)).toBe(202);
+  expect(result.running?.status).toBe("running");
+  expect(result.paused.status, JSON.stringify(result.paused)).toBe(200);
+  expect(result.paused.data.state).toBe("paused");
+  expect(result.pausedSession.status).toBe("paused");
+  expect(result.resumed.status, JSON.stringify(result.resumed)).toBe(200);
+  expect(result.resumed.data.state).toBe("running");
+  expect(result.resumedSession.status).toBe("running");
+  expect(result.stopped.status, JSON.stringify(result.stopped)).toBe(200);
+  expect(result.cancelledSession.status).toBe("cancelled");
+  expect(result.stalePause.status).toBe(409);
+  expect(result.staleResume.status).toBe(409);
+});
+
 test("Astro completes a real Rust audit job through the live Axum API", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5002);
