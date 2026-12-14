@@ -49,7 +49,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
     };
   }, [adapter, backend]);
 
-  const loadHistory = async (event) => {
+  const loadHistory = async (event, selectedFilters = filters) => {
     event?.preventDefault();
     if (!adapter || !backend) return;
     const requestId = ++historyRequestRef.current;
@@ -58,7 +58,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
     setLoading(true);
     if (!preserveError) setError("");
     try {
-      const result = await adapter.getHistory(filters, backend, showPlaintext);
+      const result = await adapter.getHistory(selectedFilters, backend, showPlaintext);
       if (requestId !== historyRequestRef.current) return;
       setHistory(result.history);
       setStats(result.stats);
@@ -223,7 +223,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
           <div><label htmlFor="history-to">To date</label><input id="history-to" type="date" value={filters.dateTo} onChange={(event) => update("dateTo", event.target.value)} min={filters.dateFrom || undefined} /></div>
           <div><label htmlFor="history-limit">Rows</label><select id="history-limit" value={filters.limit} onChange={(event) => update("limit", event.target.value)}><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></div>
           <button className="refresh-button" type="submit" disabled={loading || connectionLoading}>{loading ? "Searching…" : "Apply filters"}</button>
-          <button className="secondary-button" type="button" onClick={() => { setFilters(emptyFilters); }} disabled={loading}>Reset filters</button>
+          <button className="secondary-button" type="button" onClick={() => { setFilters(emptyFilters); loadHistory(undefined, emptyFilters); }} disabled={loading || connectionLoading}>Reset filters</button>
         </form>
         {error && <p className="form-error" role="alert">{error}</p>}
         {notice && <p className="history-summary-note" role="status">{notice}</p>}
