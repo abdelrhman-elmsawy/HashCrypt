@@ -38,6 +38,7 @@ HashCrypt 2.5.4 is a stable maintenance release for Windows x64 and Linux x86_64
 
 - The behavior-level parity matrix records 30/30 operational dashboard workflows verified, with no Partial rows.
 - The source commit's CI, CodeQL, Windows/Linux portable builds, and clean-runner verification must all pass before the release is published.
+- CodeQL analysis completed successfully for Rust, Python, JavaScript/TypeScript, and GitHub Actions. Legacy DES remains isolated to LM and NetNTLMv1 compatibility verification and is not approved for new security-sensitive use.
 - The release workflow attaches the Windows and Linux archives, SHA-256 checksums, and build provenance to the matching version tag.
 
 Use HashCrypt only for coursework, controlled labs, and security assessments you own or are explicitly authorized to perform.
