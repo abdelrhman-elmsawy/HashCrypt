@@ -2574,6 +2574,47 @@ def t_webapp():
     finally:
         webapp.storage.AuditDB = original_history_db
 
+    class FailingVersionedHistoryDB:
+        def __init__(self, *args, **kwargs):
+            raise OSError("simulated versioned history database failure")
+    webapp.storage.AuditDB = FailingVersionedHistoryDB
+    try:
+        for path in ("/api/v1/history", "/api/v1/history/export"):
+            response = client.get(path)
+            check(f"versioned {path} hides database construction errors",
+                  response.status_code == 503
+                  and response.get_json().get("api_version") == 1
+                  and response.get_json().get("error") ==
+                      "audit history is temporarily unavailable"
+                  and "simulated versioned history database failure" not in response.get_data(as_text=True))
+    finally:
+        webapp.storage.AuditDB = original_history_db
+
+    versioned_history_closed = []
+    class FailingVersionedHistoryQueryDB:
+        def __init__(self, *args, **kwargs):
+            pass
+        def history(self, **kwargs):
+            raise OSError("simulated versioned history query failure")
+        def stats(self):
+            return {}
+        def close(self):
+            versioned_history_closed.append(True)
+    webapp.storage.AuditDB = lambda *args, **kwargs: FailingVersionedHistoryQueryDB()
+    try:
+        for path in ("/api/v1/history", "/api/v1/history/export"):
+            response = client.get(path)
+            check(f"versioned {path} closes storage and hides query errors",
+                  response.status_code == 503
+                  and response.get_json().get("api_version") == 1
+                  and response.get_json().get("error") ==
+                      "audit history is temporarily unavailable"
+                  and "simulated versioned history query failure" not in response.get_data(as_text=True))
+        check("versioned history and export close failed query connections",
+              versioned_history_closed == [True, True])
+    finally:
+        webapp.storage.AuditDB = original_history_db
+
     bundled_wordlist = webapp._resolve_wordlist(None)
     check("dashboard finds packaged demo wordlist",
           bundled_wordlist is not None and os.path.isfile(bundled_wordlist))
