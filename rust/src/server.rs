@@ -532,6 +532,7 @@ struct V1HistoryQuery {
     from: Option<String>,
     to: Option<String>,
     limit: Option<usize>,
+    offset: Option<usize>,
     include_plaintext: Option<String>,
 }
 
@@ -567,6 +568,7 @@ struct V1HistoryResponse {
     api_version: u8,
     backend: &'static str,
     limit: usize,
+    offset: usize,
     stats: crate::db::AuditStats,
     history: Vec<V1AuditHistoryRow>,
 }
@@ -2539,6 +2541,13 @@ async fn api_v1_history(
             "history limit must be between 1 and 100",
         ));
     }
+    let offset = query.offset.unwrap_or(0);
+    if offset > 1_000_000 {
+        return Err(api_v1_error(
+            StatusCode::BAD_REQUEST,
+            "history offset must be between 0 and 1000000",
+        ));
+    }
     let normalized_filters = normalize_v1_history_filters(&query)?;
     let include_plaintext = parse_include_plaintext(query.include_plaintext.as_deref())?;
     let passphrase = history_passphrase_for_request(&headers, include_plaintext).await?;
@@ -2550,6 +2559,7 @@ async fn api_v1_history(
             query: normalized_filters.query.as_deref(),
             date_from: normalized_filters.from.as_deref(),
             date_to: normalized_filters.to.as_deref(),
+            offset,
         };
         let rows = if let Some(passphrase) = passphrase.as_deref() {
             crate::db::history_decrypted_filtered(&connection, Some(limit), filters, passphrase)
@@ -2593,6 +2603,7 @@ async fn api_v1_history(
             api_version: API_VERSION,
             backend: "rust",
             limit,
+            offset,
             stats,
             history,
         }),
@@ -2632,6 +2643,7 @@ async fn api_v1_export_history(
                     query: normalized_filters.query.as_deref(),
                     date_from: normalized_filters.from.as_deref(),
                     date_to: normalized_filters.to.as_deref(),
+                    offset: 0,
                 },
                 passphrase,
             )
@@ -2645,6 +2657,7 @@ async fn api_v1_export_history(
                     query: normalized_filters.query.as_deref(),
                     date_from: normalized_filters.from.as_deref(),
                     date_to: normalized_filters.to.as_deref(),
+                    offset: 0,
                 },
             )
         }
@@ -5049,6 +5062,7 @@ mod tests {
             from: Some(" 2026-12-07 ".into()),
             to: Some(" 2026-12-08 ".into()),
             limit: Some(25),
+            offset: None,
             include_plaintext: None,
         };
         let filters = normalize_v1_history_filters(&query).unwrap();
@@ -5065,6 +5079,7 @@ mod tests {
             from: None,
             to: None,
             limit: None,
+            offset: None,
             include_plaintext: None,
         };
         assert!(normalize_v1_history_filters(&invalid).is_err());

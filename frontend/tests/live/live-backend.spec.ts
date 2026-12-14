@@ -258,6 +258,10 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
     const filteredPayload = await filteredResponse.json();
     const allResponse = await fetch("/api/v1/history?limit=25", { cache: "no-store" });
     const allPayload = await allResponse.json();
+    const firstPageResponse = await fetch("/api/v1/history?limit=1&offset=0", { cache: "no-store" });
+    const firstPagePayload = await firstPageResponse.json();
+    const secondPageResponse = await fetch("/api/v1/history?limit=1&offset=1", { cache: "no-store" });
+    const secondPagePayload = await secondPageResponse.json();
     const failedResponse = await fetch(
       `/api/v1/history?algo=sha256&status=failed&q=${encodeURIComponent(targetHash.slice(0, 12))}&limit=25`,
       { cache: "no-store" }
@@ -279,6 +283,8 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
       "/api/v1/history?limit=0",
       "/api/v1/history?limit=101",
       "/api/v1/history?limit=not-a-number",
+      "/api/v1/history?offset=-1",
+      "/api/v1/history?offset=1000001",
       "/api/v1/history/export?limit=0",
       "/api/v1/history/export?limit=1001",
       "/api/v1/history/export?limit=not-a-number"
@@ -294,6 +300,10 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
       filteredPayload,
       allStatus: allResponse.status,
       allPayload,
+      firstPageStatus: firstPageResponse.status,
+      firstPagePayload,
+      secondPageStatus: secondPageResponse.status,
+      secondPagePayload,
       failedStatus: failedResponse.status,
       failedPayload,
       maxHistoryStatus: maxHistoryResponse.status,
@@ -316,6 +326,13 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
   expect(result.rowHasPlaintext).toBe(false);
   expect(result.allStatus).toBe(200);
   expect(result.allPayload.api_version).toBe(1);
+  expect(result.firstPageStatus).toBe(200);
+  expect(result.secondPageStatus).toBe(200);
+  expect(result.firstPagePayload.offset).toBe(0);
+  expect(result.secondPagePayload.offset).toBe(1);
+  expect(result.firstPagePayload.history).toHaveLength(1);
+  expect(result.secondPagePayload.history).toHaveLength(1);
+  expect(result.firstPagePayload.history[0].id).not.toBe(result.secondPagePayload.history[0].id);
   expect(result.filteredPayload.stats).toEqual(result.allPayload.stats);
   expect(result.failedStatus).toBe(200);
   expect(result.failedPayload.history).toEqual([]);
@@ -330,7 +347,7 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
   expect(result.maxExportStatus).toBe(200);
   expect(result.maxExportCount).toBeGreaterThanOrEqual(1);
   expect(result.maxExportCount).toBeLessThanOrEqual(1000);
-  expect(result.invalidStatuses).toEqual(Array(11).fill(400));
+  expect(result.invalidStatuses).toEqual(Array(13).fill(400));
 }
 
 async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | null, backend: "python" | "rust") {

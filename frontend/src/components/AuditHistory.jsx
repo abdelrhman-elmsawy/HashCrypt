@@ -10,6 +10,9 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
   const [filters, setFilters] = useState(emptyFilters);
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
+  const [nextOffset, setNextOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -49,30 +52,37 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
     };
   }, [adapter, backend]);
 
-  const loadHistory = async (event, selectedFilters = filters) => {
+  const loadHistory = async (event, selectedFilters = filters, selectedOffset = 0, append = false) => {
     event?.preventDefault();
     if (!adapter || !backend) return;
     const requestId = ++historyRequestRef.current;
     const preserveError = preserveErrorOnNextLoad.current;
     preserveErrorOnNextLoad.current = false;
     setLoading(true);
+    setLoadingMore(append);
     if (!preserveError) setError("");
     try {
-      const result = await adapter.getHistory(selectedFilters, backend, showPlaintext);
+      const result = await adapter.getHistory({ ...selectedFilters, offset: selectedOffset }, backend, showPlaintext);
       if (requestId !== historyRequestRef.current) return;
-      setHistory(result.history);
+      setHistory((current) => append ? [...current, ...result.history] : result.history);
       setStats(result.stats);
+      setNextOffset(result.offset + result.history.length);
+      setHasMore(result.history.length === Number(selectedFilters.limit || 25));
       setLoaded(true);
     } catch (cause) {
       if (requestId !== historyRequestRef.current) return;
       setError(cause instanceof Error ? cause.message : "Audit history could not be loaded.");
-      setHistory([]); setStats(null); setLoaded(true);
+      if (!append) { setHistory([]); setStats(null); }
+      setLoaded(true);
       if (cause?.status === 401) {
         setUnlocked(false);
         setShowPlaintext(false);
       }
     } finally {
-      if (requestId === historyRequestRef.current) setLoading(false);
+      if (requestId === historyRequestRef.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   };
 
@@ -117,6 +127,8 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
       const result = await adapter.clearHistory(backend);
       setHistory([]);
       setStats(null);
+      setNextOffset(0);
+      setHasMore(false);
       setLoaded(true);
       setShowPlaintext(false);
       setNotice(`Cleared ${result.sessions_deleted} audit records and ${result.wordlists_deleted} cached wordlist statistics.`);
@@ -189,7 +201,10 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
     } finally { setExporting(false); }
   };
 
-  const update = (key, value) => setFilters((old) => ({ ...old, [key]: value }));
+  const update = (key, value) => {
+    setFilters((old) => ({ ...old, [key]: value }));
+    setHasMore(false);
+  };
 
   return <section className="history-workspace" id="audit-history" aria-labelledby="history-heading">
     <div className="section-heading"><div><div className="eyebrow">RECORDS</div><h2 id="history-heading">Audit History</h2><p>Search saved audit sessions. Recovered values stay hidden until you unlock and explicitly reveal them.</p></div><div className="wordlist-actions"><button className="secondary-button" type="button" onClick={clearHistory} disabled={clearing || exporting || loading || connectionLoading || unlocked || activeJobs > 0} title={unlocked ? "Lock history before clearing" : activeJobs > 0 ? "Stop active audit jobs before clearing" : undefined}>{clearing ? "Clearing…" : "Clear history"}</button><button className="secondary-button" type="button" onClick={exportHistoryCsv} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export CSV"}</button><button className="secondary-button" type="button" onClick={exportHistory} disabled={exporting || loading || connectionLoading}>{exporting ? "Exporting…" : "Export JSON"}</button><button className="refresh-button" type="button" onClick={() => loadHistory()} disabled={loading || connectionLoading}>{loading ? "Loading…" : "Refresh history"}</button></div></div>
@@ -232,6 +247,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
             <thead><tr><th>Date (UTC)</th><th>Algorithm</th><th>Target hash</th><th>Result</th>{showPlaintext && <th>Recovered value</th>}<th>Attempts</th><th>Duration</th><th>Engine</th></tr></thead>
             <tbody>{history.map((row) => <tr key={row.id}><td>{row.ts_utc}</td><td>{row.hash_algo}</td><td><code>{row.target_hash}</code></td><td><span className={"tag" + (row.found ? " success" : "")}>{row.found ? "Recovered" : "Not recovered"}</span></td>{showPlaintext && <td>{row.found ? row.plaintext ? <code>{row.plaintext}</code> : "Not retained" : "—"}</td>}<td>{row.attempts.toLocaleString()}</td><td>{row.elapsed_sec.toFixed(2)} s</td><td>{row.engine || row.method}</td></tr>)}</tbody>
           </table></div>}
+        {hasMore && history.length > 0 && <div className="history-pagination"><button className="secondary-button" type="button" onClick={() => loadHistory(undefined, filters, nextOffset, true)} disabled={loading || connectionLoading}>{loadingMore ? "Loading more…" : "Load more records"}</button><span className="tool-disclaimer">Showing {history.length.toLocaleString()} records</span></div>}
         <p className="tool-disclaimer">History results are read-only. JSON exports include up to 1,000 matching records. Recovered values are excluded unless the history session is unlocked and the reveal option is enabled.</p>
       </div>
     </section>

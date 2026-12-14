@@ -836,7 +836,7 @@
         const params = new URLSearchParams();
         const fields = {
           algorithm: "algo", status: "status", query: "q",
-          dateFrom: "from", dateTo: "to", limit: "limit"
+          dateFrom: "from", dateTo: "to", limit: "limit", offset: "offset"
         };
         Object.entries(fields).forEach(([key, parameter]) => {
           const value = values[key];
@@ -859,7 +859,8 @@
         }
         if (!payload || payload.api_version !== 1 || payload.backend !== selectedBackend ||
             !Number.isSafeInteger(payload.limit) || payload.limit < 1 || payload.limit > 100 ||
-            !Array.isArray(payload.history)) {
+            !Number.isSafeInteger(payload.offset) || payload.offset < 0 || payload.offset > 1_000_000 ||
+            payload.offset !== Number(params.get("offset") || 0) || !Array.isArray(payload.history)) {
           throw new Error("HashCrypt audit history response has an invalid shape");
         }
         const stats = normalizeHistoryStats(payload.stats);
@@ -886,6 +887,7 @@
         return Object.freeze({
           backend: selectedBackend,
           limit: payload.limit,
+          offset: payload.offset,
           stats,
           history: Object.freeze(history)
         });

@@ -419,6 +419,7 @@ pub struct HistoryFilters<'a> {
     pub query: Option<&'a str>,
     pub date_from: Option<&'a str>,
     pub date_to: Option<&'a str>,
+    pub offset: usize,
 }
 
 fn read_history_rows(
@@ -501,7 +502,7 @@ pub fn history_filtered(
                    AND (?3 IS NULL OR instr(lower(target_hash), lower(?3)) > 0)
                    AND (?4 IS NULL OR ts_utc >= (?4 || ' 00:00:00 UTC'))
                    AND (?5 IS NULL OR ts_utc < (?5 || ' 00:00:00 UTC'))
-                 ORDER BY id DESC LIMIT COALESCE(?6, -1)"#;
+                 ORDER BY id DESC LIMIT COALESCE(?6, -1) OFFSET ?7"#;
     read_history_rows(
         connection,
         sql,
@@ -512,6 +513,7 @@ pub fn history_filtered(
             filters.date_from,
             exclusive_to,
             limit.map(|value| value as i64),
+            filters.offset as i64,
         ],
     )
 }

@@ -280,12 +280,15 @@ class AuditDB:
     def history(self, limit: int | None = 25, only_found: bool = False,
                 algo: str | None = None, status: str | None = None,
                 query: str | None = None, date_from: str | None = None,
-                date_to: str | None = None) -> list[dict]:
+                date_to: str | None = None, offset: int = 0) -> list[dict]:
         """Return newest audit passes matching optional filters.
 
         A None limit is reserved for explicit full-history exports. All filter
         values are parameterized; the hash query treats punctuation literally.
         """
+        if isinstance(offset, bool) or int(offset) < 0 or int(offset) > 1_000_000:
+            raise ValueError("history offset must be between 0 and 1000000")
+        offset = int(offset)
         sql = "SELECT * FROM crack_sessions"
         clauses, params = [], []
         if only_found or status == "recovered":
@@ -312,8 +315,11 @@ class AuditDB:
         if limit is not None:
             if int(limit) < 1:
                 raise ValueError("history limit must be positive or None")
-            sql += " LIMIT ?"
-            params.append(int(limit))
+            sql += " LIMIT ? OFFSET ?"
+            params.extend((int(limit), offset))
+        elif offset:
+            sql += " LIMIT -1 OFFSET ?"
+            params.append(offset)
         raw_rows = self._conn.execute(sql, params).fetchall()
         rows: list[dict] = []
         for raw in raw_rows:

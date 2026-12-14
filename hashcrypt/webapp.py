@@ -2693,8 +2693,16 @@ else:
         else:
             limit = None
 
+        try:
+            offset = int(request.args.get("offset", "0")) if request.path in {"/history", "/api/v1/history"} else 0
+        except (TypeError, ValueError):
+            return None, "history offset must be an integer"
+        if not 0 <= offset <= 1_000_000:
+            return None, "history offset must be between 0 and 1000000"
+
         return {
             "limit": limit,
+            "offset": offset,
             "algo": algo,
             "status": None if status == "all" else status,
             "query": query or None,
@@ -2773,7 +2781,7 @@ else:
         rows, failure = _history_rows(options)
         if failure:
             return failure
-        return jsonify(history=[dict(r) for r in rows], limit=options["limit"])
+        return jsonify(history=[dict(r) for r in rows], limit=options["limit"], offset=options["offset"])
 
 
     @app.route("/api/v1/history/unlock", methods=["POST"])
@@ -2899,6 +2907,7 @@ else:
             return jsonify(api_version=1, error="history limit must be an integer"), 400
         if not 1 <= limit <= 100:
             return jsonify(api_version=1, error="history limit must be between 1 and 100"), 400
+        offset = options["offset"]
         include_plaintext, error = _api_v1_include_plaintext()
         if error:
             return jsonify(api_version=1, error=error), 400
@@ -2914,6 +2923,7 @@ else:
             api_version=1,
             backend="python",
             limit=limit,
+            offset=offset,
             stats=stats,
             history=[_api_v1_history_row(row, include_plaintext) for row in rows],
         )
