@@ -2,6 +2,17 @@
 
 All notable HashCrypt changes are documented here.
 
+## Unreleased
+
+### Verification and reliability
+- Added live Python mixed-format hashlist coverage across MD5, SHA-256, and SHA-512 targets, including unmatched targets.
+- Added real Python brute-force estimate checks for candidate-budget enforcement and invalid candidate-length boundaries.
+- Added Astro auto-fit guard coverage for adaptive formats and budgets too small to fit one candidate length.
+- Verified Python salted hashlist searches with both prepend and append placements.
+- Added sanitized storage-construction and query-failure coverage for versioned History and JSON export endpoints.
+- Added real Astro checkpoint-discard coverage after cancelling a Python hashlist session.
+
+
 ## 2.5.3 — 2026-12-10
 
 ### Security and reliability

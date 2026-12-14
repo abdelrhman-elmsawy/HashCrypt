@@ -2689,49 +2689,55 @@ test("Astro creates and completes a real Rust multi-target hashlist job", async 
 
 
 
-test("Astro completes a real salted Python hashlist audit with prepend salt", async ({ page }) => {
+test("Astro completes real salted Python hashlist audits with prepend and append placements", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
 
-  const targetsName = "live-python-salted-targets-" + Date.now() + ".txt";
   const candidatesName = "live-python-salted-candidates-" + Date.now() + ".txt";
   const salt = "pepper";
-  const target = createHash("sha256").update(salt + "dragon").digest("hex");
-
-  await page.locator("#hashlist-import-file").setInputFiles({
-    name: targetsName,
-    mimeType: "text/plain",
-    buffer: Buffer.from(target + "\n")
-  });
-  await expect(page.locator(".hashlist-import-panel .result-card")).toContainText("1");
-  await page.getByRole("button", { name: "Save hashlist to backend library" }).click();
-  await expect(page.locator(".hashlist-import-panel").getByRole("status")).toContainText("Hashlist saved to the backend library");
-
   await page.locator(".wordlist-dropzone input").setInputFiles({
-    name: candidatesName,
-    mimeType: "text/plain",
-    buffer: Buffer.from("wrong\ndragon\n")
+    name: candidatesName, mimeType: "text/plain", buffer: Buffer.from("wrong\ndragon\n")
   });
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.locator(".wordlist-library-list")).toContainText(candidatesName);
 
   const panel = page.locator(".python-session-panel");
   await panel.getByLabel("Audit mode").selectOption("hashlist");
-  await selectSavedWordlist(panel.locator("#python-session-hashlist"), targetsName);
   await selectSavedWordlist(panel.locator("#python-session-hashlist-wordlist"), candidatesName);
-  await panel.locator("#python-session-algorithm").fill("sha256_salt_pass");
-  await panel.getByLabel("External salt").fill(salt);
-  await panel.getByLabel("Salt position").selectOption("prepend");
-  await panel.getByRole("button", { name: "Start Python hashlist audit" }).click();
 
-  await expect(panel.locator(".success-message")).toContainText("Python hashlist audit started for 1 targets.");
-  await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
-  await expect(panel.getByText("Targets1", { exact: true })).toBeVisible();
-  await expect(panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Matched targets" })).toContainText("1");
+  const runSaltedHashlist = async (name, target, algorithm, position) => {
+    await page.locator("#hashlist-import-file").setInputFiles({
+      name, mimeType: "text/plain", buffer: Buffer.from(target + "\n")
+    });
+    await expect(page.locator(".hashlist-import-panel .result-card")).toContainText("1");
+    await page.getByRole("button", { name: "Save hashlist to backend library" }).click();
+    await expect(page.locator(".hashlist-import-panel").getByRole("status")).toContainText("Hashlist saved to the backend library");
+    await selectSavedWordlist(panel.locator("#python-session-hashlist"), name);
+    await panel.locator("#python-session-algorithm").fill(algorithm);
+    await panel.getByLabel("External salt").fill(salt);
+    await panel.getByLabel("Salt position").selectOption(position);
+    await panel.getByRole("button", { name: "Start Python hashlist audit" }).click();
+    await expect(panel.locator(".success-message")).toContainText("Python hashlist audit started for 1 targets.");
+    await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
+    await expect(panel.getByText("Targets1", { exact: true })).toBeVisible();
+    await expect(panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Matched targets" })).toContainText("1");
+  };
+
+  await runSaltedHashlist(
+    "live-python-prepend-target-" + Date.now() + ".txt",
+    createHash("sha256").update(salt + "dragon").digest("hex"),
+    "sha256_salt_pass",
+    "prepend"
+  );
+  await runSaltedHashlist(
+    "live-python-append-target-" + Date.now() + ".txt",
+    createHash("sha256").update("dragon" + salt).digest("hex"),
+    "sha256_pass_salt",
+    "append"
+  );
 });
-
 test("Astro completes a mixed-placement salted Rust hashlist job", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5002);

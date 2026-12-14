@@ -551,6 +551,36 @@ test("keeps the Python estimate error visible without clearing the audit inputs"
   await expect(panel.getByLabel("Target hash")).toHaveValue("not-a-supported-hash");
 });
 
+test("guards Python auto-fit for adaptive formats and candidate budgets that cannot fit one length", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python",
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
+  }));
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+
+  const panel = page.locator(".python-session-panel");
+  await panel.getByLabel("Target hash").fill("a".repeat(32));
+  await panel.getByLabel("Hash format").fill("bcrypt");
+  await panel.getByLabel("Brute-force character set").fill("ab");
+  await expect(panel.locator(".python-keyspace-preview")).toContainText("ESTIMATE READY");
+  await panel.getByRole("button", { name: "Auto-fit lengths" }).click();
+  await expect(panel.getByRole("alert")).toContainText("Auto-fit is not offered for adaptive or LM formats");
+
+  await panel.getByLabel("Hash format").fill("sha256");
+  await panel.getByLabel("Candidate budget").fill("1");
+  await expect(panel.locator(".python-keyspace-preview")).toContainText("OVER BUDGET");
+  await panel.getByRole("button", { name: "Auto-fit lengths" }).click();
+  await expect(panel.getByRole("alert")).toContainText("The selected charset is too large for the configured candidate budget");
+  await expect(panel.getByLabel("Maximum length")).toHaveValue("6");
+});
+
 test("starts a Python audit from a saved wordlist in the Astro workspace", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/formats", (route) => route.fulfill({
