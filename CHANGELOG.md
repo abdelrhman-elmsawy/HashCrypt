@@ -5,6 +5,9 @@ All notable HashCrypt changes are documented here.
 ## Unreleased
 
 ### Expanded integration coverage
+- Expanded mixed Python and Rust hashlist live tests to all 17 raw digest formats and malformed Rust hashlist rejection to all 15 encoded algorithm families.
+- Added an explicit concurrent client-snapshot checkpoint resume/discard regression and documented that discarding the server snapshot cannot revoke a checkpoint already fetched by a client.
+- Added corrupt persisted-checkpoint JSON route coverage and accessible names/tooltips plus tablet-width navigation coverage for the compact sidebar.
 - Added live Python single-target validation-failure and retry coverage, asserting that Astro retains the selected saved wordlist and target input after the backend rejects a malformed digest.
 - Extended live Python brute-force integration coverage across all eight explicit salted digest formats, verifying the submitted salt placement and recovered result end-to-end.
 - Expanded Astro navigation regression coverage across every workspace section and browser back/forward state.
