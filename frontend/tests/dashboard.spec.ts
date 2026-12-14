@@ -562,6 +562,19 @@ test("guards Python auto-fit for adaptive formats and candidate budgets that can
     body: JSON.stringify({ api_version: 1, backend: "python",
       capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
   }));
+  await page.route("**/api/v1/wordlists", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", wordlists: [] })
+  }));
+  await page.route("**/api/v1/reports**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", report: { days: 30, from: "2026-11-15", to: "2026-12-14", algorithms: [], daily: [] } })
+  }));
+  await page.route("**/api/v1/history**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", limit: 25, offset: 0,
+      stats: { sessions: 0, recovered: 0, attempts: 0, average_elapsed: 0, best_rate: 0, wordlists_tracked: 0 }, history: [] })
+  }));
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
 
