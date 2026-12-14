@@ -1449,6 +1449,88 @@ mod tests {
     }
 
     #[test]
+    fn all_eight_salted_vectors_cover_dictionary_hashlist_and_bruteforce_search() {
+        #[derive(serde::Deserialize)]
+        struct SaltedVector {
+            algorithm: String,
+            password: String,
+            salt: String,
+            digest: String,
+        }
+        #[derive(serde::Deserialize)]
+        struct Fixture {
+            salted: Vec<SaltedVector>,
+        }
+
+        let fixture: Fixture = serde_json::from_str(include_str!(
+            "../../test-vectors/hash-digests.json"
+        ))
+        .expect("shared salted known-answer vectors must be valid JSON");
+        assert_eq!(fixture.salted.len(), 8);
+
+        for vector in fixture.salted {
+            let candidates = vec!["wrong".to_string(), vector.password.clone()];
+            let dictionary = search_salted_wordlist(
+                &vector.algorithm,
+                &vector.digest,
+                &vector.salt,
+                &candidates,
+            )
+            .unwrap_or_else(|error| panic!("{} dictionary search failed: {error}", vector.algorithm));
+            assert_eq!(dictionary.matches.len(), 1, "{} dictionary", vector.algorithm);
+            assert_eq!(
+                dictionary.matches[0].candidate,
+                vector.password,
+                "{} dictionary candidate",
+                vector.algorithm
+            );
+
+            let hashlist_line = format!(
+                "{}:{}:{}",
+                vector.algorithm, vector.salt, vector.digest
+            );
+            let targets = parse_hashlist(&hashlist_line, None)
+                .unwrap_or_else(|error| panic!("{} hashlist parse failed: {error}", vector.algorithm));
+            let hashlist = search_hashlist(&targets, &candidates)
+                .unwrap_or_else(|error| panic!("{} hashlist search failed: {error}", vector.algorithm));
+            assert_eq!(hashlist.matches.len(), 1, "{} hashlist", vector.algorithm);
+            assert_eq!(
+                hashlist.matches[0].candidate,
+                vector.password,
+                "{} hashlist candidate",
+                vector.algorithm
+            );
+
+            // A one-symbol keyspace exercises prepend and append placement
+            // without turning a format-coverage test into an expensive search.
+            let brute_candidate = "d";
+            let brute_digest = salted_digest_hex(
+                &vector.algorithm,
+                brute_candidate,
+                &vector.salt,
+            )
+            .unwrap();
+            let brute_target = format!("{}:{}", vector.salt, brute_digest);
+            let brute = search_bruteforce(
+                &vector.algorithm,
+                &brute_target,
+                brute_candidate,
+                1,
+                1,
+                1,
+            )
+            .unwrap_or_else(|error| panic!("{} brute-force failed: {error}", vector.algorithm));
+            assert_eq!(brute.matches.len(), 1, "{} brute-force", vector.algorithm);
+            assert_eq!(
+                brute.matches[0].candidate,
+                brute_candidate,
+                "{} brute-force candidate",
+                vector.algorithm
+            );
+        }
+    }
+
+    #[test]
     fn salted_hashlist_rejects_missing_or_malformed_salt_fields() {
         let digest = digest_hex("sha256", b"candidate").unwrap();
         assert!(parse_hashlist(&format!("sha256_pass_salt:{digest}"), None).is_err());

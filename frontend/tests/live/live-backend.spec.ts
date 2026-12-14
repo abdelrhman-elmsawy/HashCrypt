@@ -1679,29 +1679,18 @@ test("Rust hashlist jobs support pause, resume, cancel, and reject controls afte
   expect(result.cancelAfterCancel.status).toBe(409);
 });
 
-test("Astro verifies Rust async audit jobs with both salted digest placements", async ({ page }) => {
-  test.setTimeout(60_000);
+test("Astro verifies Rust async audit jobs for all eight salted digest formats", async ({ page }) => {
+  test.setTimeout(120_000);
   await forwardApiToBackend(page, 5002);
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
 
   const jobs = page.locator(".jobs-workspace");
-  const scenarios = [
-    {
-      algorithm: "sha256_pass_salt",
-      target: createHash("sha256").update("dragonpepper").digest("hex")
-    },
-    {
-      algorithm: "sha256_salt_pass",
-      target: createHash("sha256").update("pepperdragon").digest("hex")
-    }
-  ];
-
-  for (const scenario of scenarios) {
-    await jobs.getByLabel("Target digest").fill(scenario.target);
+  for (const scenario of digestVectors.salted) {
+    await jobs.getByLabel("Target digest").fill(scenario.digest);
     await jobs.getByLabel("Hash format").fill(scenario.algorithm);
-    await jobs.locator("#job-salt").fill("pepper");
-    await jobs.getByLabel("Candidate values").fill("wrong\ndragon");
+    await jobs.locator("#job-salt").fill(scenario.salt);
+    await jobs.getByLabel("Candidate values").fill("wrong\n" + scenario.password);
 
     const requestPromise = page.waitForRequest((request) =>
       request.url().includes("/api/v1/jobs") && request.method() === "POST"
@@ -1713,9 +1702,9 @@ test("Astro verifies Rust async audit jobs with both salted digest placements", 
     const [request, response] = await Promise.all([requestPromise, responsePromise]);
     const payload = request.postDataJSON();
     expect(payload.algorithm).toBe(scenario.algorithm);
-    expect(payload.target).toBe(scenario.target);
-    expect(payload.salt).toBe("pepper");
-    expect(payload.candidates).toEqual(["wrong", "dragon"]);
+    expect(payload.target).toBe(scenario.digest);
+    expect(payload.salt).toBe(scenario.salt);
+    expect(payload.candidates).toEqual(["wrong", scenario.password]);
     expect(response.status(), await response.text()).toBe(200);
 
     await expect(jobs.locator(".success-message")).toContainText("Audit job created:");
@@ -1726,7 +1715,6 @@ test("Astro verifies Rust async audit jobs with both salted digest placements", 
     await expect(detail).toContainText("Yes");
   }
 });
-
 test("Astro completes real Rust async jobs for all adaptive formats", async ({ page }) => {
   test.setTimeout(120_000);
   await forwardApiToBackend(page, 5002);
@@ -1749,85 +1737,44 @@ test("Astro completes real Rust async jobs for all adaptive formats", async ({ p
   }
 });
 
-test("Astro completes one mixed Rust hashlist job for all adaptive and salted formats", async ({ page }) => {
-  test.setTimeout(120_000);
+test("Astro completes Rust single-target jobs for all encoded candidate-search vectors", async ({ page }) => {
+  test.setTimeout(240_000);
   await forwardApiToBackend(page, 5002);
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
-
-  const adaptiveTargets = digestVectors.adaptive.map((vector) =>
-    vector.algorithm + ":" + vector.target
-  );
-  const saltedTargets = digestVectors.salted.map((vector) =>
-    vector.algorithm + ":" + vector.salt + ":" + vector.digest
-  );
-  const targetEntries = adaptiveTargets.concat(saltedTargets);
-  const candidates = Array.from(new Set(
-    digestVectors.adaptive.map((vector) => vector.password)
-      .concat(digestVectors.salted.map((vector) => vector.password))
-      .concat(["wrong"])
-  ));
-
-  const targetsName = "live-rust-adaptive-salted-targets-" + Date.now() + ".txt";
-  const candidatesName = "live-rust-adaptive-salted-candidates-" + Date.now() + ".txt";
-  await page.locator("#hashlist-import-file").setInputFiles({
-    name: targetsName,
-    mimeType: "text/plain",
-    buffer: Buffer.from(targetEntries.join("\n") + "\n")
-  });
-  await expect(page.locator(".hashlist-import-panel .result-card")).toContainText(String(targetEntries.length));
-  await page.getByRole("button", { name: "Save hashlist to backend library" }).click();
-  await expect(page.locator(".hashlist-import-panel").getByRole("status")).toContainText("Hashlist saved to the backend library");
-
-  await page.locator(".wordlist-dropzone input").setInputFiles({
-    name: candidatesName,
-    mimeType: "text/plain",
-    buffer: Buffer.from(candidates.join("\n") + "\n")
-  });
-  await page.getByRole("button", { name: "Save to server library" }).click();
-  await expect(page.locator(".wordlist-library-list")).toContainText(candidatesName);
 
   const jobs = page.locator(".jobs-workspace");
-  await jobs.getByLabel("Audit mode").selectOption("hashlist");
-  await selectSavedWordlist(jobs.locator("#job-hashlist-file"), targetsName);
-  await selectSavedWordlist(jobs.locator("#job-hashlist-candidates"), candidatesName);
-  await jobs.locator("#job-algorithm").fill("");
-  await jobs.getByRole("button", { name: "Create hashlist job" }).click();
-  await expect(jobs.locator(".success-message")).toContainText(
-    "Hashlist audit job created for " + targetEntries.length + " targets:"
-  );
+  for (const vector of digestVectors.encoded) {
+    await jobs.getByLabel("Target digest").fill(vector.target);
+    await jobs.getByLabel("Hash format").fill(vector.algorithm);
+    await jobs.locator("#job-salt").fill("");
+    await jobs.getByLabel("Candidate values").fill("wrong\n" + vector.password);
 
-  const detail = jobs.locator(".job-detail");
-  const status = detail.locator(".detail-pair").filter({ hasText: "Status" });
-  await expect(status).toContainText("completed", { timeout: 60_000 });
-  await expect(detail.getByText("Targets" + targetEntries.length, { exact: true })).toBeVisible();
-  await expect(detail.locator(".detail-pair").filter({ hasText: "Matched targets" }))
-    .toContainText(String(targetEntries.length));
+    await jobs.getByRole("button", { name: "Create job" }).click();
+    await expect(jobs.locator(".success-message")).toContainText("Audit job created:");
+    const detail = jobs.locator(".job-detail");
+    const status = detail.locator(".detail-pair").filter({ hasText: "Status" });
+    await expect(status, vector.algorithm).toContainText("completed", { timeout: 45_000 });
+    await expect(
+      detail.locator(".detail-pair").filter({ hasText: "Match found" }),
+      vector.algorithm
+    ).toContainText("Yes");
+  }
 });
 
-test("Astro completes Rust encoded hashlist jobs across Argon2, scrypt and legacy protocols", async ({ page }) => {
+test("Astro completes one mixed Rust hashlist job for all adaptive and salted formats", async ({ page }) => {
+test("Astro completes Rust encoded hashlist jobs for all shared encoded vectors", async ({ page }) => {
   test.setTimeout(120_000);
   await forwardApiToBackend(page, 5002);
   await page.goto("/");
   await expect(page.getByText("Connected · rust")).toBeVisible();
 
-  const targetEntries = [
-    ...legacyProtocolVectors.argon2.targets.map((target: string) => "argon2:" + target),
-    "scrypt:" + legacyProtocolVectors.scrypt.target,
-    "netntlmv1:" + legacyProtocolVectors.netntlmv1.standard,
-    "netntlmv1:" + legacyProtocolVectors.netntlmv1.ess,
-    "wpa_eapol:" + legacyProtocolVectors.wpa_eapol.target,
-    "krb5tgs:" + legacyProtocolVectors.kerberos.tgs,
-    "krb5asrep:" + legacyProtocolVectors.kerberos.asrep
-  ];
-  const candidates = Array.from(new Set([
-    legacyProtocolVectors.argon2.password,
-    legacyProtocolVectors.scrypt.password,
-    legacyProtocolVectors.netntlmv1.password,
-    legacyProtocolVectors.wpa_eapol.password,
-    legacyProtocolVectors.kerberos.password,
-    legacyProtocolVectors.wrong_candidate
-  ]));
+  const targetEntries = digestVectors.encoded.map((vector) =>
+    vector.algorithm + ":" + vector.target
+  );
+  const candidates = Array.from(new Set(
+    digestVectors.encoded.map((vector) => vector.password).concat(["wrong"])
+  ));
 
   const targetsName = "live-rust-encoded-targets-" + Date.now() + ".txt";
   const candidatesName = "live-rust-encoded-candidates-" + Date.now() + ".txt";
@@ -2131,48 +2078,101 @@ test("Python hashlist start rejects invalid saved-input and configuration payloa
   });
 });
 
-test("Python single-target adaptive candidate limit is rejected before queueing", async ({ page }) => {
+test("Python and Rust single-target APIs enforce 128-candidate limits across adaptive and encoded formats", async ({ page }) => {
+  test.setTimeout(240_000);
+  const vectors = [
+    ...digestVectors.adaptive.map((vector) => ({ algorithm: vector.algorithm, target: vector.target })),
+    ...digestVectors.encoded.map((vector) => ({ algorithm: vector.algorithm, target: vector.target }))
+  ];
+  const candidates = Array.from({ length: 129 }, (_, index) => "limit-candidate-" + index);
+
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
-
-  const result = await page.evaluate(async () => {
-    const name = "python-single-lm-over-limit-" + Date.now() + ".txt";
-    const content = Array.from({ length: 129 }, (_, index) => "candidate-" + index).join("\n") + "\n";
+  const python = await page.evaluate(async ({ vectors, candidates }) => {
+    const suffix = Date.now();
     const savedResponse = await fetch("/api/v1/wordlists", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, content })
-    });
-    const savedPayload = await savedResponse.json();
-    if (!savedResponse.ok || typeof savedPayload.id !== "string") {
-      return { savedStatus: savedResponse.status, savedPayload };
-    }
-    const startResponse = await fetch("/api/v1/session/start", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        hash: "AAD3B435B51404EEAAD3B435B51404EE",
-        algorithm: "lm",
-        wordlist_id: savedPayload.id
+        name: "live-python-single-target-limit-" + suffix + ".txt",
+        content: candidates.join("\n") + "\n"
       })
     });
-    return { savedStatus: savedResponse.status, startStatus: startResponse.status, startPayload: await startResponse.json() };
-  });
+    const saved = await savedResponse.json();
+    if (savedResponse.status !== 201 || typeof saved.id !== "string") {
+      throw new Error("Could not save Python single-target candidate boundary list: " + savedResponse.status);
+    }
+    const results = [];
+    for (const vector of vectors) {
+      const response = await fetch("/api/v1/session/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hash: vector.target,
+          algorithm: vector.algorithm,
+          wordlist_id: saved.id
+        })
+      });
+      results.push({
+        algorithm: vector.algorithm,
+        status: response.status,
+        payload: await response.json()
+      });
+    }
+    return { savedStatus: savedResponse.status, results };
+  }, { vectors, candidates });
+  expect(python.savedStatus).toBe(201);
+  expect(python.results).toHaveLength(vectors.length);
+  for (const result of python.results) {
+    expect(result.status, result.algorithm).toBe(400);
+    expect(result.payload.api_version, result.algorithm).toBe(1);
+    expect(result.payload.backend, result.algorithm).toBe("python");
+    expect(String(result.payload.error), result.algorithm).toContain("128");
+  }
 
-  expect(result.savedStatus).toBe(201);
-  expect(result.startStatus).toBe(400);
-  expect(result.startPayload.api_version).toBe(1);
-  expect(result.startPayload.backend).toBe("python");
-  expect(result.startPayload.error).toContain("Adaptive formats are capped at 128 dictionary candidates per run");
+  await page.unrouteAll({ behavior: "wait" });
+  await forwardApiToBackend(page, 5002);
+  await page.reload();
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  const rust = await page.evaluate(async ({ vectors, candidates }) => {
+    const results = [];
+    for (const vector of vectors) {
+      const response = await fetch("/api/v1/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          algorithm: vector.algorithm,
+          target: vector.target,
+          candidates
+        })
+      });
+      results.push({
+        algorithm: vector.algorithm,
+        status: response.status,
+        payload: await response.json()
+      });
+    }
+    return results;
+  }, { vectors, candidates });
+  expect(rust).toHaveLength(vectors.length);
+  for (const result of rust) {
+    expect(result.status, result.algorithm).toBe(400);
+    expect(result.payload.api_version, result.algorithm).toBe(1);
+    expect(result.payload.backend, result.algorithm).toBe("rust");
+    expect(String(result.payload.error), result.algorithm).toContain("128");
+  }
 });
-
-test("Python hashlist start validates saved target contents against real parsers", async ({ page }) => {
+test("Python hashlist start validates raw/salted inputs and rejects every encoded mixed-list format", async ({ page }) => {
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
 
-  const results = await page.evaluate(async () => {
+  const encodedCases = digestVectors.encoded.map((vector) => ({
+    algorithm: vector.algorithm,
+    target: vector.target
+  }));
+  const results = await page.evaluate(async (encodedFormats) => {
     const suffix = Date.now();
     const save = async (name: string, content: string) => {
       const response = await fetch("/api/v1/wordlists", {
@@ -2182,11 +2182,11 @@ test("Python hashlist start validates saved target contents against real parsers
       });
       const body = await response.json();
       if (response.status !== 201 || typeof body.id !== "string") {
-        throw new Error(`Could not save live hashlist fixture: ${response.status}`);
+        throw new Error("Could not save live hashlist fixture: " + response.status);
       }
       return body.id as string;
     };
-    const candidateId = await save(`live-python-validation-candidates-${suffix}.txt`, "dragon\n");
+    const candidateId = await save("live-python-validation-candidates-" + suffix + ".txt", "dragon\n");
     const fixtures = [
       { key: "malformedDigest", content: "sha256:not-a-hex-digest\n", algorithm: "" },
       { key: "adaptiveInMixedList", content: "bcrypt:not-a-valid-bcrypt-hash\n", algorithm: "" },
@@ -2199,7 +2199,10 @@ test("Python hashlist start validates saved target contents against real parsers
     ];
     const statuses: Record<string, number> = {};
     for (const fixture of fixtures) {
-      const hashlistId = await save(`live-python-validation-${fixture.key}-${suffix}.txt`, fixture.content);
+      const hashlistId = await save(
+        "live-python-validation-" + fixture.key + "-" + suffix + ".txt",
+        fixture.content
+      );
       const response = await fetch("/api/v1/session/hashlist/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2212,14 +2215,30 @@ test("Python hashlist start validates saved target contents against real parsers
       statuses[fixture.key] = response.status;
     }
 
-    // LM is the Python Hashlist's slow-format candidate cap: 128 candidates.
-    // 129 valid candidates must be rejected by the real session endpoint.
+    const encodedFormatStatuses: number[] = [];
+    for (const [index, fixture] of encodedFormats.entries()) {
+      const hashlistId = await save(
+        "live-python-encoded-hashlist-unsupported-" + index + "-" + suffix + ".txt",
+        fixture.algorithm + ":" + fixture.target + "\n"
+      );
+      const response = await fetch("/api/v1/session/hashlist/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hashlist_wordlist_id: hashlistId,
+          wordlist_id: candidateId,
+          algorithm: ""
+        })
+      });
+      encodedFormatStatuses.push(response.status);
+    }
+
     const lmCandidateId = await save(
-      `live-python-lm-limit-candidates-${suffix}.txt`,
+      "live-python-lm-limit-candidates-" + suffix + ".txt",
       Array.from({ length: 129 }, (_, index) => "lm-candidate-" + index).join("\n") + "\n"
     );
     const lmHashlistId = await save(
-      `live-python-lm-limit-target-${suffix}.txt`,
+      "live-python-lm-limit-target-" + suffix + ".txt",
       "lm:" + "0".repeat(32) + "\n"
     );
     const lmLimitResponse = await fetch("/api/v1/session/hashlist/start", {
@@ -2233,10 +2252,8 @@ test("Python hashlist start validates saved target contents against real parsers
     });
     statuses.lmCandidateLimit = lmLimitResponse.status;
 
-    // The documented Python slow-format boundary is inclusive: 128 candidates
-    // are accepted, while the 129-candidate request above is rejected.
     const lmBoundaryCandidateId = await save(
-      `live-python-lm-boundary-candidates-${suffix}.txt`,
+      "live-python-lm-boundary-candidates-" + suffix + ".txt",
       Array.from({ length: 128 }, (_, index) => "lm-boundary-" + index).join("\n") + "\n"
     );
     const lmBoundaryResponse = await fetch("/api/v1/session/hashlist/start", {
@@ -2249,13 +2266,11 @@ test("Python hashlist start validates saved target contents against real parsers
       })
     });
     statuses.lmCandidateBoundary = lmBoundaryResponse.status;
-    if (lmBoundaryResponse.status === 202) {
-      await fetch("/stop", { method: "POST" });
-    }
-    return statuses;
-  });
+    if (lmBoundaryResponse.status === 202) await fetch("/stop", { method: "POST" });
+    return { ...statuses, encodedFormatStatuses };
+  }, encodedCases);
 
-  expect(results).toEqual({
+  expect(results).toMatchObject({
     malformedDigest: 400,
     adaptiveInMixedList: 400,
     saltedInMixedList: 400,
@@ -2267,9 +2282,8 @@ test("Python hashlist start validates saved target contents against real parsers
     lmCandidateLimit: 400,
     lmCandidateBoundary: 202
   });
-});
-
-test("Python hashlist session can be stopped while processing a full-size saved candidate list", async ({ page }) => {
+  expect(results.encodedFormatStatuses).toEqual(Array(20).fill(400));
+});test("Python hashlist session can be stopped while processing a full-size saved candidate list", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
@@ -2531,7 +2545,7 @@ test("Python wordlist API enforces the 10 MiB saved-input boundary", async ({ pa
   expect(status).toBe(400);
 });
 
-test("Astro completes Python single-target audits for encoded legacy formats", async ({ page }) => {
+test("Astro completes Python single-target audits for adaptive and all encoded vectors", async ({ page }) => {
   test.setTimeout(240_000);
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
@@ -2544,53 +2558,18 @@ test("Astro completes Python single-target audits for encoded legacy formats", a
   await expect(page.locator(".identify-result-list")).toContainText("krb5asrep");
 
   const cases = [
-    ...legacyProtocolVectors.argon2.targets.map((target: string) => ({
-      algorithm: "argon2",
-      target,
-      plaintext: legacyProtocolVectors.argon2.password
+    ...digestVectors.adaptive.map((vector) => ({
+      algorithm: vector.algorithm,
+      target: vector.target,
+      plaintext: vector.password
     })),
-    {
-      algorithm: "scrypt",
-      target: legacyProtocolVectors.scrypt.target,
-      plaintext: legacyProtocolVectors.scrypt.password
-    },
-    {
-      algorithm: "netntlmv1",
-      target: legacyProtocolVectors.netntlmv1.standard,
-      plaintext: legacyProtocolVectors.netntlmv1.password
-    },
-    {
-      algorithm: "netntlmv1",
-      target: legacyProtocolVectors.netntlmv1.ess,
-      plaintext: legacyProtocolVectors.netntlmv1.password
-    },
-    {
-      algorithm: "wpa_eapol",
-      target: legacyProtocolVectors.wpa_eapol.target,
-      plaintext: legacyProtocolVectors.wpa_eapol.password
-    },
-    {
-      algorithm: "krb5tgs",
-      target: legacyProtocolVectors.kerberos.tgs,
-      plaintext: legacyProtocolVectors.kerberos.password
-    },
-    {
-      algorithm: "krb5asrep",
-      target: legacyProtocolVectors.kerberos.asrep,
-      plaintext: legacyProtocolVectors.kerberos.password
-    },
-    {
-      algorithm: "md5crypt",
-      target: legacyProtocolVectors.md5crypt.target,
-      plaintext: legacyProtocolVectors.md5crypt.password
-    },
-    {
-      algorithm: "sha256crypt",
-      target: legacyProtocolVectors.sha256crypt.target,
-      plaintext: legacyProtocolVectors.sha256crypt.password
-    }
+    ...digestVectors.encoded.map((vector) => ({
+      algorithm: vector.algorithm,
+      target: vector.target,
+      plaintext: vector.password
+    }))
   ];
-  const candidates = Array.from(new Set([
+    const candidates = Array.from(new Set([
     legacyProtocolVectors.wrong_candidate,
     ...cases.map((item) => item.plaintext)
   ]));
@@ -2778,16 +2757,17 @@ test("Astro completes Python dictionary audits for all eight salted digest forma
   }
 });
 
-test("Astro completes real salted Python hashlist audits with prepend and append placements", async ({ page }) => {
-  test.setTimeout(60_000);
+test("Astro completes real Python hashlist audits for all eight salted digest formats", async ({ page }) => {
+  test.setTimeout(180_000);
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
 
   const candidatesName = "live-python-salted-candidates-" + Date.now() + ".txt";
-  const salt = "pepper";
   await page.locator(".wordlist-dropzone input").setInputFiles({
-    name: candidatesName, mimeType: "text/plain", buffer: Buffer.from("wrong\ndragon\n")
+    name: candidatesName,
+    mimeType: "text/plain",
+    buffer: Buffer.from("wrong\nhashcrypt\n")
   });
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.locator(".wordlist-library-list")).toContainText(candidatesName);
@@ -2796,36 +2776,32 @@ test("Astro completes real salted Python hashlist audits with prepend and append
   await panel.getByLabel("Audit mode").selectOption("hashlist");
   await selectSavedWordlist(panel.locator("#python-session-hashlist-wordlist"), candidatesName);
 
-  const runSaltedHashlist = async (name, target, algorithm, position) => {
+  for (const vector of digestVectors.salted) {
+    const name = "live-python-salted-target-" + vector.algorithm + "-" + Date.now() + ".txt";
     await page.locator("#hashlist-import-file").setInputFiles({
-      name, mimeType: "text/plain", buffer: Buffer.from(target + "\n")
+      name,
+      mimeType: "text/plain",
+      buffer: Buffer.from(vector.digest + "\n")
     });
     await expect(page.locator(".hashlist-import-panel .result-card")).toContainText("1");
     await page.getByRole("button", { name: "Save hashlist to backend library" }).click();
-    await expect(page.locator(".hashlist-import-panel").getByRole("status")).toContainText("Hashlist saved to the backend library");
+    await expect(page.locator(".hashlist-import-panel").getByRole("status"))
+      .toContainText("Hashlist saved to the backend library");
     await selectSavedWordlist(panel.locator("#python-session-hashlist"), name);
-    await panel.locator("#python-session-algorithm").fill(algorithm);
-    await panel.getByLabel("External salt").fill(salt);
-    await panel.getByLabel("Salt position").selectOption(position);
+    await panel.locator("#python-session-algorithm").fill(vector.algorithm);
+    await panel.getByLabel("External salt").fill(vector.salt);
+    await panel.getByLabel("Salt position").selectOption(
+      vector.algorithm.endsWith("_salt_pass") ? "prepend" : "append"
+    );
     await panel.getByRole("button", { name: "Start Python hashlist audit" }).click();
-    await expect(panel.locator(".success-message")).toContainText("Python hashlist audit started for 1 targets.");
+    await expect(panel.locator(".success-message"))
+      .toContainText("Python hashlist audit started for 1 targets.");
     await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 45_000 });
     await expect(panel.getByText("Targets1", { exact: true })).toBeVisible();
-    await expect(panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Matched targets" })).toContainText("1");
-  };
-
-  await runSaltedHashlist(
-    "live-python-prepend-target-" + Date.now() + ".txt",
-    createHash("sha256").update(salt + "dragon").digest("hex"),
-    "sha256_salt_pass",
-    "prepend"
-  );
-  await runSaltedHashlist(
-    "live-python-append-target-" + Date.now() + ".txt",
-    createHash("sha256").update("dragon" + salt).digest("hex"),
-    "sha256_pass_salt",
-    "append"
-  );
+    await expect(
+      panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Matched targets" })
+    ).toContainText("1");
+  }
 });
 test("Astro completes a mixed-placement salted Rust hashlist job", async ({ page }) => {
   test.setTimeout(60_000);
@@ -2891,13 +2867,16 @@ test("Astro preserves manual salt position in live Python dictionary and brute-f
   const selector = panel.locator("#python-session-wordlist");
   await selectSavedWordlist(selector, name);
 
-  const targetFor = (candidate: string, position: "append" | "prepend") =>
-    createHash("sha256")
-      .update(position === "prepend" ? "pepper" + candidate : candidate + "pepper")
-      .digest("hex");
+  const targetFor = (
+    algorithm: "md5" | "sha1" | "sha256" | "sha512",
+    candidate: string,
+    position: "append" | "prepend"
+  ) => createHash(algorithm)
+    .update(position === "prepend" ? "pepper" + candidate : candidate + "pepper")
+    .digest("hex");
 
   const runDictionary = async (position: "append" | "prepend") => {
-    await panel.getByLabel("Target hash").fill(targetFor("dragon", position));
+    await panel.getByLabel("Target hash").fill(targetFor("sha256", "dragon", position));
     await panel.getByLabel("Hash format").fill("sha256");
     await panel.getByLabel("Brute-force character set").fill("");
     await panel.getByLabel("External salt").fill("pepper");
@@ -2911,14 +2890,17 @@ test("Astro preserves manual salt position in live Python dictionary and brute-f
   await runDictionary("append");
   await runDictionary("prepend");
 
-  const runBruteForce = async (position: "append" | "prepend") => {
+  const runBruteForce = async (
+    algorithm: "md5" | "sha1" | "sha256" | "sha512",
+    position: "append" | "prepend"
+  ) => {
     await selector.selectOption("");
-    await panel.getByLabel("Target hash").fill(targetFor("ab", position));
-    await panel.getByLabel("Hash format").fill("sha256");
-    await panel.getByLabel("Brute-force character set").fill("ab");
-    await panel.getByLabel("Minimum length").fill("2");
-    await panel.getByLabel("Maximum length").fill("2");
-    await panel.getByLabel("Candidate budget").fill("4");
+    await panel.getByLabel("Target hash").fill(targetFor(algorithm, "d", position));
+    await panel.getByLabel("Hash format").fill(algorithm);
+    await panel.getByLabel("Brute-force character set").fill("d");
+    await panel.getByLabel("Minimum length").fill("1");
+    await panel.getByLabel("Maximum length").fill("1");
+    await panel.getByLabel("Candidate budget").fill("1");
     await panel.getByLabel("External salt").fill("pepper");
     await panel.getByLabel("Salt position").selectOption(position);
     await panel.getByRole("button", { name: "Start Python audit" }).click();
@@ -2927,6 +2909,8 @@ test("Astro preserves manual salt position in live Python dictionary and brute-f
     await expect(panel.locator(".python-session-metrics")).toContainText("Yes");
   };
 
-  await runBruteForce("append");
-  await runBruteForce("prepend");
+  for (const algorithm of ["md5", "sha1", "sha256", "sha512"] as const) {
+    await runBruteForce(algorithm, "append");
+    await runBruteForce(algorithm, "prepend");
+  }
 });
