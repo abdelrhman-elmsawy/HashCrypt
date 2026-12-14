@@ -1293,10 +1293,10 @@ test("Python live session pauses, resumes, cancels, and rejects stale controls",
       hash: target,
       algorithm: "sha3_512",
       charset: "abcdefghijklmnopqrstuvwxyz012345",
-      min_length: 8,
-      max_length: 8,
-      max_candidates: 10_000_000,
-      threads: 4
+      min_length: 4,
+      max_length: 4,
+      max_candidates: 1_048_576,
+      threads: 1
     });
     if (started.status !== 202) return { started, running: null, paused: null, resumed: null, stopped: null };
 
@@ -1345,6 +1345,7 @@ test("Python live session pauses, resumes, cancels, and rejects stale controls",
   expect(result.resumedSession.status).toBe("running");
   expect(result.stopped.status, JSON.stringify(result.stopped)).toBe(200);
   expect(result.cancelledSession.status).toBe("cancelled");
+  expect(result.cancelledSession.progress.completed).toBeLessThan(result.cancelledSession.progress.total);
   expect(result.stalePause.status).toBe(409);
   expect(result.staleResume.status).toBe(409);
 });
