@@ -1242,14 +1242,14 @@ test("shows and enforces format-specific Rust candidate limits before creating a
     Array.from({ length: 129 }, (_, index) => "candidate-" + index).join("\n")
   );
   await form.getByRole("button", { name: "Create job" }).click();
-  await expect(form.getByRole("alert")).toContainText("bcrypt supports at most 128 candidates per job");
+  await expect(page.locator(".jobs-workspace").getByRole("alert")).toContainText("bcrypt supports at most 128 candidates per job");
   expect(createCalls).toBe(0);
 
   await form.getByLabel("Candidate values").fill(
     Array.from({ length: 128 }, (_, index) => "candidate-" + index).join("\n")
   );
   await form.getByRole("button", { name: "Create job" }).click();
-  await expect(form.getByRole("status")).toContainText("Audit job created: job-bcrypt-boundary");
+  await expect(page.locator(".jobs-workspace").getByRole("status")).toContainText("Audit job created: job-bcrypt-boundary");
   expect(createCalls).toBe(1);
   await form.getByLabel("Hash format").fill("sha256");
   await expect(form.locator(".candidate-limit")).toContainText("250,000 candidates");
