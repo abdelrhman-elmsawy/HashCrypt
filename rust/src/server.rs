@@ -2403,8 +2403,8 @@ async fn api_v1_clear_history(
         crate::db::clear_history(&connection).map_err(|error| error.to_string())
     })
     .await
-    .map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-    .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    .map_err(|_| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, "audit history clear failed"))?
+    .map_err(|_| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, "audit history could not be cleared"))?;
 
     Ok((
         no_store_headers(),
@@ -2594,9 +2594,13 @@ async fn api_v1_history(
         Ok::<_, String>((history, stats))
     })
     .await
-    .map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-    let (history, stats) =
-        result.map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    .map_err(|_| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, "audit history request failed"))?;
+    let (history, stats) = result.map_err(|_| {
+        api_v1_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit history is temporarily unavailable",
+        )
+    })?;
     Ok((
         no_store_headers(),
         Json(V1HistoryResponse {
@@ -2688,8 +2692,13 @@ async fn api_v1_export_history(
         )
     })
     .await
-    .map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-    let history = result.map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    .map_err(|_| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, "audit history export failed"))?;
+    let history = result.map_err(|_| {
+        api_v1_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit history export is temporarily unavailable",
+        )
+    })?;
     Ok((
         no_store_headers(),
         Json(V1HistoryExportResponse {
@@ -5101,6 +5110,57 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["api_version"], 1);
         assert!(value["error"].as_str().unwrap_or_default().contains("1000"));
+    }
+
+    #[tokio::test]
+    async fn v1_history_export_and_clear_sanitize_storage_failures() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let blocked_data_dir = directory.path().join("not-a-directory");
+        fs::write(&blocked_data_dir, b"this path is a file, not a directory").unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", &blocked_data_dir);
+
+        let cases = [
+            (
+                "/api/v1/history",
+                "audit history is temporarily unavailable",
+            ),
+            (
+                "/api/v1/history/export",
+                "audit history export is temporarily unavailable",
+            ),
+            (
+                "/api/v1/history/clear",
+                "audit history could not be cleared",
+            ),
+        ];
+        for (uri, expected_error) in cases {
+            let response = router()
+                .oneshot(
+                    Request::builder()
+                        .uri(uri)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(value["api_version"], API_VERSION);
+            assert_eq!(value["error"], expected_error);
+            assert!(
+                !value.to_string().contains(&blocked_data_dir.to_string_lossy().to_string()),
+                "{uri} must not disclose the private data path"
+            );
+        }
+
+        if let Some(value) = previous {
+            std::env::set_var("HASHCRYPT_DATA_DIR", value);
+        } else {
+            std::env::remove_var("HASHCRYPT_DATA_DIR");
+        }
     }
 
     #[tokio::test]
