@@ -1061,6 +1061,7 @@ async fn run() -> Result<()> {
                 query: query.as_deref(),
                 date_from: from_date.as_deref(),
                 date_to: to_date.as_deref(),
+                offset: 0,
             };
             let rows = if decrypt_plaintext {
                 let passphrase = encryption_passphrase()?;
