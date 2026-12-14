@@ -267,6 +267,26 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
       { cache: "no-store" }
     );
     const failedPayload = await failedResponse.json();
+    const aliasResponse = await fetch(
+      `/api/v1/history?algo=SHA-256&status=RECOVERED&q=${encodeURIComponent(targetHash.slice(0, 12).toUpperCase())}&from=${day}&limit=25`,
+      { cache: "no-store" }
+    );
+    const aliasPayload = await aliasResponse.json();
+    const upperDateResponse = await fetch(
+      `/api/v1/history?algo=sha256&status=all&to=${day}&limit=25`,
+      { cache: "no-store" }
+    );
+    const upperDatePayload = await upperDateResponse.json();
+    const lowerDateResponse = await fetch(
+      `/api/v1/history?algo=sha256&status=recovered&from=${day}&limit=25`,
+      { cache: "no-store" }
+    );
+    const lowerDatePayload = await lowerDateResponse.json();
+    const failedExportResponse = await fetch(
+      `/api/v1/history/export?algo=sha256&status=failed&q=${encodeURIComponent(targetHash.slice(0, 12))}&limit=25`,
+      { cache: "no-store" }
+    );
+    const failedExportPayload = await failedExportResponse.json();
     const maxHistoryResponse = await fetch("/api/v1/history?limit=100", { cache: "no-store" });
     const maxHistoryPayload = await maxHistoryResponse.json();
     const exportResponse = await fetch(`/api/v1/history/export?${params}`, { cache: "no-store" });
@@ -306,6 +326,14 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
       secondPagePayload,
       failedStatus: failedResponse.status,
       failedPayload,
+      aliasStatus: aliasResponse.status,
+      aliasPayload,
+      upperDateStatus: upperDateResponse.status,
+      upperDatePayload,
+      lowerDateStatus: lowerDateResponse.status,
+      lowerDatePayload,
+      failedExportStatus: failedExportResponse.status,
+      failedExportPayload,
       maxHistoryStatus: maxHistoryResponse.status,
       maxHistoryCount: maxHistoryPayload.history?.length,
       exportStatus: exportResponse.status,
@@ -339,6 +367,15 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
   expect(result.filteredPayload.stats).toEqual(result.allPayload.stats);
   expect(result.failedStatus).toBe(200);
   expect(result.failedPayload.history).toEqual([]);
+  expect(result.aliasStatus).toBe(200);
+  expect(result.aliasPayload.history.some((row) => row.target_hash === targetHash)).toBe(true);
+  expect(result.upperDateStatus).toBe(200);
+  expect(result.upperDatePayload.history.some((row) => row.target_hash === targetHash)).toBe(true);
+  expect(result.lowerDateStatus).toBe(200);
+  expect(result.lowerDatePayload.history.some((row) => row.target_hash === targetHash)).toBe(true);
+  expect(result.failedExportStatus).toBe(200);
+  expect(result.failedExportPayload.count).toBe(0);
+  expect(result.failedExportPayload.history).toEqual([]);
   expect(result.maxHistoryStatus).toBe(200);
   expect(result.maxHistoryCount).toBeGreaterThanOrEqual(1);
   expect(result.maxHistoryCount).toBeLessThanOrEqual(100);

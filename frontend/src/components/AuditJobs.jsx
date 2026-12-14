@@ -12,11 +12,17 @@ function formatEta(seconds) {
   return Math.floor(value / 3600) + "h " + Math.floor((value % 3600) / 60) + "m";
 }
 
-export default function AuditJobs({ adapter, jobs, capabilities, loading, error, onRefresh, wordlist, candidateTransfer, wordlistLibraryRevision = 0 }) {
+export default function AuditJobs({ adapter, jobs, capabilities, loading, error, onRefresh, wordlist, formats = [], candidateTransfer, wordlistLibraryRevision = 0 }) {
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
   const [algorithm, setAlgorithm] = useState("sha256");
+  const selectedFormat = Array.isArray(formats)
+    ? formats.find((format) => format?.name === algorithm)
+    : null;
+  const candidateLimit = Number.isSafeInteger(selectedFormat?.candidate_limit) &&
+    selectedFormat.candidate_limit > 0 ? selectedFormat.candidate_limit : 250000;
+  const candidateLimitLabel = selectedFormat?.label || algorithm || "selected format";
   const [jobMode, setJobMode] = useState("single");
   const [target, setTarget] = useState("");
   const [salt, setSalt] = useState("");
@@ -183,7 +189,11 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
       } else {
         const candidates = candidatesFrom(jobCandidates);
         if (!candidates.length) throw new Error("Enter at least one candidate, one per line.");
-        if (candidates.length > 250000) throw new Error("A job can contain at most 250,000 candidates.");
+        if (candidates.length > candidateLimit) {
+          throw new Error(
+            candidateLimitLabel + " supports at most " + candidateLimit.toLocaleString() + " candidates per job."
+          );
+        }
         const request = { algorithm, target, candidates };
         if (salt) request.salt = salt;
         result = await adapter.createJob(request);
@@ -285,6 +295,9 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
           <label htmlFor="job-candidates">Candidate values <span className="optional-label">One per line</span></label>
           {wordlist && <div className="imported-wordlist"><span>{wordlist.name} · {wordlist.entries.length.toLocaleString()} entries loaded</span><button className="secondary-button" type="button" onClick={() => { setJobCandidates(wordlist.entries.join("\n")); setMessage("Loaded the imported wordlist into this job form."); }}>Use imported wordlist</button></div>}
           <textarea id="job-candidates" rows="5" value={jobCandidates} onChange={(event) => setJobCandidates(event.target.value)} required maxLength={1048576} placeholder={"candidate-one\ncandidate-two"} />
+          <p className="tool-disclaimer candidate-limit" role="note">
+            Candidate limit for {candidateLimitLabel}: {candidateLimit.toLocaleString()} candidates.
+          </p>
         </> : <>
           <label htmlFor="job-hashlist-file">Saved hashlist file</label>
           <select id="job-hashlist-file" value={hashlistId} onChange={(event) => setHashlistId(event.target.value)} disabled={savedWordlistsLoading}>

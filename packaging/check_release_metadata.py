@@ -70,6 +70,11 @@ def main() -> int:
         read("RELEASE-NOTES.md"),
         "RELEASE-NOTES heading",
     )
+    changelog_version = require_match(
+        r"^## ([0-9]+\.[0-9]+\.[0-9]+) — ",
+        read("CHANGELOG.md"),
+        "latest stable CHANGELOG heading",
+    )
 
     release_versions = {
         "pyproject.toml": package_version,
@@ -77,6 +82,7 @@ def main() -> int:
         "README.md": readme_version,
         "README-RELEASE.md": release_guide_version,
         "RELEASE-NOTES.md": release_notes_version,
+        "CHANGELOG.md": changelog_version,
     }
     mismatches = {
         label: version

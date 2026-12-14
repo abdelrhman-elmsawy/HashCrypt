@@ -5264,6 +5264,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v1_history_read_paths_sanitize_query_failures_after_database_opens() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+        std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+
+        // Keep SQLite valid and openable, but omit the method column selected
+        // by both History read paths. This forces a query error, not an open error.
+        {
+            let connection =
+                rusqlite::Connection::open(directory.path().join("audit_log.db")).unwrap();
+            connection
+                .execute_batch(
+                    "CREATE TABLE crack_sessions (
+                        id INTEGER PRIMARY KEY,
+                        ts_utc TEXT NOT NULL,
+                        hash_algo TEXT NOT NULL,
+                        target_hash TEXT NOT NULL,
+                        found INTEGER NOT NULL
+                    );",
+                )
+                .unwrap();
+        }
+
+        for (uri, expected_error) in [
+            (
+                "/api/v1/history",
+                "audit history is temporarily unavailable",
+            ),
+            (
+                "/api/v1/history/export",
+                "audit history export is temporarily unavailable",
+            ),
+        ] {
+            let response = router()
+                .oneshot(
+                    Request::builder()
+                        .uri(uri)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let body_text = String::from_utf8(body.to_vec()).unwrap();
+            let value: serde_json::Value = serde_json::from_str(&body_text).unwrap();
+            assert_eq!(value["api_version"], API_VERSION, "{uri}");
+            assert_eq!(value["error"], expected_error, "{uri}");
+            assert!(!body_text.contains(directory.path().to_str().unwrap()));
+            assert!(!body_text.contains("no such column"));
+        }
+
+        if let Some(value) = previous {
+            std::env::set_var("HASHCRYPT_DATA_DIR", value);
+        } else {
+            std::env::remove_var("HASHCRYPT_DATA_DIR");
+        }
+    }
+
+    #[tokio::test]
     async fn v1_history_unlock_session_decrypts_only_explicitly_requested_rows() {
         let _guard = ENV_LOCK.lock().unwrap();
         let directory = tempfile::tempdir().unwrap();

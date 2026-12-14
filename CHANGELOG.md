@@ -12,6 +12,8 @@ All notable HashCrypt changes are documented here.
 - Added sanitized storage-construction and query-failure coverage for versioned History and JSON export endpoints.
 - Added real Astro checkpoint-discard coverage after cancelling a Python hashlist session.
 - Added capability-gated Rust checkpoint discard with active-job and pending-persistence conflicts, concurrent duplicate-discard race coverage, idempotent deletion, and explicit preservation of the separate Audit History record.
+- Added Rust History and JSON-export query-time fault injection with an incomplete but openable SQLite schema, proving sanitized HTTP 503 responses.
+- Added server-authoritative per-format candidate limits to the Rust Audit Jobs form and synchronized release validation with the latest stable CHANGELOG heading.
 
 
 ## 2.5.3 — 2026-12-10

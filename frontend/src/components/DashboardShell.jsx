@@ -150,7 +150,7 @@ export default function DashboardShell() {
         <Analytics adapter={adapter} backend={data.backend} connectionLoading={data.loading} />
         <PythonSession adapter={adapter} backend={data.backend} wordlistLibraryRevision={wordlistLibraryRevision} preferredWordlistId={preferredWordlistId} currentWordlist={wordlist} onWordlistSaved={setWordlist} onLibraryChange={(id) => { if (id) setPreferredWordlistId(id); setWordlistLibraryRevision((revision) => revision + 1); }} />
         <BenchmarkWorkspace adapter={adapter} backend={data.backend} formats={data.formats} connectionLoading={data.loading} />
-        <AuditJobs adapter={adapter} jobs={data.jobs} capabilities={data.capabilities} loading={data.loading} error={data.error} onRefresh={load} wordlist={wordlist} candidateTransfer={candidateTransfer} wordlistLibraryRevision={wordlistLibraryRevision} />
+        <AuditJobs adapter={adapter} jobs={data.jobs} capabilities={data.capabilities} loading={data.loading} error={data.error} onRefresh={load} wordlist={wordlist} formats={data.formats} candidateTransfer={candidateTransfer} wordlistLibraryRevision={wordlistLibraryRevision} />
         <section className="analysis-section" id="hash-analysis" aria-labelledby="analysis-heading">
           <div className="section-heading"><div><div className="eyebrow">TOOLS</div><h2 id="analysis-heading">Hash analysis</h2><p>Identify a digest format or calculate a digest using the connected backend.</p></div></div>
           <div className="analysis-grid">

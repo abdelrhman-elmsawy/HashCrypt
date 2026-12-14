@@ -1,12 +1,17 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+
+const changelogSource = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8");
+const latestStableRelease = changelogSource.match(/^## (\d+\.\d+\.\d+) — /m)?.[1] ?? null;
 
 const formats = {
   api_version: 1, backend: "rust",
   formats: [
-    { name: "sha256", label: "SHA-256", family: "sha2", mode: "digest", supports_hashing: true, identifiable: true, candidate_search: true, supports_hashlist: true },
+    { name: "sha256", label: "SHA-256", family: "sha2", mode: "digest", supports_hashing: true, identifiable: true, candidate_search: true, supports_hashlist: true, candidate_limit: 250000, hashlist_target_limit: 100000 },
     { name: "md5", label: "MD5", family: "md", mode: "digest", supports_hashing: true, identifiable: true, candidate_search: true, supports_hashlist: true },
     { name: "md5_pass_salt", label: "MD5 (input + salt)", family: "md", mode: "salted", supports_hashing: true, identifiable: false, candidate_search: true, supports_hashlist: true },
     { name: "md5_salt_pass", label: "MD5 (salt + input)", family: "md", mode: "salted", supports_hashing: true, identifiable: false, candidate_search: true, supports_hashlist: true },
+    { name: "bcrypt", label: "bcrypt", family: "adaptive", mode: "adaptive", supports_hashing: false, identifiable: false, candidate_search: true, supports_hashlist: true, candidate_limit: 128, hashlist_target_limit: 128 },
     { name: "yescrypt", label: "yescrypt", family: "encoded", mode: "identify", supports_hashing: false, identifiable: true, candidate_search: false, supports_hashlist: false }
   ]
 };
@@ -596,6 +601,9 @@ test("guards Python auto-fit for adaptive formats and candidate budgets that can
   await panel.getByLabel("Brute-force character set").fill("abcdefghij");
   await panel.getByLabel("Candidate budget").fill("10000000");
   await expect(panel.locator(".python-keyspace-preview")).toContainText("LARGE SPACE");
+  await expect(panel.locator(".python-keyspace-preview")).toContainText(
+    "Estimate covers the brute-force fallback only; dictionary phase is not included."
+  );
 });
 
 test("starts a Python audit from a saved wordlist in the Astro workspace", async ({ page }) => {
@@ -1205,6 +1213,47 @@ test("surfaces API validation errors in hash analysis", async ({ page }) => {
   await expect(page.getByText("Hash must contain hexadecimal characters only", { exact: true })).toBeVisible();
 });
 
+
+test("shows and enforces format-specific Rust candidate limits before creating a job", async ({ page }) => {
+  await mockApi(page);
+  let createCalls = 0;
+  await page.route("**/api/v1/jobs", async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.fallback();
+      return;
+    }
+    createCalls += 1;
+    const payload = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        api_version: 1, backend: "rust", id: "job-bcrypt-boundary",
+        status: "queued", total_candidates: payload.candidates.length
+      })
+    });
+  });
+
+  await page.goto("/");
+  const form = page.locator(".create-job-panel");
+  await form.getByLabel("Hash format").fill("bcrypt");
+  await expect(form.locator(".candidate-limit")).toContainText("128 candidates");
+  await form.getByLabel("Target digest").fill("$2b$04$test-target");
+  await form.getByLabel("Candidate values").fill(
+    Array.from({ length: 129 }, (_, index) => "candidate-" + index).join("\n")
+  );
+  await form.getByRole("button", { name: "Create job" }).click();
+  await expect(form.getByRole("alert")).toContainText("bcrypt supports at most 128 candidates per job");
+  expect(createCalls).toBe(0);
+
+  await form.getByLabel("Candidate values").fill(
+    Array.from({ length: 128 }, (_, index) => "candidate-" + index).join("\n")
+  );
+  await form.getByRole("button", { name: "Create job" }).click();
+  await expect(form.getByRole("status")).toContainText("Audit job created: job-bcrypt-boundary");
+  expect(createCalls).toBe(1);
+  await form.getByLabel("Hash format").fill("sha256");
+  await expect(form.locator(".candidate-limit")).toContainText("250,000 candidates");
+});
 
 test("creates an audit job through the Rust lifecycle API", async ({ page }) => {
   await page.route("**/api/v1/formats", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(formats) }));
@@ -2317,7 +2366,8 @@ test("opens the canonical project changelog from the Astro dashboard", async ({ 
   await expect(page).toHaveURL(/\/changelog\/?$/);
   await expect(page).toHaveTitle(/Changelog/);
   await expect(page.getByRole("heading", { name: "Changelog" })).toBeVisible();
-  await expect(page.locator(".changelog-content")).toContainText("2.4.0");
+  expect(latestStableRelease).not.toBeNull();
+  await expect(page.locator(".changelog-content")).toContainText(latestStableRelease ?? "");
   await expect(page.getByRole("link", { name: "Back to dashboard" })).toHaveAttribute("href", "/");
 });
 
