@@ -462,7 +462,16 @@ jobs:
         run: cargo build --manifest-path rust/Cargo.toml
       - name: Install Chromium for live browser tests
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: |
+          # Keep the live integration runner resilient to the optional
+          # Microsoft apt source returning 403 during Playwright setup.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -print0 |
+            while IFS= read -r -d '' source; do
+              if sudo grep -q 'packages.microsoft.com/ubuntu/24.04/prod' "$source"; then
+                sudo rm -f "$source"
+              fi
+            done
+          npx playwright install --with-deps chromium
       - name: Run real Python and Rust backend browser workflows
         working-directory: frontend
         env:
