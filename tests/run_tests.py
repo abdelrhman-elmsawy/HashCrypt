@@ -4828,15 +4828,31 @@ def t_dashboard_formats_and_clear_history():
                      else getattr(row, "target_hash", None)) == race_target
                     for row in race_rows
                 )
+
+                # The start endpoint returns after registering the background
+                # worker, not after that worker has closed its SQLite handle.
+                # Wait for the worker's terminal state before TemporaryDirectory
+                # cleanup; Windows refuses to remove a database still held open.
+                session_state = None
+                session_deadline = time.monotonic() + 5
+                while time.monotonic() < session_deadline:
+                    with webapp._job_lock:
+                        session_state = webapp._job.get("state")
+                    if session_state in {"done", "aborted", "error"}:
+                        break
+                    time.sleep(0.01)
+
                 check(
                     "versioned History clear serializes with a concurrently starting Python session",
                     clear_entered_ok
                     and not start_finished_during_clear
                     and clear_outcome.get("status") == 200
                     and start_outcome.get("status") == 202
-                    and race_record_exists,
+                    and race_record_exists
+                    and session_state == "done",
                     f"clear={clear_outcome!r}, start={start_outcome!r}, "
-                    f"start_during_clear={start_finished_during_clear}, row={race_record_exists}",
+                    f"start_during_clear={start_finished_during_clear}, "
+                    f"row={race_record_exists}, session_state={session_state!r}",
                 )
             finally:
                 release_clear.set()
