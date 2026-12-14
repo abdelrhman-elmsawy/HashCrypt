@@ -1582,7 +1582,7 @@ test("refreshes the Python session wordlist choices after saving a list", async 
   await expect(page.locator("#python-session-wordlist")).toHaveValue("");
   await expect(page.locator(".wordlist-loaded")).toHaveCount(0);
 
-  await input.setInputFiles({ name: "hashes.txt", mimeType: "text/plain", buffer: Buffer.from("hash-a\\nhash-b\\n") });
+  await input.setInputFiles({ name: "hashes.txt", mimeType: "text/plain", buffer: Buffer.from("hash-a\nhash-b\n") });
   await page.getByRole("button", { name: "Save to server library" }).click();
   await expect(page.locator("#python-session-wordlist")).toHaveValue(saved.id);
 
