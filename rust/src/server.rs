@@ -5158,17 +5158,36 @@ mod tests {
                 "audit history could not be cleared",
             ),
         ];
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         for (method, uri, expected_error) in cases {
-            let response = router()
-                .oneshot(
-                    Request::builder()
-                        .method(method)
-                        .uri(uri)
-                        .body(Body::empty())
-                        .unwrap(),
-                )
-                .await
-                .unwrap();
+            // Other Rust tests share the process-wide job registry and run in
+            // parallel. A legitimate active job makes clear-history return 409;
+            // wait for that lifecycle to finish so this test reaches the
+            // storage-failure path it is intended to exercise.
+            let response = loop {
+                let response = router()
+                    .oneshot(
+                        Request::builder()
+                            .method(method.clone())
+                            .uri(uri)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                if uri == "/api/v1/history/clear"
+                    && response.status() == StatusCode::CONFLICT
+                {
+                    if std::time::Instant::now()
+                        >= deadline
+                    {
+                        break response;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                    continue;
+                }
+                break response;
+            };
             assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
             let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
             let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
