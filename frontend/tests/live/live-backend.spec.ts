@@ -2245,6 +2245,16 @@ test("Python hashlist session can be stopped while processing a full-size saved 
   expect(result.stopStatus, JSON.stringify(result)).toBe(200);
   expect(result.finalStatus, JSON.stringify(result)).toBe("cancelled");
   expect(result.completed, JSON.stringify(result)).toBeLessThan(result.total);
+
+  const panel = page.locator(".python-session-panel");
+  await expect(panel.getByRole("button", { name: "Discard checkpoint" })).toBeVisible({ timeout: 15_000 });
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("Discard the saved Python checkpoint");
+    await dialog.accept();
+  });
+  await panel.getByRole("button", { name: "Discard checkpoint" }).click();
+  await expect(panel.locator(".success-message")).toContainText("Saved checkpoint discarded.", { timeout: 15_000 });
+  await expect(panel.locator(".checkpoint-card")).toContainText("No validated checkpoint is currently available.");
 });
 
 test("Python and Rust hashlist APIs canonicalize aliases and deduplicate real audit targets", async ({ page }) => {
