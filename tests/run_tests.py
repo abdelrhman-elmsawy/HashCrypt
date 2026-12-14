@@ -2752,20 +2752,14 @@ def t_webapp():
             "hash": hashlib.md5(b"demo").hexdigest(),
             "wordlist": "oversized-test-wordlist.txt",
         })
-        deadline = time.time() + 3
-        state = None
-        while time.time() < deadline:
-            state = client.get("/status").get_json()
-            if state.get("state") == "error":
-                break
-            time.sleep(0.01)
-        check("dashboard reports wordlist resource-limit errors without leaking exceptions",
-              response.status_code == 200 and state is not None
-              and state.get("state") == "error"
-              and state.get("error") ==
-                  "The crack job failed. Check the server logs for details."
-              and "size limit" not in state.get("error", ""))
-        check("dashboard clears stale result fields after job error",
+        state = client.get("/status").get_json()
+        payload = response.get_json() or {}
+        check("dashboard rejects wordlist resource-limit errors before queueing",
+              response.status_code == 400
+              and payload.get("error") ==
+                  "wordlist could not be loaded or exceeds configured resource limits"
+              and state is not None and state.get("state") == "idle")
+        check("dashboard leaves no stale result fields after wordlist rejection",
               state is not None and not state.get("found")
               and state.get("plaintext") is None)
     finally:
