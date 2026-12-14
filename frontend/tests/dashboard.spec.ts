@@ -1431,6 +1431,35 @@ test("uses the versioned Python history endpoint with the same filter contract",
 });
 
 
+test("resetting history filters reloads the unfiltered records", async ({ page }) => {
+  await mockApi(page);
+  const historyQueries = [];
+  await page.route("**/api/v1/history**", async (route) => {
+    const url = new URL(route.request().url());
+    historyQueries.push(url.searchParams.get("q") || "");
+    const target = url.searchParams.get("q") ? "filtered-target" : "default-target";
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, backend: "rust", limit: 25,
+      stats: { sessions: 2, recovered: 1, attempts: 8, average_elapsed: 1, best_rate: 8, wordlists_tracked: 0 },
+      history: [{ id: 31, ts_utc: "2026-12-14 01:00:00 UTC", hash_algo: "sha256", target_hash: target,
+        method: "dictionary", found: true, attempts: 4, total_candidates: 8, elapsed_sec: 1,
+        rate_hps: 8, workers: 1, engine: "rust", plaintext_encrypted: false }]
+    }) });
+  });
+  await page.goto("/");
+  await expect(page.getByText("default-target")).toBeVisible();
+  await page.getByLabel("Target hash contains").fill("filtered");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page.getByText("filtered-target")).toBeVisible();
+  await expect(page.getByText("default-target")).toHaveCount(0);
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(page.getByLabel("Target hash contains")).toHaveValue("");
+  await expect(page.getByText("default-target")).toBeVisible();
+  await expect(page.getByText("filtered-target")).toHaveCount(0);
+  expect(historyQueries).toContain("filtered");
+  expect(historyQueries.at(-1)).toBe("");
+});
+
 test("imports, replaces and clears a local wordlist in the audit job form", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
