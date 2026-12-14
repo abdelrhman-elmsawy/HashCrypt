@@ -928,13 +928,15 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
                 return False
         elif algorithm == "phpass":
             handler = _adaptive_handler(algorithm)
-            try:
-                parsed = handler.from_string(target_hash)
-                if int(parsed.rounds) > 13:
-                    return False
-            except (TypeError, ValueError, AttributeError):
+            if not handler.identify(target_hash) or len(target_hash) != 34:
                 return False
-            return bool(handler.identify(target_hash))
+            # Portable phpass stores log2(iterations) in the fourth character
+            # using its custom itoa64 alphabet. Passlib's parsed rounds value
+            # is the expanded iteration count, so comparing it directly to 13
+            # incorrectly rejects every valid phpass hash.
+            phpass_itoa64 = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+            cost = phpass_itoa64.find(target_hash[3])
+            return 7 <= cost <= 13
         elif algorithm in EXTENDED_ALGOS:
             if algorithm == "joomla_md5":
                 match = re.fullmatch(r"([0-9a-fA-F]{32}):([^:\r\n]{1,64})", target_hash)

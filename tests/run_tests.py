@@ -5170,6 +5170,15 @@ def t_dashboard_input_uploads():
                       and prepend_salted_session.get("found") is True,
                       f"start={prepend_salted_start.status_code}, session={prepend_salted_session!r}")
 
+                phpass_validation_target = phpass.hash("alpha")
+                check("phpass validation accepts a canonical bounded-cost target",
+                      cracker.validate_hash_target(phpass_validation_target, "phpass"))
+                phpass_over_cost_target = (
+                    phpass_validation_target[:3] + "C" + phpass_validation_target[4:]
+                )
+                check("phpass validation rejects cost markers above the safe limit",
+                      not cracker.validate_hash_target(phpass_over_cost_target, "phpass"))
+
                 adaptive_api_cases = [
                     ("bcrypt", passlib_bcrypt.using(rounds=4).hash("alpha")),
                     ("md5crypt", md5_crypt.using(salt="apisalt1").hash("alpha")),
