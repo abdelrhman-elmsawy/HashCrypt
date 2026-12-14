@@ -4896,7 +4896,10 @@ def t_cli_candidate_budget():
 def t_dashboard_input_uploads():
     print("- Phase 5: private Dashboard wordlist and hashlist uploads")
     from io import BytesIO
-    from hashcrypt import webapp, hashlist as hashlist_module
+    from hashcrypt import webapp, hashlist as hashlist_module, cracker
+    from passlib.hash import (
+        bcrypt as passlib_bcrypt, md5_crypt, sha256_crypt, sha512_crypt, phpass,
+    )
     if webapp.Flask is None:
         check("dashboard file uploads require Flask", True)
         return
@@ -5166,6 +5169,35 @@ def t_dashboard_input_uploads():
                       and prepend_salted_session.get("status") == "completed"
                       and prepend_salted_session.get("found") is True,
                       f"start={prepend_salted_start.status_code}, session={prepend_salted_session!r}")
+
+                adaptive_api_cases = [
+                    ("bcrypt", passlib_bcrypt.using(rounds=4).hash("alpha")),
+                    ("md5crypt", md5_crypt.using(salt="api-salt").hash("alpha")),
+                    ("sha256crypt", sha256_crypt.using(salt="api-salt", rounds=1000).hash("alpha")),
+                    ("sha512crypt", sha512_crypt.using(salt="api-salt", rounds=1000).hash("alpha")),
+                    ("phpass", phpass.using(salt="apisalt1").hash("alpha")),
+                    ("lm", cracker.compute_digest("alpha", "lm")[:16]),
+                ]
+                for adaptive_algorithm, adaptive_target in adaptive_api_cases:
+                    adaptive_started = client.post(
+                        "/api/v1/session/start",
+                        json={
+                            "hash": adaptive_target,
+                            "algorithm": adaptive_algorithm,
+                            "wordlist_id": saved.get("id"),
+                            "threads": 1,
+                        },
+                        headers=origin,
+                    )
+                    adaptive_session = wait_for_python_session()
+                    check(
+                        f"v1 Python single-target {adaptive_algorithm} adaptive search recovers a saved candidate",
+                        adaptive_started.status_code == 202
+                        and adaptive_session.get("status") == "completed"
+                        and adaptive_session.get("found") is True
+                        and adaptive_session.get("target_count") == 1,
+                        f"start={adaptive_started.status_code}, session={adaptive_session!r}",
+                    )
 
                 brute_prepend_target = hashlib.sha256(b"known-salt" + b"ab").hexdigest()
                 brute_prepend_start = client.post(
