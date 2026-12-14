@@ -5175,12 +5175,8 @@ mod tests {
                     )
                     .await
                     .unwrap();
-                if uri == "/api/v1/history/clear"
-                    && response.status() == StatusCode::CONFLICT
-                {
-                    if std::time::Instant::now()
-                        >= deadline
-                    {
+                if uri == "/api/v1/history/clear" && response.status() == StatusCode::CONFLICT {
+                    if std::time::Instant::now() >= deadline {
                         break response;
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(25)).await;
