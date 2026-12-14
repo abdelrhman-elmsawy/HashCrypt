@@ -5175,7 +5175,7 @@ def t_dashboard_input_uploads():
                     ("md5crypt", md5_crypt.using(salt="apisalt1").hash("alpha")),
                     ("sha256crypt", sha256_crypt.using(salt="apisalt1", rounds=1000).hash("alpha")),
                     ("sha512crypt", sha512_crypt.using(salt="apisalt1", rounds=1000).hash("alpha")),
-                    ("phpass", phpass.using(salt="apisalt1").hash("alpha")),
+                    ("phpass", phpass.hash("alpha")),
                     ("lm", cracker.compute_digest("alpha", "lm")[:16]),
                 ]
                 for adaptive_algorithm, adaptive_target in adaptive_api_cases:
@@ -5189,14 +5189,19 @@ def t_dashboard_input_uploads():
                         },
                         headers=origin,
                     )
+                    adaptive_payload = adaptive_started.get_json() or {}
                     adaptive_session = wait_for_python_session()
+                    valid_adaptive_target = cracker.validate_hash_target(
+                        adaptive_target, adaptive_algorithm)
                     check(
                         f"v1 Python single-target {adaptive_algorithm} adaptive search recovers a saved candidate",
-                        adaptive_started.status_code == 202
+                        valid_adaptive_target
+                        and adaptive_started.status_code == 202
+                        and adaptive_payload.get("started") is True
                         and adaptive_session.get("status") == "completed"
                         and adaptive_session.get("found") is True
                         and adaptive_session.get("target_count") == 1,
-                        f"start={adaptive_started.status_code}, session={adaptive_session!r}",
+                        f"valid={valid_adaptive_target}, start={adaptive_started.status_code}, payload={adaptive_payload!r}, session={adaptive_session!r}",
                     )
 
                 brute_prepend_target = hashlib.sha256(b"known-salt" + b"ab").hexdigest()
