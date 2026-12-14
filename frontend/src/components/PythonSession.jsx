@@ -67,6 +67,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   const estimateRequest = useRef(0);
   const lastCheckpointRead = useRef(0);
   const wordlistRequest = useRef(0);
+  const currentWordlistId = useRef("");
 
   const refreshWordlists = useCallback(async (preferredId) => {
     if (!adapter || backend !== "python") return;
@@ -182,12 +183,21 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
 
   useEffect(() => {
     const ids = new Set(wordlists.map((item) => item.id));
+    const previousId = currentWordlistId.current;
     if (!currentWordlist) {
-      setSelectedWordlistId((selected) => selected === LOCAL_WORDLIST ? "" : selected);
-      setSelectedHashlistWordlistId((selected) => selected === LOCAL_WORDLIST ? "" : selected);
+      if (previousId) {
+        setSelectedWordlistId((selected) => selected === previousId ? "" : selected);
+        setSelectedHashlistWordlistId((selected) => selected === previousId ? "" : selected);
+      }
+      currentWordlistId.current = "";
       return;
     }
     const currentId = currentWordlist.id || LOCAL_WORDLIST;
+    if (previousId && previousId !== currentId) {
+      setSelectedWordlistId((selected) => selected === previousId ? "" : selected);
+      setSelectedHashlistWordlistId((selected) => selected === previousId ? "" : selected);
+    }
+    currentWordlistId.current = currentId;
     if (currentId === LOCAL_WORDLIST || ids.has(currentId)) setSelectedWordlistId(currentId);
     else setSelectedWordlistId((selected) => selected === currentId ? "" : selected);
   }, [wordlists, currentWordlist]);
