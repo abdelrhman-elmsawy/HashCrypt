@@ -1,6 +1,6 @@
 # HashCrypt launch readiness roadmap
 
-Last reviewed: 2026-12-14
+Last reviewed: 2026-12-15
 Release: [HashCrypt v2.5.3](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.5.3) — published 2026-12-10
 Release commit: `9fcaae701481ceed8f521305945966fe97b4d7d3`
 Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48468694129 (successful)
@@ -74,12 +74,13 @@ Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Release gates
 
-The latest fully verified pre-release commit is `b3e79790cb855717e7640384d42655c2c7e0284c`: CI **12/12**, CodeQL **4/4**, and Windows/Linux portable builds plus both clean-runner verifications passed. The behavior matrix records **30/30 in-scope Astro workflows verified**. Python remains the feature-complete/default backend; Rust capabilities remain explicitly bounded and loopback-only. The versioned v2.5.4 release commit and its own CI/portable checks are the remaining publication gates. The release workflow publishes only from an explicitly prefixed release commit on `main`, after both portable builds and clean-runner checks succeed.
+The next patch version after the published `v2.5.3` is `v2.5.4`. The current main integration records **30 Verified / 0 Partial / 1 no-migration-required** across the 31-row behavior inventory. The fully verified implementation commit `b3e79790cb855717e7640384d42655c2c7e0284c` passed CI **12/12**, CodeQL **4/4**, and Windows/Linux portable builds plus both clean-runner verifications. The subsequent documentation-only parity-close commit is `66aa25abf24066a1b5fc59a17d729cf3fdd1f3b2`; its CI run `49405627891` is still awaiting the live Python/Rust integration job at the time this roadmap entry was prepared. Python remains the default, feature-complete backend; Rust is experimental, bounded, and loopback-only. Versioned metadata is being prepared in a non-publishing commit. The public Release remains `v2.5.3`; no release-prefixed commit, tag, draft, or new public release is created during preparation.
 
 ## Remaining release work
 
-- Prepare the v2.5.4 release metadata/changelog and push the versioned release commit directly to `main`.
-- Verify the release-source CI, CodeQL, Windows/Linux portable builds and clean-runner checks for that exact release commit; verify the workflow attaches the correct archives, SHA-256 checksums and build provenance.
+- Commit the synchronized v2.5.4 version metadata, release guide, release notes, changelog, and this readiness update directly to `main` using a non-publishing commit message.
+- Require that preparation commit's CI and Windows/Linux portable build plus clean-runner verification to pass. Confirm release metadata checks and archive version names match `2.5.4`.
+- Only after the explicit publication go-ahead, create the separate release-prefixed commit on `main`; the workflow will then build, verify, attach Windows/Linux archives, SHA-256 checksums and build provenance, and publish the matching tag.
 - Remote Rust hosting remains intentionally disabled until an independent TLS/reverse-proxy and token-rotation security review is approved. It is not part of this local-first release.
 
 

@@ -4,27 +4,26 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
-### Expanded integration coverage
-- Expanded mixed Python and Rust hashlist live tests to all 17 raw digest formats and malformed Rust hashlist rejection to all 15 encoded algorithm families.
-- Added an explicit concurrent client-snapshot checkpoint resume/discard regression and documented that discarding the server snapshot cannot revoke a checkpoint already fetched by a client.
-- Added corrupt persisted-checkpoint JSON route coverage and accessible names/tooltips plus tablet-width navigation coverage for the compact sidebar.
-- Added live Python single-target validation-failure and retry coverage, asserting that Astro retains the selected saved wordlist and target input after the backend rejects a malformed digest.
-- Extended live Python brute-force integration coverage across all eight explicit salted digest formats, verifying the submitted salt placement and recovered result end-to-end.
-- Expanded Astro navigation regression coverage across every workspace section and browser back/forward state.
-- Expanded Rust hashlist checkpoint restart tests for inconsistent found/match metadata and attempts to resume fully matched checkpoints.
+## 2.5.4 — 2026-12-15
 
-### Verification and reliability
-- Added live Python mixed-format hashlist coverage across MD5, SHA-256, and SHA-512 targets, including unmatched targets.
-- Added real Python brute-force estimate checks for candidate-budget enforcement and invalid candidate-length boundaries.
-- Added Astro auto-fit guard coverage for adaptive formats and budgets too small to fit one candidate length.
-- Verified Python salted hashlist searches with both prepend and append placements.
-- Added sanitized storage-construction and query-failure coverage for versioned History and JSON export endpoints.
-- Added real Astro checkpoint-discard coverage after cancelling a Python hashlist session.
-- Added capability-gated Rust checkpoint discard with active-job and pending-persistence conflicts, concurrent duplicate-discard race coverage, idempotent deletion, and explicit preservation of the separate Audit History record.
-- Added Rust History and JSON-export query-time fault injection with an incomplete but openable SQLite schema, proving sanitized HTTP 503 responses.
-- Added server-authoritative per-format candidate limits to the Rust Audit Jobs form and synchronized release validation with the latest stable CHANGELOG heading.
-- Added independent adapter capability-gate coverage, concurrent duplicate Python Stop and Rust Cancel lifecycle tests, and an explicit latest-1,000-record CSV/JSON export disclosure.
+### Dashboard and API
+- Completed behavior-level Astro migration verification for all 30 in-scope operational dashboard workflows: **30 Verified / 0 Partial / 1 no-migration-required**. This does not claim pixel-identical rendering or identical Python/Rust capabilities.
+- Added a dedicated Astro hashlist import flow with duplicate-aware preview, UTF-8 and structure validation, saved-input handoff, and backend-authoritative target and candidate limits.
+- Improved shared wordlist save, refresh, replacement, deletion, and selected-ID synchronization across Python sessions and Rust Audit Jobs, including stale-response and failed-refresh handling.
+- Expanded live Python session and Rust asynchronous-job coverage for lifecycle controls, salted/adaptive searches, mixed hashlists, capability gates, malformed inputs, and resource boundaries.
+- Improved structured hash identification in Python and made backend-specific identification capabilities explicit; Rust remains raw-hex-only for identification.
 
+### Audit history and recovery
+- Added cross-backend History pagination and deeper filter coverage while retaining the bounded latest-1,000-row CSV/JSON export contract.
+- Hardened History clearing against concurrent audit-job starts and duplicate lifecycle requests; Python and Rust storage/query failures return sanitized API responses.
+- Strengthened Python and Rust checkpoint validation, durability, process-restart resume, concurrent snapshot semantics, and discard safety. Rust checkpoint discard remains idempotent and does not delete its separate Audit History record.
+- Improved empty CSV/JSON exports, stale History response handling, and unlock/lock and redaction regression coverage.
+
+### Verification and maintenance
+- Expanded live Python Flask and Rust Axum integration tests for raw and salted formats, mixed hashlists, adaptive candidate caps, malformed-target handling, lifecycle transitions, History filters/exports, and checkpoint recovery.
+- Expanded Astro desktop/tablet/mobile browser coverage for navigation, accessibility, workspace validation, backend retry and failure states.
+- Extended portable smoke verification for packaged-dashboard availability, user-data continuity, and Python checkpoint recovery after process restart.
+- Kept release metadata validation aligned across the Python package, Python module, README, portable release guide, release notes, and CHANGELOG; Rust and frontend versions remain independently versioned.
 
 ## 2.5.3 — 2026-12-10
 
