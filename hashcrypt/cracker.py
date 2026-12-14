@@ -931,9 +931,8 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
             if not handler.identify(target_hash) or len(target_hash) != 34:
                 return False
             # Portable phpass stores log2(iterations) in the fourth character
-            # using its custom itoa64 alphabet. Passlib's parsed rounds value
-            # is the expanded iteration count, so comparing it directly to 13
-            # incorrectly rejects every valid phpass hash.
+            # using its custom itoa64 alphabet. Decode that cost marker and
+            # enforce the dashboard's bounded-cost policy before verification.
             phpass_itoa64 = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
             cost = phpass_itoa64.find(target_hash[3])
             return 7 <= cost <= 13

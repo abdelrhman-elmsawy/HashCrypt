@@ -5170,21 +5170,22 @@ def t_dashboard_input_uploads():
                       and prepend_salted_session.get("found") is True,
                       f"start={prepend_salted_start.status_code}, session={prepend_salted_session!r}")
 
-                phpass_validation_target = phpass.hash("alpha")
+                phpass_validation_target = phpass.using(rounds=13, salt="apisalt1").hash("alpha")
                 check("phpass validation accepts a canonical bounded-cost target",
                       cracker.validate_hash_target(phpass_validation_target, "phpass"))
-                phpass_over_cost_target = (
-                    phpass_validation_target[:3] + "C" + phpass_validation_target[4:]
-                )
+                phpass_over_cost_target = phpass.using(rounds=14, salt="apisalt1").hash("alpha")
+                phpass_default_cost_target = phpass.hash("alpha")
                 check("phpass validation rejects cost markers above the safe limit",
                       not cracker.validate_hash_target(phpass_over_cost_target, "phpass"))
+                check("phpass validation rejects the higher default cost",
+                      not cracker.validate_hash_target(phpass_default_cost_target, "phpass"))
 
                 adaptive_api_cases = [
                     ("bcrypt", passlib_bcrypt.using(rounds=4).hash("alpha")),
                     ("md5crypt", md5_crypt.using(salt="apisalt1").hash("alpha")),
                     ("sha256crypt", sha256_crypt.using(salt="apisalt1", rounds=1000).hash("alpha")),
                     ("sha512crypt", sha512_crypt.using(salt="apisalt1", rounds=1000).hash("alpha")),
-                    ("phpass", phpass.hash("alpha")),
+                    ("phpass", phpass.using(rounds=13, salt="apisalt1").hash("alpha")),
                     ("lm", cracker.compute_digest("alpha", "lm")[:16]),
                 ]
                 for adaptive_algorithm, adaptive_target in adaptive_api_cases:
