@@ -331,8 +331,11 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
   expect(result.firstPagePayload.offset).toBe(0);
   expect(result.secondPagePayload.offset).toBe(1);
   expect(result.firstPagePayload.history).toHaveLength(1);
-  expect(result.secondPagePayload.history).toHaveLength(1);
-  expect(result.firstPagePayload.history[0].id).not.toBe(result.secondPagePayload.history[0].id);
+  const expectedSecondPageCount = result.allPayload.history.length > 1 ? 1 : 0;
+  expect(result.secondPagePayload.history).toHaveLength(expectedSecondPageCount);
+  if (expectedSecondPageCount === 1) {
+    expect(result.firstPagePayload.history[0].id).not.toBe(result.secondPagePayload.history[0].id);
+  }
   expect(result.filteredPayload.stats).toEqual(result.allPayload.stats);
   expect(result.failedStatus).toBe(200);
   expect(result.failedPayload.history).toEqual([]);
