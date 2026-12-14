@@ -1278,7 +1278,7 @@ test("Python live session pauses, resumes, cancels, and rejects stale controls",
   await expect(page.getByText("Connected · python")).toBeVisible();
 
   const salt = "hashcrypt-lifecycle-salt";
-  const target = `$pbkdf2-sha256$1000000${Buffer.from(salt).toString("base64")}${pbkdf2Sync("outside-the-candidate-space", salt, 1_000_000, 32, "sha256").toString("base64")}`;
+  const target = "$pbkdf2-sha256$1000000$" + Buffer.from(salt).toString("base64") + "$" + pbkdf2Sync("outside-the-candidate-space", salt, 1_000_000, 32, "sha256").toString("base64");
   const started = await page.evaluate(async ({ target }) => {
     const response = await fetch("/api/v1/session/start", {
       method: "POST",
