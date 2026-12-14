@@ -487,6 +487,7 @@ struct V1JobCapabilities {
     resume: bool,
     cancel: bool,
     checkpoint: bool,
+    discard_checkpoint: bool,
 }
 
 #[derive(Serialize)]
@@ -502,6 +503,14 @@ struct V1JobCheckpointResponse {
     api_version: u8,
     backend: &'static str,
     checkpoint: JobCheckpoint,
+}
+
+#[derive(Debug, Serialize)]
+struct V1JobCheckpointDiscardResponse {
+    api_version: u8,
+    backend: &'static str,
+    id: String,
+    discarded: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -996,6 +1005,7 @@ async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, S
             resume: true,
             cancel: true,
             checkpoint: true,
+            discard_checkpoint: true,
         },
         jobs,
     }))
@@ -2840,6 +2850,65 @@ async fn api_v1_job_checkpoint(
     }))
 }
 
+async fn api_v1_discard_job_checkpoint(
+    Path(id): Path<String>,
+) -> Result<
+    (HeaderMap, Json<V1JobCheckpointDiscardResponse>),
+    (StatusCode, Json<ApiV1Error>),
+> {
+    // Serialize discard with job creation and history clearing. An in-process
+    // worker, or a terminal state whose final durable write is still pending,
+    // must never lose its checkpoint between a status check and the DB delete.
+    let _lifecycle_guard = job_lifecycle_lock().lock().await;
+    let active = {
+        let store = job_store().lock().await;
+        store.get(&id).is_some_and(|job| {
+            job.persistence_pending || is_active_job_status(job.status)
+        })
+    };
+    if active {
+        return Err(api_v1_error(
+            StatusCode::CONFLICT,
+            "cannot discard a checkpoint while its audit job is active or still being persisted",
+        ));
+    }
+
+    let discard_id = id.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let connection = crate::db::open(None).map_err(|_| ())?;
+        crate::db::discard_job_checkpoint(&connection, &discard_id).map_err(|_| ())
+    })
+    .await
+    .map_err(|_| {
+        api_v1_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "job checkpoint discard failed",
+        )
+    })?;
+    let discarded = result.map_err(|_| {
+        api_v1_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "job checkpoint could not be discarded",
+        )
+    })?;
+
+    if discarded {
+        // Terminal in-memory snapshots are safe to remove only after the
+        // durable delete succeeds. The separate audit-history row is untouched.
+        job_store().lock().await.remove(&id);
+    }
+
+    Ok((
+        no_store_headers(),
+        Json(V1JobCheckpointDiscardResponse {
+            api_version: API_VERSION,
+            backend: "rust",
+            id,
+            discarded,
+        }),
+    ))
+}
+
 async fn api_v1_resume_job(
     Json(request): Json<ResumeJobRequest>,
 ) -> Result<Json<V1JobCreatedResponse>, (StatusCode, Json<ApiV1Error>)> {
@@ -3884,6 +3953,10 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/v1/jobs/:id", get(api_v1_job_status))
         .route("/api/v1/jobs/:id/:action", post(api_v1_control_job))
         .route("/api/v1/jobs/:id/checkpoint", get(api_v1_job_checkpoint))
+        .route(
+            "/api/v1/jobs/:id/checkpoint/discard",
+            post(api_v1_discard_job_checkpoint),
+        )
         .route("/api/v1/jobs/resume", post(api_v1_resume_job))
         .route("/api/v1/reports", get(api_v1_reports))
         .route("/api/v1/history/clear", post(api_v1_clear_history))

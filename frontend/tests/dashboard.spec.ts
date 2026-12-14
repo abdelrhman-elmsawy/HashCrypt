@@ -12,7 +12,7 @@ const formats = {
 };
 const jobs = {
   api_version: 1, backend: "rust",
-  capabilities: { read: true, read_detail: true, create: true, pause: true, resume: true, cancel: true, checkpoint: true },
+  capabilities: { read: true, read_detail: true, create: true, pause: true, resume: true, cancel: true, checkpoint: true, discard_checkpoint: true },
   jobs: [
     { id: "job-demo-001", status: "running", algorithm: "sha256", progress: { completed: 25, total: 100, percent: 25 }, attempts: 25, matched: false, error: null },
     { id: "job-demo-002", status: "completed", algorithm: "md5", progress: { completed: 10, total: 10, percent: 100 }, attempts: 10, matched: true, error: null }
@@ -266,7 +266,7 @@ test("renders and controls the Python legacy live session in Astro", async ({ pa
     status: 200, contentType: "application/json",
     body: JSON.stringify({
       api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
       jobs: []
     })
   }));
@@ -327,7 +327,7 @@ test("keeps Python session controls unavailable during queued and cancelling tra
     status: 200, contentType: "application/json",
     body: JSON.stringify({
       api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
       jobs: []
     })
   }));
@@ -383,7 +383,7 @@ test("discards a saved Python checkpoint only after confirmation in Astro", asyn
     status: 200, contentType: "application/json",
     body: JSON.stringify({
       api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
       jobs: []
     })
   }));
@@ -446,7 +446,7 @@ test("reports a checkpoint discard conflict without claiming the checkpoint was 
     status: 200, contentType: "application/json",
     body: JSON.stringify({
       api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
       jobs: []
     })
   }));
@@ -500,7 +500,7 @@ test("uses the Python backend estimate for auto-detected hash formats", async ({
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false }, jobs: [] })
   }));
   let estimatePayload = null;
   await page.route("**/estimate", async (route) => {
@@ -537,7 +537,7 @@ test("keeps the Python estimate error visible without clearing the audit inputs"
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false }, jobs: [] })
   }));
   await page.route("**/estimate", (route) => route.fulfill({
     status: 400, contentType: "application/json",
@@ -560,7 +560,7 @@ test("guards Python auto-fit for adaptive formats and candidate budgets that can
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false }, jobs: [] })
   }));
   await page.route("**/api/v1/wordlists", (route) => route.fulfill({
     status: 200, contentType: "application/json",
@@ -608,7 +608,7 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
     status: 200, contentType: "application/json",
     body: JSON.stringify({
       api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
       jobs: []
     })
   }));
@@ -681,7 +681,7 @@ test("imports a local wordlist into the Python form and saves it before starting
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python", capabilities: {
       read: true, read_detail: false, create: false, pause: false,
-      resume: false, cancel: false, checkpoint: false
+      resume: false, cancel: false, checkpoint: false, discard_checkpoint: false
     }, jobs: [] })
   }));
   let sessionStatus = "idle";
@@ -760,7 +760,7 @@ test("uses an imported local wordlist as a Python hashlist candidate", async ({ 
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false }, jobs: [] })
   }));
   await page.route("**/api/v1/session", (route) => route.fulfill({ status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python", session: {
@@ -827,7 +827,7 @@ test("starts a Python mixed-format hashlist audit from saved inputs in the Astro
     status: 200, contentType: "application/json",
     body: JSON.stringify({
       api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
       jobs: []
     })
   }));
@@ -899,7 +899,7 @@ test("runs a synthetic benchmark in the Astro workspace with the Python backend"
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
       jobs: [] })
   }));
   await page.route("**/api/v1/session", (route) => route.fulfill({
@@ -1048,7 +1048,7 @@ test("respects Python read-only job capabilities and missing job identifiers", a
     status: 200, contentType: "application/json",
     body: JSON.stringify({
       api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
       jobs: [{ id: null, status: "running", algorithm: "sha256", progress: { completed: 3, total: 8, percent: 37.5 }, attempts: 3, matched: false, error: null }]
     })
   }));
@@ -1324,7 +1324,7 @@ test("shows Python job capabilities without exposing create controls", async ({ 
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
       jobs: [{ id: null, status: "running", algorithm: "sha256", progress: { completed: 1, total: 4, percent: 25 }, attempts: 1, matched: false, error: null }]
     })
   }));
@@ -1413,6 +1413,58 @@ test("reuses an imported wordlist to prepare an interrupted-job resume", async (
   await expect(page.getByRole("status")).toContainText("backend will verify its exact order and contents");
 });
 
+test("discards a Rust job checkpoint only after confirmation and retains its Audit History", async ({ page }) => {
+  await mockApi(page);
+  let currentJobs = jobs.jobs;
+  let discardCalls = 0;
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...jobs, jobs: currentJobs })
+  }));
+  await page.route("**/api/v1/jobs/job-demo-002", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ id: "job-demo-002", status: "completed", algorithm: "md5",
+      next_index: 10, total_candidates: 10, attempts: 10, matched: true,
+      matched_candidate: null, error: null })
+  }));
+  await page.route("**/api/v1/jobs/job-demo-002/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "rust", checkpoint: {
+      version: 1, algorithm: "md5", target: "abc", next_index: 10,
+      total_candidates: 10, attempts: 10, candidate_fingerprint: "fingerprint",
+      found: true, matched: null
+    } })
+  }));
+  await page.route("**/api/v1/jobs/job-demo-002/checkpoint/discard", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    discardCalls += 1;
+    currentJobs = currentJobs.filter((job) => job.id !== "job-demo-002");
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      api_version: 1, backend: "rust", id: "job-demo-002", discarded: true
+    }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: /md5.*job-demo-002/ }).click();
+  await page.getByRole("button", { name: "Load checkpoint" }).click();
+  const discardButton = page.getByRole("button", { name: "Discard checkpoint" });
+  await expect(discardButton).toBeVisible();
+
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toContain("Audit History record will be retained");
+    dialog.dismiss();
+  });
+  await discardButton.click();
+  expect(discardCalls).toBe(0);
+  await expect(discardButton).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await discardButton.click();
+  await expect(page.getByRole("status")).toContainText("Audit History was retained");
+  expect(discardCalls).toBe(1);
+  await expect(page.getByRole("button", { name: /md5.*job-demo-002/ })).toHaveCount(0);
+});
+
 test("renders and filters Rust audit history without exposing plaintext", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/formats", (route) => route.fulfill({
@@ -1465,7 +1517,7 @@ test("uses the versioned Python history endpoint with the same filter contract",
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false }, jobs: [] })
   }));
   await page.route("**/api/v1/wordlists", (route) => route.fulfill({
     status: 200, contentType: "application/json",
@@ -1657,7 +1709,7 @@ test("refreshes the Python session wordlist choices after saving a list", async 
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false }, jobs: [] })
   }));
   const saved = { id: "0123456789abcdef0123456789abcdef", name: "hashes.txt", bytes: 13, entries: 2 };
   let inLibrary = false;
@@ -1730,7 +1782,7 @@ test("ignores an older Python wordlist response after a newer library refresh", 
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false }, jobs: [] })
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false }, jobs: [] })
   }));
   await page.route("**/api/v1/session", (route) => route.fulfill({ status: 200, contentType: "application/json",
     body: JSON.stringify({ api_version: 1, backend: "python", session: {
@@ -2602,7 +2654,7 @@ test("surfaces Python hashlist validation errors without reporting a started ses
     status: 200, contentType: "application/json",
     body: JSON.stringify({
       api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false },
+      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
       jobs: []
     })
   }));

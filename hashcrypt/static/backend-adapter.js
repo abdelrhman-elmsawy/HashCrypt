@@ -209,7 +209,7 @@
       if (typeof payload.backend !== "string") {
         throw new Error("HashCrypt jobs response is missing backend metadata");
       }
-      const capabilityNames = ["read", "read_detail", "create", "pause", "resume", "cancel", "checkpoint"];
+      const capabilityNames = ["read", "read_detail", "create", "pause", "resume", "cancel", "checkpoint", "discard_checkpoint"];
       if (!payload.capabilities ||
           !capabilityNames.every((name) => typeof payload.capabilities[name] === "boolean")) {
         throw new Error("HashCrypt jobs response is missing explicit lifecycle capabilities");
@@ -406,6 +406,22 @@
           throw new Error("HashCrypt checkpoint response has an invalid shape");
         }
         return Object.freeze(payload);
+      },
+
+      async discardJobCheckpoint(id) {
+        const jobs = await readCapabilities();
+        if (!jobs.capabilities.discard_checkpoint) {
+          throw new Error("This backend does not support job checkpoint discard");
+        }
+        if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
+        const envelope = validateEnvelope(
+          await request("/api/v1/jobs/" + encodeURIComponent(id) + "/checkpoint/discard", "POST")
+        );
+        if (envelope.backend !== "rust" || envelope.id !== id ||
+            typeof envelope.discarded !== "boolean") {
+          throw new Error("HashCrypt checkpoint-discard response has an invalid shape");
+        }
+        return Object.freeze({ discarded: envelope.discarded });
       },
 
       async resumeJob(checkpoint, candidates) {

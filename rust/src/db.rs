@@ -248,6 +248,19 @@ pub fn list_job_history(connection: &Connection, limit: usize) -> Result<Vec<Job
         .map_err(Into::into)
 }
 
+/// Remove a durable job snapshot and its terminal-write idempotency key.
+/// Audit-history rows in crack_sessions are deliberately retained.
+pub fn discard_job_checkpoint(connection: &Connection, id: &str) -> Result<bool> {
+    let transaction = connection.unchecked_transaction()?;
+    let deleted = transaction.execute("DELETE FROM async_jobs WHERE id=?1", params![id])?;
+    transaction.execute(
+        "DELETE FROM async_job_audit_events WHERE job_id=?1",
+        params![id],
+    )?;
+    transaction.commit()?;
+    Ok(deleted > 0)
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct AuditRow {
     pub id: i64,
@@ -1057,6 +1070,44 @@ mod tests {
             .unwrap()
             .is_some());
         assert_eq!(history(&connection, Some(10)).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn discarding_job_checkpoint_preserves_the_separate_audit_history_row() {
+        let directory = tempdir().unwrap();
+        let connection = open(Some(&directory.path().join("discard-job.db"))).unwrap();
+        let id = "hc-discard-checkpoint";
+        save_job_snapshot_with_audit(
+            &connection,
+            id,
+            "completed",
+            "sha256",
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            3,
+            3,
+            3,
+            true,
+            r#"{"version":1,"candidate_fingerprint":"stable"}"#,
+            None,
+            0.25,
+        )
+        .unwrap();
+
+        let history_before = history(&connection, Some(10)).unwrap();
+        assert_eq!(history_before.len(), 1);
+        assert!(get_job_history(&connection, id).unwrap().is_some());
+
+        assert!(discard_job_checkpoint(&connection, id).unwrap());
+        assert!(get_job_history(&connection, id).unwrap().is_none());
+        assert!(!discard_job_checkpoint(&connection, id).unwrap());
+
+        let history_after = history(&connection, Some(10)).unwrap();
+        assert_eq!(history_after.len(), history_before.len());
+        assert_eq!(history_after[0].target_hash, history_before[0].target_hash);
+        let audit_events: i64 = connection
+            .query_row("SELECT COUNT(*) FROM async_job_audit_events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(audit_events, 0);
     }
 
     #[test]

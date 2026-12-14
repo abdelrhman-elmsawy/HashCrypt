@@ -148,7 +148,7 @@ test("adapter attaches an in-memory bearer token and uses configured origin", as
     baseUrl: "https://hashcrypt.example",
     token: "test-token",
     fetchImpl: fakeFetch({ api_version: 1, backend: "python", capabilities: {
-      read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false
+      read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false
     }, jobs: [] }, 200, capture)
   });
   const jobs = await adapter.getJobs();
@@ -161,7 +161,7 @@ test("adapter attaches an in-memory bearer token and uses configured origin", as
 test("job lifecycle methods use versioned routes and gate unsupported operations", async () => {
   const calls = [];
   const capabilities = {
-    read: true, read_detail: true, create: true, pause: true, resume: true, cancel: true, checkpoint: true
+    read: true, read_detail: true, create: true, pause: true, resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
   };
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
@@ -179,6 +179,8 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
         version: 1, algorithm: "sha256", target: "abc", next_index: 1, attempts: 1,
         total_candidates: 2, candidate_fingerprint: "fingerprint"
       } };
+    } else if (url.endsWith("/api/v1/jobs/job-1/checkpoint/discard")) {
+      body = { api_version: 1, backend: "rust", id: "job-1", discarded: true };
     } else if (url.endsWith("/api/v1/jobs/resume")) {
       body = { api_version: 1, backend: "rust", id: "job-2", status: "queued", total_candidates: 2 };
     }
@@ -245,6 +247,8 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
   assert.deepEqual(detail.progress, { completed: 1, total: 2, percent: 50 });
   assert.equal((await adapter.controlJob("job-1", "pause")).status, "paused");
   assert.equal((await adapter.getJobCheckpoint("job-1")).version, 1);
+  assert.deepEqual(await adapter.discardJobCheckpoint("job-1"), { discarded: true });
+  assert.ok(calls.some((call) => call.url.endsWith("/api/v1/jobs/job-1/checkpoint/discard") && call.init.method === "POST"));
   for (const invalidEnvelope of [
     { api_version: 2, backend: "rust", checkpoint: { version: 1 } },
     { api_version: 1, backend: "python", checkpoint: { version: 1 } },
@@ -279,7 +283,7 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
 
   const pythonAdapter = createBackendAdapter({
     fetchImpl: fakeFetch({ api_version: 1, backend: "python", capabilities: {
-      read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false
+      read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false
     }, jobs: [] })
   });
   await assert.rejects(pythonAdapter.createJob({
@@ -291,6 +295,7 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
   }), /does not support Rust hashlist job creation/);
   await assert.rejects(pythonAdapter.controlJob("job-1", "pause"), /does not support v1 job pause/);
   await assert.rejects(pythonAdapter.getJob("job-1"), /does not support v1 individual job reads/);
+  await assert.rejects(pythonAdapter.discardJobCheckpoint("job-1"), /does not support job checkpoint discard/);
 });
 
 test("API errors preserve HTTP status and server message", async () => {
@@ -328,7 +333,7 @@ test("job lists normalize Python single-job and Rust persisted-job snapshots", a
       api_version: 1, backend: "python",
       capabilities: {
         read: true, read_detail: false, create: false, pause: false,
-        resume: false, cancel: false, checkpoint: false
+        resume: false, cancel: false, checkpoint: false, discard_checkpoint: false
       },
       jobs: [{
         id: null, status: "running", algorithm: "sha256",
@@ -349,7 +354,7 @@ test("job lists normalize Python single-job and Rust persisted-job snapshots", a
       api_version: 1, backend: "rust",
       capabilities: {
         read: true, read_detail: true, create: true, pause: true,
-        resume: true, cancel: true, checkpoint: true
+        resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
       },
       jobs: [{
         id: "job-rust", status: "completed", algorithm: "sha256",
@@ -950,7 +955,7 @@ test("normalizes invalid live job metrics without exposing negative ETA or rates
       api_version: 1, backend: "rust",
       capabilities: {
         read: true, read_detail: true, create: true, pause: true,
-        resume: true, cancel: true, checkpoint: true
+        resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
       },
       jobs: [{
         id: "job-edge", status: "running", algorithm: "sha256",

@@ -11,6 +11,7 @@ All notable HashCrypt changes are documented here.
 - Verified Python salted hashlist searches with both prepend and append placements.
 - Added sanitized storage-construction and query-failure coverage for versioned History and JSON export endpoints.
 - Added real Astro checkpoint-discard coverage after cancelling a Python hashlist session.
+- Added capability-gated Rust checkpoint discard with active-job and pending-persistence conflicts, idempotent deletion, and explicit preservation of the separate Audit History record.
 
 
 ## 2.5.3 — 2026-12-10

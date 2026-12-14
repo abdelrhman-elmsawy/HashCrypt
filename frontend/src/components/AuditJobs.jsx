@@ -193,6 +193,25 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
       await onRefresh();
     });
   };
+  const discardCheckpoint = async () => {
+    if (!selectedId) return;
+    const id = selectedId;
+    const confirmed = window.confirm(
+      "Discard the saved checkpoint for this job? The job will be removed from Audit Jobs, but its Audit History record will be retained."
+    );
+    if (!confirmed) return;
+    await run("discard-checkpoint", async () => {
+      const result = await adapter.discardJobCheckpoint(id);
+      setCheckpoint(null);
+      setResumeCandidates("");
+      setDetail(null);
+      setSelectedId("");
+      setMessage(result.discarded
+        ? "Discarded the checkpoint for " + id + ". Audit History was retained."
+        : "No saved checkpoint was available for " + id + ". Audit History was retained.");
+      await onRefresh();
+    });
+  };
   const resume = async (event) => {
     event.preventDefault();
     await run("resume", async () => {
@@ -294,6 +313,11 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
       </form></div>
     </section>}
 
+    {checkpoint && capabilities?.discard_checkpoint && <div className="job-actions">
+      <button className="danger-button" type="button" onClick={discardCheckpoint} disabled={!!busy}>
+        {busy === "discard-checkpoint" ? "Discarding…" : "Discard checkpoint"}
+      </button>
+    </div>}
     {checkpoint?.found && <p className="tool-disclaimer">This checkpoint already records a completed match and cannot be resumed.</p>}
     {formError && <p className="form-error" role="alert">{formError}</p>}
     {message && <p className="success-message" role="status">{message}</p>}

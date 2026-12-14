@@ -141,6 +141,20 @@ test("Rust job checkpoint survives a full process restart and resumes from the p
     expect(savedCheckpoint.candidate_fingerprint).toMatch(/^[a-f0-9]{64}$/i);
     expect(savedCheckpoint.next_index).toBeLessThan(candidates.length);
 
+    const activeDiscard = await jsonRequest(
+      baseUrl,
+      "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint/discard",
+      "POST",
+    );
+    expect(activeDiscard.status).toBe(409);
+    expect(activeDiscard.data.api_version).toBe(1);
+    expect(activeDiscard.data.error).toContain("audit job is active");
+    const checkpointAfterActiveDiscard = await jsonRequest(
+      baseUrl, "/api/v1/jobs/" + encodeURIComponent(originalJobId) + "/checkpoint",
+    );
+    expect(checkpointAfterActiveDiscard.status).toBe(200);
+    expect(checkpointAfterActiveDiscard.data.checkpoint).toEqual(savedCheckpoint);
+
     await stopProcess(server);
     server = start();
     await waitForHealth(server, baseUrl);
@@ -237,6 +251,52 @@ test("Rust job checkpoint survives a full process restart and resumes from the p
     expect(finalStatus?.matched).toBe(true);
     expect(finalStatus?.matched_candidate).toBe(secret);
     expect(finalStatus?.next_index).toBe(candidates.length);
+
+    const historyDeadline = Date.now() + 10_000;
+    let persistedHistory: any = null;
+    while (Date.now() < historyDeadline) {
+      const response = await jsonRequest(baseUrl, "/api/v1/history?limit=100");
+      expect(response.status).toBe(200);
+      persistedHistory = response.data.history;
+      if (persistedHistory.some((row: any) => row.target_hash === target)) break;
+      await pause(50);
+    }
+    expect(persistedHistory.some((row: any) => row.target_hash === target)).toBe(true);
+
+    const discardDeadline = Date.now() + 10_000;
+    let discarded: { status: number; data: any } | null = null;
+    while (Date.now() < discardDeadline) {
+      discarded = await jsonRequest(
+        baseUrl,
+        "/api/v1/jobs/" + encodeURIComponent(resumedJobId) + "/checkpoint/discard",
+        "POST",
+      );
+      if (discarded.status === 200) break;
+      expect(discarded.status).toBe(409);
+      await pause(50);
+    }
+    expect(discarded?.status).toBe(200);
+    expect(discarded?.data).toMatchObject({
+      api_version: 1, backend: "rust", id: resumedJobId, discarded: true
+    });
+
+    const missingCheckpoint = await jsonRequest(
+      baseUrl, "/api/v1/jobs/" + encodeURIComponent(resumedJobId) + "/checkpoint",
+    );
+    expect(missingCheckpoint.status).toBe(404);
+    const jobsAfterDiscard = await jsonRequest(baseUrl, "/api/v1/jobs");
+    expect(jobsAfterDiscard.status).toBe(200);
+    expect(jobsAfterDiscard.data.jobs.some((job: any) => job.id === resumedJobId)).toBe(false);
+    const historyAfterDiscard = await jsonRequest(baseUrl, "/api/v1/history?limit=100");
+    expect(historyAfterDiscard.status).toBe(200);
+    expect(historyAfterDiscard.data.history.some((row: any) => row.target_hash === target)).toBe(true);
+    const repeatedDiscard = await jsonRequest(
+      baseUrl,
+      "/api/v1/jobs/" + encodeURIComponent(resumedJobId) + "/checkpoint/discard",
+      "POST",
+    );
+    expect(repeatedDiscard.status).toBe(200);
+    expect(repeatedDiscard.data.discarded).toBe(false);
   } finally {
     await stopProcess(server).catch(() => undefined);
     rmSync(dataDir, { recursive: true, force: true });

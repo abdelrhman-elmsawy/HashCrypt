@@ -1377,6 +1377,7 @@ else:
                 "resume": False,
                 "cancel": False,
                 "checkpoint": False,
+                "discard_checkpoint": False,
             },
             jobs=jobs,
         )
