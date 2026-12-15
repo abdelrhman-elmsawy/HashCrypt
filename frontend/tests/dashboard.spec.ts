@@ -1090,7 +1090,7 @@ test("respects Python read-only job capabilities and missing job identifiers", a
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
   await expect(page.locator(".jobs-workspace").getByText("3 / 8 candidates")).toBeVisible();
-  await expect(page.getByText("Not supported").first()).toBeVisible();
+  await expect(page.getByText("Not exposed by this API").first()).toBeVisible();
 });
 
 
@@ -1224,7 +1224,7 @@ test("recovers the dashboard connection after a temporary backend outage", async
   await retry.click();
   await expect(page.getByText("Connected · rust")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Backend capabilities" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Job API capabilities" })).toBeVisible();
 });
 
 test("surfaces API validation errors in hash analysis", async ({ page }) => {
