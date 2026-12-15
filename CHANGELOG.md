@@ -4,11 +4,16 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
+## 2.5.7 — 2026-12-15
+
 ### Python Jobs API
 - Exposed Python single-worker create, list, per-job detail, pause, resume, cancel, checkpoint inspect, and checkpoint discard through the versioned Jobs API with stable opaque job IDs.
 - Bound every Python control and checkpoint operation to the requested job ID; kept checkpoint inputs server-owned, excluded candidate lists and recovered plaintext from API snapshots, and preserved the one-worker-per-process execution model.
 - Routed the Astro Python Live Session through the Jobs API and separated lightweight status polling from checkpoint validation; older list-only Python APIs retain a compatibility bridge to the previous session endpoints.
-- Added Python backend, adapter, browser, and live Flask integration coverage for all eight lifecycle operations, stale/unknown IDs, active checkpoint guards, and recovery after invalid checkpoint metadata.
+- Displayed checkpoint validation failures in the Python Live Session panel and added an explicit discard action for unavailable checkpoints when their job is inactive.
+- Added Python backend, adapter, desktop/mobile browser, and live Python/Rust integration coverage for all eight lifecycle operations, stale/unknown IDs, active checkpoint guards, and recovery after invalid checkpoint metadata.
+
+## Unreleased
 
 ## 2.5.6 — 2026-12-15
 

@@ -1,38 +1,39 @@
-# HashCrypt 2.5.6
+# HashCrypt 2.5.7
 
-HashCrypt 2.5.6 is a stable maintenance release for Windows x64 and Linux x86_64. It improves dashboard clarity by making the scope of backend job-capability reporting explicit.
+HashCrypt 2.5.7 is a stable feature and reliability release for Windows x64 and Linux x86_64. It completes the Python Jobs API lifecycle and connects the Astro Python Live Session to the same ID-based API contract.
 
 ## Downloads
 
-- Windows x64: hashcrypt-2.5.6-windows-x64.zip
-- Linux x86_64: hashcrypt-2.5.6-linux-x86_64.tar.gz
+- Windows x64: hashcrypt-2.5.7-windows-x64.zip
+- Linux x86_64: hashcrypt-2.5.7-linux-x86_64.tar.gz
 - SHA-256: SHA256SUMS.txt
 - Build provenance: BUILD-PROVENANCE.txt
 
 ## Highlights
 
-- Renamed the Overview integration panel to **Job API capabilities**.
-- Replaced ambiguous `Not supported` labels with `Not exposed by this API` when an operation is not exposed by the selected versioned Jobs API.
-- Clarified the backend distinction: Python's v1 Jobs API is read-only, while Python audit start/pause/resume/stop and checkpoint operations are exposed through the separate Python Live Session workflow. Rust job lifecycle operations are exposed by its versioned Jobs API and managed in Audit Jobs.
-- Added desktop/mobile browser regression coverage for Rust job capability reporting and Python's separately available live-session controls.
-- This release clarifies UI reporting only; it does not add, remove, or change hash algorithms, backend job operations, authorization rules, or remote-hosting support.
+- Added Python Jobs API create, list, per-job detail, pause, resume, cancel, checkpoint inspection, and checkpoint discard.
+- Assigned stable opaque IDs to Python jobs and bound every lifecycle/checkpoint operation to the matching ID. Lifecycle ID checks are repeated under the worker lock to prevent stale requests from affecting a replacement worker.
+- Kept Python checkpoints server-owned. Snapshots and checkpoint metadata do not expose target hashes, salts, candidate lists, private file paths, mutation rules, or recovered plaintext.
+- Restored a checkpoint after a Python process restart as an interrupted job snapshot and resume it through the same job ID, without sending candidate data back to the browser.
+- Routed Astro Python Live Session through the Jobs API, while retaining a narrow compatibility bridge for older Python servers that advertise list-only Jobs capabilities.
+- Displayed checkpoint validation failures in the dashboard and provided an explicit discard action for unavailable checkpoints after the job is inactive.
+- Python remains a single-worker-per-process backend. Rust retains its separate asynchronous multi-job lifecycle; shared route names do not imply identical backend execution models.
 
 ## Reliability and validation
 
-- Python self-tests: **841 passed / 0 failed** on each supported version, Python 3.9–3.13.
-- Rust crate tests: **84 passed / 0 failed** on Ubuntu and **83 passed / 0 failed** on Windows.
-- Astro desktop/mobile Chromium browser suite: **160 passed**.
+- Python self-tests: **859 passed / 0 failed** on each supported version, Python 3.9–3.13.
+- Rust formatting, Clippy, and crate tests passed on Ubuntu and Windows; SQLite interoperability passed.
+- Astro desktop/mobile Chromium browser suite: **162 passed**.
 - Live Python Flask and Rust Axum browser integration: **43 passed**.
-- CodeQL analysis completed successfully for Rust, Python, JavaScript/TypeScript, and GitHub Actions.
-- Windows x64 and Linux x86_64 portable builds and clean-runner extraction/smoke verification passed.
-- Release metadata validation and Python source/wheel distribution builds passed. The release workflow repeats portable builds, clean-runner verification, and SHA-256 checks before publication.
+- Python source and wheel distributions built successfully.
+- The release workflow builds Windows x64 and Linux x86_64 portable archives, verifies each on a clean runner, generates SHA-256 checksums and build provenance, and publishes the release only after those checks succeed.
 
 ## Compatibility and security notes
 
-- Python remains the default, feature-complete application; Rust remains experimental and loopback-only. Do not expose the Rust API through a public interface or reverse proxy.
-- Python and Rust capabilities and checkpoint formats are not interchangeable. Resume is same-backend only.
-- A capability flag describes only the API endpoint that returned it; it is not an application-wide feature inventory or an authorization decision. Server-side validation remains authoritative.
-- Recovered plaintext is not retained by default. Encrypted retention and plaintext reveal require explicit opt-in and a valid unlock session.
+- Python and Rust have distinct worker models and checkpoint contracts. Python supports one current worker per process; Rust supports multiple asynchronous jobs. Resume remains same-backend only.
+- Older Python versions that advertise list-only Jobs capabilities remain supported by the frontend compatibility bridge.
+- Job snapshots and checkpoint metadata are redacted. Recovered plaintext is not retained by default; encrypted retention and plaintext reveal require explicit opt-in and a valid unlock session.
+- Rust remains experimental and loopback-only. Do not expose its API through a public interface, reverse proxy, tunnel, or network port mapping.
 - Legacy DES use remains limited to historical LM and NetNTLMv1 compatibility verification. It is not suitable for new credential storage, encryption, or other security-sensitive functionality.
 - These are portable console applications, not native desktop installers. The Windows executable is not code-signed; the Linux target is x86_64 with compatible glibc.
 

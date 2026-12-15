@@ -1,6 +1,6 @@
-# HashCrypt 2.5.6 — Portable Builds
+# HashCrypt 2.5.7 — Portable Builds
 
-HashCrypt 2.5.6 is an official stable maintenance release for Windows x64 and Linux x86_64. It clarifies backend job-capability reporting in the dashboard so endpoint-specific limitations are not mistaken for application-wide feature gaps. No hash engine or backend lifecycle behavior is changed by this UI clarification.
+HashCrypt 2.5.7 is a stable feature and reliability release for Windows x64 and Linux x86_64. It completes the versioned Python Jobs API lifecycle and connects the Astro Python Live Session controls to that API. Python remains a single-worker-per-process backend; Rust remains a separate experimental multi-job backend and loopback-only.
 
 ## Windows x64
 
@@ -25,11 +25,20 @@ chmod +x ./hashcrypt
 
 Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop the dashboard. The Linux binary is built on Ubuntu 22.04 and targets x86_64 systems with a compatible glibc.
 
-## What's updated in 2.5.6
+## What's updated in 2.5.7
+
+- Added Python Jobs API create, list, per-job detail, pause, resume, cancel, checkpoint inspection, and checkpoint discard through stable opaque job IDs.
+- Bound Python lifecycle and checkpoint operations to the matching job ID, including atomic ID checks during pause, resume, and cancel.
+- Kept Python checkpoint data server-owned. Job snapshots exclude hashes, salts, candidate contents, local paths, mutation rules, and recovered plaintext; a valid checkpoint can be resumed after process restart using its original job ID.
+- Connected Astro Python Live Session to the Jobs API, retained a compatibility bridge for older list-only Python servers, and separated fast status polling from checkpoint validation.
+- Made invalid checkpoint validation errors visible in the dashboard and added a safe discard action for an inactive job's unavailable checkpoint.
+- Added backend, adapter, desktop/mobile browser, and live Python/Rust integration tests for lifecycle actions, stale IDs, checkpoint safety, and recovery.
+
+## Previous 2.5.6 dashboard clarity
 
 - Renamed the Overview panel to **Job API capabilities** and clarified that its status describes only the selected backend's versioned Jobs API.
 - Replaced ambiguous `Not supported` labels with `Not exposed by this API` for operations not exposed by that endpoint.
-- Explained that Python's read-only Jobs API is separate from the Python Live Session controls; Rust lifecycle operations remain available in the Rust Jobs API and Audit Jobs workspace.
+- Clarified that Python Live Session controls and Rust Audit Jobs are separate backend workflows.
 - Added desktop/mobile browser regression coverage for Rust capabilities and Python's separate live-session workflow.
 
 ## Previous 2.5.5 reliability improvements
