@@ -1851,17 +1851,19 @@ def t_webapp():
           and oversized_payload.get("api_version") == 1
           and "32 MiB" in oversized_payload.get("error", ""))
     v1_jobs_idle = client.get("/api/v1/jobs")
-    check("v1 jobs returns an empty normalized list when Python dashboard is idle",
+    idle_jobs_payload = v1_jobs_idle.get_json(silent=True) or {}
+    check("Python Jobs API advertises its implemented singleton lifecycle while idle",
           v1_jobs_idle.status_code == 200
-          and v1_jobs_idle.get_json() == {
-              "api_version": 1, "backend": "python",
-              "capabilities": {
-                  "read": True, "read_detail": False, "create": False, "pause": False,
-                  "resume": False, "cancel": False, "checkpoint": False,
-                  "discard_checkpoint": False,
-              },
-              "jobs": [],
-          })
+          and idle_jobs_payload.get("api_version") == 1
+          and idle_jobs_payload.get("backend") == "python"
+          and idle_jobs_payload.get("capabilities") == {
+              "read": True, "read_detail": True, "create": True, "pause": True,
+              "resume": True, "cancel": True, "checkpoint": True,
+              "discard_checkpoint": True,
+          }
+          and idle_jobs_payload.get("jobs") == []
+          and v1_jobs_idle.headers.get("Cache-Control") == "no-store"
+          and v1_jobs_idle.headers.get("X-Content-Type-Options") == "nosniff")
     webapp._job.clear()
     webapp._job.update({
         "state": "aborted", "algo": "sha256", "total": 10,
@@ -1870,29 +1872,50 @@ def t_webapp():
     aborted_session = client.get("/api/v1/session").get_json(silent=True) or {}
     check("v1 Python session maps an explicit stop to the shared cancelled state",
           aborted_session.get("session", {}).get("status") == "cancelled")
+    python_job_id = "a" * 32
     webapp._job.clear()
     webapp._job.update({
-        "state": "running", "algo": "sha256", "total": 10,
-        "progress": 3, "percent": 30.0, "attempts": 3,
+        "id": python_job_id, "state": "running", "algo": "sha256", "mode": "dictionary",
+        "total": 10, "progress": 3, "percent": 30.0, "attempts": 3,
+        "hash": "private-target", "plaintext": "private-value",
     })
     v1_jobs_running = client.get("/api/v1/jobs")
     v1_jobs_payload = v1_jobs_running.get_json(silent=True) or {}
     v1_jobs = v1_jobs_payload.get("jobs") or []
-    check("v1 jobs maps the Python single-job lifecycle without inventing an ID",
+    check("Python Jobs API lists the active singleton with a stable opaque ID",
           v1_jobs_running.status_code == 200
           and v1_jobs_payload.get("api_version") == 1
           and v1_jobs_payload.get("backend") == "python"
-          and v1_jobs_payload.get("capabilities", {}).get("read") is True
-          and v1_jobs_payload.get("capabilities", {}).get("read_detail") is False
-          and v1_jobs_payload.get("capabilities", {}).get("create") is False
-          and v1_jobs_payload.get("capabilities", {}).get("pause") is False
+          and all(v1_jobs_payload.get("capabilities", {}).get(name) is True for name in (
+              "read", "read_detail", "create", "pause", "resume", "cancel",
+              "checkpoint", "discard_checkpoint",
+          ))
           and len(v1_jobs) == 1
-          and v1_jobs[0].get("id") is None
+          and v1_jobs[0].get("id") == python_job_id
           and v1_jobs[0].get("status") == "running"
           and v1_jobs[0].get("algorithm") == "sha256"
           and v1_jobs[0].get("progress") == {
               "completed": 3, "total": 10, "percent": 30.0,
-          })
+          }
+          and "private-target" not in v1_jobs_running.get_data(as_text=True)
+          and "private-value" not in v1_jobs_running.get_data(as_text=True))
+    v1_job_detail = client.get(f"/api/v1/jobs/{python_job_id}")
+    v1_job_detail_payload = v1_job_detail.get_json(silent=True) or {}
+    check("Python Jobs API reads safe per-job detail by ID",
+          v1_job_detail.status_code == 200
+          and v1_job_detail_payload.get("api_version") == 1
+          and v1_job_detail_payload.get("backend") == "python"
+          and v1_job_detail_payload.get("id") == python_job_id
+          and v1_job_detail_payload.get("status") == "running"
+          and v1_job_detail_payload.get("next_index") == 3
+          and v1_job_detail_payload.get("total_candidates") == 10
+          and v1_job_detail.headers.get("Cache-Control") == "no-store"
+          and "private-target" not in v1_job_detail.get_data(as_text=True)
+          and "private-value" not in v1_job_detail.get_data(as_text=True))
+    unknown_job_detail = client.get("/api/v1/jobs/" + ("b" * 32))
+    check("Python Jobs API returns 404 for unknown job IDs",
+          unknown_job_detail.status_code == 404
+          and unknown_job_detail.get_json().get("api_version") == 1)
     webapp._job.clear()
     webapp._job.update({
         "state": "running", "algo": "sha256", "total": 10,
@@ -1919,6 +1942,69 @@ def t_webapp():
           and "private-target" not in live_session.get_data(as_text=True)
           and "private-value" not in live_session.get_data(as_text=True)
           and live_session.headers.get("Cache-Control") == "no-store")
+    webapp._job.clear()
+    webapp._job.update({"state": "idle"})
+    original_start_for_jobs = webapp._start_crack
+    created_job_id = "c" * 32
+    def fake_python_job_start(form, resume_payload=None):
+        with webapp._job_lock:
+            webapp._job.clear()
+            webapp._job.update({
+                "id": created_job_id, "state": "starting", "hash": form.get("hash"),
+                "algorithm": form.get("algo") or "auto", "mode": "bruteforce",
+                "progress": 0, "total": 4, "attempts": 0, "percent": 0.0,
+                "rate": 0.0, "workers": 1,
+                "pause_event": threading.Event(), "stop_event": threading.Event(),
+            })
+        return webapp.jsonify(state="running")
+    webapp._start_crack = fake_python_job_start
+    try:
+        created_python_job = client.post("/api/v1/jobs", json={
+            "hash": hashlib.sha256(b"target").hexdigest(),
+            "algorithm": "sha256", "charset": "ab",
+            "min_length": 1, "max_length": 2,
+            "max_candidates": 6, "threads": 1,
+        })
+    finally:
+        webapp._start_crack = original_start_for_jobs
+    created_python_payload = created_python_job.get_json(silent=True) or {}
+    check("Python Jobs API creates a bounded session and returns a stable ID",
+          created_python_job.status_code == 202
+          and created_python_payload.get("api_version") == 1
+          and created_python_payload.get("backend") == "python"
+          and created_python_payload.get("started") is True
+          and created_python_payload.get("id") == created_job_id
+          and created_python_payload.get("status") == "queued"
+          and created_python_payload.get("total_candidates") == 4
+          and created_python_job.headers.get("Cache-Control") == "no-store")
+
+    pause_event = webapp._job.get("pause_event")
+    stop_event = webapp._job.get("stop_event")
+    paused_job = client.post(f"/api/v1/jobs/{created_job_id}/pause")
+    paused_payload = paused_job.get_json(silent=True) or {}
+    check("Python Jobs API pauses the identified worker",
+          paused_job.status_code == 200
+          and paused_payload.get("id") == created_job_id
+          and paused_payload.get("status") == "paused"
+          and pause_event.is_set())
+    resumed_job = client.post(f"/api/v1/jobs/{created_job_id}/resume")
+    resumed_payload = resumed_job.get_json(silent=True) or {}
+    check("Python Jobs API resumes the identified paused worker",
+          resumed_job.status_code == 200
+          and resumed_payload.get("id") == created_job_id
+          and resumed_payload.get("status") == "running"
+          and not pause_event.is_set())
+    cancelled_job = client.post(f"/api/v1/jobs/{created_job_id}/cancel")
+    cancelled_payload = cancelled_job.get_json(silent=True) or {}
+    check("Python Jobs API cancels the identified worker",
+          cancelled_job.status_code == 200
+          and cancelled_payload.get("id") == created_job_id
+          and cancelled_payload.get("status") == "cancelling"
+          and stop_event.is_set())
+    wrong_job_action = client.post("/api/v1/jobs/" + ("d" * 32) + "/cancel")
+    check("Python Jobs API rejects controls for unknown IDs",
+          wrong_job_action.status_code == 404
+          and wrong_job_action.get_json().get("api_version") == 1)
     webapp._job.clear()
     webapp._job.update({"state": "idle"})
     v1_mutation = client.post("/api/v1/mutate", json={
@@ -4239,12 +4325,15 @@ def t_webapp_checkpoint_api():
               and v1_empty_checkpoint.headers.get("Cache-Control") == "no-store"
               and v1_empty_checkpoint.headers.get("X-Content-Type-Options") == "nosniff")
         signature = webapp._wordlist_signature(wordlist)
+        checkpoint_job_id = "e" * 32
         payload = {
+            "job_id": checkpoint_job_id,
             "config": {"hash": hashlib.sha256(b"target").hexdigest(),
                        "algo": "sha256", "threads": 2, "wordlist": wordlist,
                        "charset": "", "minlen": 1, "maxlen": 2},
             "phase": "dictionary", "algorithm_index": 0,
-            "candidate_index": 1, "wordlist_signature": signature,
+            "candidate_index": 1, "total_candidates": 2, "attempts": 1,
+            "wordlist_signature": signature,
         }
         checkpoint_store.save_checkpoint(webapp._CHECKPOINT_PATH, payload)
         available = client.get("/checkpoint")
@@ -4262,12 +4351,39 @@ def t_webapp_checkpoint_api():
               and v1_checkpoint_payload.get("backend") == "python"
               and v1_checkpoint_meta == {
                   "available": True, "phase": "dictionary",
-                  "next_index": 1, "algorithm_index": 0, "algorithm": "sha256",
+                  "job_id": checkpoint_job_id, "next_index": 1,
+                  "total_candidates": 2, "algorithm_index": 0, "algorithm": "sha256",
               }
               and payload["config"]["hash"] not in v1_checkpoint.get_data(as_text=True)
               and wordlist not in v1_checkpoint.get_data(as_text=True)
               and v1_checkpoint.headers.get("Cache-Control") == "no-store"
               and v1_checkpoint.headers.get("X-Content-Type-Options") == "nosniff")
+
+        job_detail_after_restart = client.get(f"/api/v1/jobs/{checkpoint_job_id}")
+        restarted_detail_payload = job_detail_after_restart.get_json(silent=True) or {}
+        check("Python Jobs API lists a saved validated checkpoint as interrupted after restart",
+              job_detail_after_restart.status_code == 200
+              and restarted_detail_payload.get("id") == checkpoint_job_id
+              and restarted_detail_payload.get("status") == "interrupted"
+              and restarted_detail_payload.get("next_index") == 1
+              and restarted_detail_payload.get("total_candidates") == 2
+              and wordlist not in job_detail_after_restart.get_data(as_text=True)
+              and payload["config"]["hash"] not in job_detail_after_restart.get_data(as_text=True))
+        checkpoint_by_job = client.get(f"/api/v1/jobs/{checkpoint_job_id}/checkpoint")
+        checkpoint_by_job_payload = checkpoint_by_job.get_json(silent=True) or {}
+        checkpoint_by_job_meta = checkpoint_by_job_payload.get("checkpoint") or {}
+        check("Python Jobs API inspects server-owned checkpoint metadata by ID",
+              checkpoint_by_job.status_code == 200
+              and checkpoint_by_job_meta.get("available") is True
+              and checkpoint_by_job_meta.get("job_id") == checkpoint_job_id
+              and checkpoint_by_job_meta.get("next_index") == 1
+              and checkpoint_by_job_meta.get("total_candidates") == 2
+              and wordlist not in checkpoint_by_job.get_data(as_text=True)
+              and payload["config"]["hash"] not in checkpoint_by_job.get_data(as_text=True)
+              and checkpoint_by_job.headers.get("Cache-Control") == "no-store")
+        unknown_checkpoint = client.get("/api/v1/jobs/" + ("f" * 32) + "/checkpoint")
+        check("Python Jobs API rejects checkpoint reads for another job ID",
+              unknown_checkpoint.status_code == 404)
 
         tampered_cases = [
             ("boolean candidate offset", {"candidate_index": True}),
@@ -4325,9 +4441,36 @@ def t_webapp_checkpoint_api():
             check(f"discard endpoint preserves checkpoints while audit is {active_state}",
                   blocked_discard.status_code == 409
                   and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is not None)
+        checkpoint_store.save_checkpoint(webapp._CHECKPOINT_PATH, payload)
+        with webapp._job_lock:
+            webapp._job.clear()
+            webapp._job.update({"id": checkpoint_job_id, "state": "aborted"})
+        per_job_discard = client.post(f"/api/v1/jobs/{checkpoint_job_id}/checkpoint/discard")
+        per_job_discard_payload = per_job_discard.get_json(silent=True) or {}
+        check("Python Jobs API discards a terminal job checkpoint by matching ID",
+              per_job_discard.status_code == 200
+              and per_job_discard_payload.get("id") == checkpoint_job_id
+              and per_job_discard_payload.get("discarded") is True
+              and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is None)
+        repeated_job_discard = client.post(f"/api/v1/jobs/{checkpoint_job_id}/checkpoint/discard")
+        check("Python checkpoint discard is idempotent for the same job ID",
+              repeated_job_discard.status_code == 200
+              and repeated_job_discard.get_json().get("discarded") is False)
+
+        checkpoint_store.save_checkpoint(webapp._CHECKPOINT_PATH, payload)
+        for active_state in ("starting", "running", "stopping", "paused"):
+            with webapp._job_lock:
+                webapp._job.clear()
+                webapp._job.update({"id": checkpoint_job_id, "state": active_state})
+            blocked_job_discard = client.post(f"/api/v1/jobs/{checkpoint_job_id}/checkpoint/discard")
+            check(f"Python per-job checkpoint discard is blocked while {active_state}",
+                  blocked_job_discard.status_code == 409
+                  and blocked_job_discard.get_json().get("api_version") == 1
+                  and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is not None)
         with webapp._job_lock:
             webapp._job.clear()
             webapp._job.update(original_job if original_job else {"state": "idle"})
+        checkpoint_store.clear_checkpoint(webapp._CHECKPOINT_PATH)
         for active_state in ("starting", "running", "stopping", "paused"):
             with webapp._job_lock:
                 webapp._job.clear()
