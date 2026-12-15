@@ -4,10 +4,6 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
-### Fixed
-- Separated Python Live Session status refresh from checkpoint validation so stale or invalid checkpoints cannot interrupt live metrics or trigger one-second retry loops.
-- Throttled failed checkpoint reads, paused polling while the browser tab is hidden, and added a recovery action to discard unavailable checkpoints.
-
 ## 2.5.6 — 2026-12-15
 
 ### Dashboard clarity

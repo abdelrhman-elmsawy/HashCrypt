@@ -41,7 +41,6 @@ function estimateBruteForce(charset, minLength, maxLength, budget) {
 export default function PythonSession({ adapter, backend, wordlistLibraryRevision = 0, preferredWordlistId = "", currentWordlist = null, onWordlistSaved, onLibraryChange }) {
   const [session, setSession] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
-  const [checkpointError, setCheckpointError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -67,7 +66,6 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   const [estimateError, setEstimateError] = useState("");
   const estimateRequest = useRef(0);
   const lastCheckpointRead = useRef(0);
-  const checkpointRequestInFlight = useRef(false);
   const wordlistRequest = useRef(0);
   const currentWordlistId = useRef("");
 
@@ -125,77 +123,57 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   }, [adapter, backend, startMode, startHash, startAlgorithm, startCharset,
       startMinLength, startMaxLength, startCandidateBudget]);
 
-  const refreshCheckpoint = useCallback(async (isCurrent = () => true) => {
-    if (!adapter || backend !== "python" || checkpointRequestInFlight.current) return;
-    checkpointRequestInFlight.current = true;
-    // Record the attempt before awaiting: rejected checkpoint reads must still be throttled.
-    lastCheckpointRead.current = Date.now();
-    try {
-      const nextCheckpoint = await adapter.getPythonSessionCheckpoint();
-      if (!isCurrent()) return;
-      setCheckpoint(nextCheckpoint);
-      setCheckpointError("");
-    } catch (cause) {
-      if (!isCurrent()) return;
-      setCheckpoint(null);
-      setCheckpointError(cause instanceof Error ? cause.message : "Python checkpoint is unavailable.");
-    } finally {
-      checkpointRequestInFlight.current = false;
-    }
-  }, [adapter, backend]);
-
   const refresh = useCallback(async () => {
     if (!adapter || backend !== "python") return;
     try {
-      const nextSession = await adapter.getPythonSession();
+      const [nextSession, nextCheckpoint] = await Promise.all([
+        adapter.getPythonSession(),
+        adapter.getPythonSessionCheckpoint()
+      ]);
       setSession(nextSession);
+      setCheckpoint(nextCheckpoint);
+      lastCheckpointRead.current = Date.now();
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
     } finally {
-      await refreshCheckpoint();
       setLoading(false);
     }
-  }, [adapter, backend, refreshCheckpoint]);
+  }, [adapter, backend]);
 
   useEffect(() => {
     if (backend !== "python" || !adapter) return undefined;
     let active = true;
     let inFlight = false;
     const poll = async () => {
-      if (inFlight || document.visibilityState === "hidden") return;
+      if (inFlight) return;
       inFlight = true;
       try {
-        try {
-          const nextSession = await adapter.getPythonSession();
-          if (active) {
-            setSession(nextSession);
-            setError("");
-          }
-        } catch (cause) {
-          if (active) setError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
+        const nextSession = await adapter.getPythonSession();
+        if (active) {
+          setSession(nextSession);
+          setError("");
         }
-
-        if (Date.now() - lastCheckpointRead.current >= 10000) {
-          await refreshCheckpoint(() => active);
+        const now = Date.now();
+        if (now - lastCheckpointRead.current >= 10000) {
+          const nextCheckpoint = await adapter.getPythonSessionCheckpoint();
+          lastCheckpointRead.current = now;
+          if (active) setCheckpoint(nextCheckpoint);
         }
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
       } finally {
         inFlight = false;
         if (active) setLoading(false);
       }
     };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState !== "hidden") poll();
-    };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
     poll();
     const interval = window.setInterval(poll, 1000);
     return () => {
       active = false;
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.clearInterval(interval);
     };
-  }, [adapter, backend, refreshCheckpoint]);
+  }, [adapter, backend]);
 
   useEffect(() => {
     if (backend !== "python" || !adapter) return;
@@ -253,8 +231,6 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     setNotice("");
     try {
       const result = await adapter.discardPythonSessionCheckpoint();
-      setCheckpoint(null);
-      setCheckpointError("");
       await refresh();
       setNotice(result.discarded
         ? "Saved checkpoint discarded."
@@ -491,12 +467,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
         </div>
         <div className="checkpoint-card">
           <strong>Persistent checkpoint</strong>
-          {checkpointError ? <>
-            <p className="form-error" role="alert">{checkpointError}</p>
-            {!active && <div className="job-actions">
-              <button className="danger-button" type="button" onClick={discardCheckpoint} disabled={!!busy}>{busy === "discard_checkpoint" ? "Discarding checkpoint…" : "Discard unavailable checkpoint"}</button>
-            </div>}
-          </> : checkpoint?.available ? <>
+          {checkpoint?.available ? <>
             <p>{checkpoint.next_index.toLocaleString()} candidates completed · {checkpoint.phase} · {checkpoint.algorithm}</p>
             {!active && <div className="job-actions">
               <button className="refresh-button" type="button" onClick={() => runAction("resume_checkpoint", "Checkpoint resume started as a new Python session.")} disabled={!!busy}>{busy === "resume_checkpoint" ? "Resuming checkpoint…" : "Resume from checkpoint"}</button>

@@ -159,6 +159,8 @@
         target_count: targetCount,
         matched_count: matchedCount,
         matched_candidate: typeof job.matched_candidate === "string" ? job.matched_candidate : null,
+        mode: typeof job.mode === "string" ? job.mode : null,
+        workers: safeCount(job.workers) ? job.workers : null,
         error: typeof job.error === "string" ? job.error : null
       });
     }
@@ -384,8 +386,12 @@
         if (!["pause", "resume", "cancel"].includes(action)) throw new TypeError("unsupported job action");
         if (!jobs.capabilities[action]) throw new Error("This backend does not support v1 job " + action);
         if (typeof id !== "string" || !id) throw new TypeError("job id must be a non-empty string");
-        const payload = await request("/api/v1/jobs/" + encodeURIComponent(id) + "/" + action, "POST");
-        if (payload.id !== id || typeof payload.status !== "string") {
+        const payload = validateEnvelope(
+          await request("/api/v1/jobs/" + encodeURIComponent(id) + "/" + action, "POST")
+        );
+        if (payload.backend !== jobs.backend || typeof payload.id !== "string" ||
+            (payload.id !== id && !(jobs.backend === "python" && action === "resume")) ||
+            typeof payload.status !== "string") {
           throw new Error("HashCrypt job-control response has an invalid shape");
         }
         return normalizeJob(payload, jobs.backend);
@@ -399,6 +405,20 @@
           await request("/api/v1/jobs/" + encodeURIComponent(id) + "/checkpoint")
         );
         const payload = envelope.checkpoint;
+        if (envelope.backend === "python") {
+          if (!payload || typeof payload !== "object" ||
+              typeof payload.available !== "boolean" ||
+              (payload.available && (
+                payload.job_id !== id || typeof payload.phase !== "string" ||
+                typeof payload.algorithm !== "string" ||
+                !Number.isSafeInteger(payload.next_index) || payload.next_index < 0 ||
+                !Number.isSafeInteger(payload.total_candidates) ||
+                payload.total_candidates < payload.next_index
+              ))) {
+            throw new Error("HashCrypt Python checkpoint response has an invalid shape");
+          }
+          return Object.freeze({ ...payload });
+        }
         if (envelope.backend !== "rust" || !payload || typeof payload !== "object" ||
             payload.version !== 1 || typeof payload.algorithm !== "string" ||
             typeof payload.target !== "string" || !Number.isInteger(payload.next_index) ||
@@ -417,7 +437,7 @@
         const envelope = validateEnvelope(
           await request("/api/v1/jobs/" + encodeURIComponent(id) + "/checkpoint/discard", "POST")
         );
-        if (envelope.backend !== "rust" || envelope.id !== id ||
+        if (envelope.backend !== jobs.backend || envelope.id !== id ||
             typeof envelope.discarded !== "boolean") {
           throw new Error("HashCrypt checkpoint-discard response has an invalid shape");
         }
@@ -494,12 +514,14 @@
         };
         if (options.wordlist_id) body.wordlist_id = options.wordlist_id;
         if (options.salt) body.salt = options.salt;
-        const payload = await request("/api/v1/session/start", "POST", body);
+        const payload = await request("/api/v1/jobs", "POST", body);
         if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
-            payload.started !== true || !["queued", "running"].includes(payload.state)) {
-          throw new Error("HashCrypt Python session start response has an invalid shape");
+            payload.started !== true || typeof payload.id !== "string" ||
+            !["queued", "running"].includes(payload.status) ||
+            !Number.isSafeInteger(payload.total_candidates) || payload.total_candidates < 0) {
+          throw new Error("HashCrypt Python job-create response has an invalid shape");
         }
-        return Object.freeze({ ...payload });
+        return Object.freeze({ ...payload, state: payload.status });
       },
 
       async startPythonHashlistSession(options) {
@@ -528,7 +550,7 @@
             (!Array.isArray(options.rules) || !options.rules.every((rule) => typeof rule === "string"))) {
           throw new TypeError("rules must be an array of strings");
         }
-        const payload = await request("/api/v1/session/hashlist/start", "POST", {
+        const payload = await request("/api/v1/jobs/hashlist", "POST", {
           hashlist_wordlist_id: options.hashlist_wordlist_id,
           wordlist_id: options.wordlist_id,
           algorithm: options.algorithm || "",
@@ -537,68 +559,64 @@
           rules: options.rules || []
         });
         if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
-            payload.started !== true || !["queued", "running"].includes(payload.state) ||
+            payload.started !== true || typeof payload.id !== "string" ||
+            !["queued", "running"].includes(payload.status) ||
+            !Number.isSafeInteger(payload.total_candidates) || payload.total_candidates < 0 ||
             !Number.isInteger(payload.target_count) || payload.target_count < 1 ||
             !Array.isArray(payload.algorithms) ||
             !payload.algorithms.every((algorithm) => typeof algorithm === "string")) {
-          throw new Error("HashCrypt Python hashlist start response has an invalid shape");
+          throw new Error("HashCrypt Python hashlist job-create response has an invalid shape");
         }
-        return Object.freeze({ ...payload, algorithms: Object.freeze([...payload.algorithms]) });
+        return Object.freeze({ ...payload, state: payload.status, algorithms: Object.freeze([...payload.algorithms]) });
       },
 
       async getPythonSession() {
-        const payload = await request("/api/v1/session");
-        const session = payload && payload.session;
-        const validStatuses = ["idle", "queued", "running", "paused", "cancelling", "completed", "cancelled", "interrupted", "failed"];
-        const progress = session && session.progress;
-        const count = (value) => Number.isSafeInteger(value) && value >= 0;
-        const metric = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
-        if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
-            !session || !validStatuses.includes(session.status) ||
-            (session.algorithm !== null && session.algorithm !== undefined && typeof session.algorithm !== "string") ||
-            (session.mode !== null && session.mode !== undefined && typeof session.mode !== "string") ||
-            !progress || !count(progress.completed) || !count(progress.total) ||
-            progress.completed > progress.total ||
-            typeof progress.percent !== "number" || !Number.isFinite(progress.percent) ||
-            progress.percent < 0 || progress.percent > 100 ||
-            !count(session.attempts) || !metric(session.elapsed_seconds) ||
-            !metric(session.rate_per_second) ||
-            (session.eta_seconds !== null && !count(session.eta_seconds)) ||
-            (session.workers !== null && session.workers !== undefined &&
-              (!Number.isSafeInteger(session.workers) || session.workers < 1 || session.workers > 16)) ||
-            typeof session.found !== "boolean" ||
-            (session.error !== null && session.error !== undefined && typeof session.error !== "string") ||
-            (session.target_count !== undefined && !count(session.target_count)) ||
-            (session.match_count !== undefined && !count(session.match_count)) ||
-            (session.target_count !== undefined && session.match_count !== undefined &&
-              session.match_count > session.target_count)) {
-          throw new Error("HashCrypt Python session response has an invalid shape");
+        const jobs = await readCapabilities();
+        if (jobs.backend !== "python" || !jobs.capabilities.read) {
+          throw new Error("Python live session requires the Python Jobs API");
+        }
+        if (!Array.isArray(jobs.jobs) || jobs.jobs.length > 1) {
+          throw new Error("HashCrypt Python Jobs API returned an invalid singleton job list");
+        }
+        if (jobs.jobs.length === 0) {
+          return Object.freeze({
+            id: null, status: "idle", algorithm: null, mode: null,
+            progress: Object.freeze({ completed: 0, total: 0, percent: 0 }),
+            attempts: 0, elapsed_seconds: 0, rate_per_second: 0,
+            eta_seconds: null, workers: null, found: false,
+            target_count: 0, match_count: 0, error: null
+          });
+        }
+        const job = normalizeJob(jobs.jobs[0], "python");
+        if (!job.id || !["queued", "running", "paused", "cancelling", "completed", "cancelled", "interrupted", "failed"].includes(job.status) ||
+            !job.progress || !Number.isSafeInteger(job.progress.completed) ||
+            !Number.isSafeInteger(job.progress.total) ||
+            typeof job.progress.percent !== "number" ||
+            !Number.isSafeInteger(job.attempts) ||
+            typeof job.elapsed_seconds !== "number" ||
+            typeof job.rate_per_second !== "number") {
+          throw new Error("HashCrypt Python job snapshot has an invalid shape");
         }
         return Object.freeze({
-          ...session,
-          progress: Object.freeze({ ...session.progress })
+          id: job.id, status: job.status, algorithm: job.algorithm,
+          mode: job.mode, progress: job.progress, attempts: job.attempts,
+          elapsed_seconds: job.elapsed_seconds, rate_per_second: job.rate_per_second,
+          eta_seconds: job.eta_seconds, workers: job.workers,
+          found: job.matched === true, target_count: job.target_count ?? 0,
+          match_count: job.matched_count ?? 0, error: job.error
         });
       },
 
-      async getPythonSessionCheckpoint() {
-        const payload = await request("/api/v1/session/checkpoint");
-        const checkpoint = payload && payload.checkpoint;
-        if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
-            !checkpoint || typeof checkpoint.available !== "boolean" ||
-            (checkpoint.available && (!Number.isInteger(checkpoint.next_index) ||
-              typeof checkpoint.phase !== "string" || typeof checkpoint.algorithm !== "string"))) {
-          throw new Error("HashCrypt Python checkpoint response has an invalid shape");
-        }
-        return Object.freeze({ ...checkpoint });
+      async getPythonSessionCheckpoint(jobId) {
+        if (!jobId) return Object.freeze({ available: false });
+        return this.getJobCheckpoint(jobId);
       },
 
-      async discardPythonSessionCheckpoint() {
-        const payload = await request("/api/v1/session/checkpoint/discard", "POST");
-        if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
-            typeof payload.discarded !== "boolean") {
-          throw new Error("HashCrypt Python checkpoint discard response has an invalid shape");
+      async discardPythonSessionCheckpoint(jobId) {
+        if (typeof jobId !== "string" || !jobId) {
+          throw new TypeError("Python checkpoint discard requires a job ID");
         }
-        return Object.freeze({ discarded: payload.discarded });
+        return this.discardJobCheckpoint(jobId);
       },
 
       async estimatePythonSession(options) {
@@ -672,16 +690,15 @@
         });
       },
 
-      async controlPythonSession(action) {
-        const routes = {
-          pause: "/pause", resume: "/resume", stop: "/stop",
-          resume_checkpoint: "/resume-checkpoint"
+      async controlPythonSession(action, jobId) {
+        const actions = {
+          pause: "pause", resume: "resume", stop: "cancel", cancel: "cancel",
+          resume_checkpoint: "resume"
         };
-        if (!Object.prototype.hasOwnProperty.call(routes, action)) {
+        if (!Object.prototype.hasOwnProperty.call(actions, action)) {
           throw new TypeError("unsupported Python session action");
         }
-        await request(routes[action], "POST");
-        return this.getPythonSession();
+        return this.controlJob(jobId, actions[action]);
       },
 
       async getJobs() {

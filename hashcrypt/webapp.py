@@ -146,17 +146,10 @@ else:
                 "mtime_ns": getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9))}
 
     def _save_dashboard_checkpoint(config, phase, algorithm_index, candidate_index):
-        with _job_lock:
-            job_id = _job.get("id")
-            total_candidates = max(0, int(_job.get("total") or 0))
-            attempts = max(0, int(_job.get("attempts") or 0))
         payload = {
-            "job_id": job_id,
             "config": dict(config), "phase": phase,
             "algorithm_index": int(algorithm_index),
             "candidate_index": int(candidate_index),
-            "total_candidates": total_candidates,
-            "attempts": attempts,
             "wordlist_signature": _wordlist_signature(config.get("wordlist")),
         }
         # Serialize checkpoint writes with terminal-state transitions and discard.
@@ -1341,132 +1334,53 @@ else:
         return jsonify(api_version=1, algorithm=algorithm, digest=digest)
 
 
-    def _python_job_snapshot(snap, status_override=None, error_override=None):
-        """Build a secret-free normalized view of the single Python worker."""
-        raw_state = str(snap.get("state") or "idle").lower()
-        status_map = {
-            "idle": "idle", "starting": "queued", "running": "running",
-            "paused": "paused", "stopping": "cancelling", "done": "completed",
-            "aborted": "cancelled", "failed": "failed", "error": "failed",
-            "interrupted": "interrupted",
-        }
-        total = max(0, int(snap.get("total") or snap.get("total_candidates") or 0))
-        completed = max(0, int(snap.get("progress") or snap.get("candidate_index") or 0))
-        if raw_state == "done":
-            percent = 100.0
-        elif total:
-            percent = min(100.0, max(0.0, completed / total * 100.0))
-        else:
-            percent = 0.0
-        started_at = snap.get("started_at")
-        elapsed = snap.get("elapsed")
-        if isinstance(started_at, (int, float)) and raw_state in {
-            "starting", "running", "paused", "stopping",
-        }:
-            elapsed = max(0.0, time.time() - started_at)
-        if not isinstance(elapsed, (int, float)) or not math.isfinite(float(elapsed)):
-            elapsed = 0.0
-        rate = snap.get("rate")
-        if not isinstance(rate, (int, float)) or not math.isfinite(float(rate)) or rate < 0:
-            rate = 0.0
-        remaining = max(0, total - completed)
-        eta = (max(0, int(remaining / rate))
-               if raw_state in {"starting", "running"} and rate > 0 and remaining
-               else None)
-        attempts = snap.get("attempts")
-        if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < 0:
-            attempts = completed
-        target_count = max(0, int(snap.get("hashlist_targets") or
-                                  (1 if snap.get("hash") or snap.get("target") else 0)))
-        matched_count = snap.get("match_count")
-        if isinstance(matched_count, bool) or not isinstance(matched_count, int) or matched_count < 0:
-            matched_count = 1 if snap.get("found") and target_count == 1 else 0
-        matched_count = min(matched_count, target_count)
-        return {
-            "id": snap.get("id"),
-            "status": status_override or status_map.get(raw_state, "failed"),
-            "algorithm": snap.get("algorithm") or snap.get("algo") or "auto",
-            "mode": snap.get("mode") or snap.get("method"),
-            "progress": {
-                "completed": completed, "total": total, "percent": round(percent, 1),
-            },
-            "next_index": completed,
-            "total_candidates": total,
-            "attempts": attempts,
-            "elapsed_seconds": round(float(elapsed), 3),
-            "rate_per_second": round(float(rate), 2),
-            "eta_seconds": eta,
-            "matched": bool(snap.get("found")),
-            "target_count": target_count,
-            "matched_count": matched_count,
-            "workers": snap.get("workers") if isinstance(snap.get("workers"), int) else None,
-            "error": error_override or (snap.get("error") if isinstance(snap.get("error"), str) else None),
-        }
-
-
-    def _python_checkpoint_job_id(payload):
-        candidate = payload.get("job_id") if isinstance(payload, dict) else None
-        return candidate if isinstance(candidate, str) and re.fullmatch(r"[0-9a-f]{32}", candidate) else "python-checkpoint"
-
-
-    @app.route("/api/v1/jobs", methods=["GET"])
+    @app.route("/api/v1/jobs")
     def api_v1_jobs():
-        """List the one current Python job or its resumable checkpoint after restart."""
+        """Expose the Python dashboard's single live job in the shared read-only shape."""
         with _job_lock:
             snap = {k: v for k, v in _job.items()
                     if k not in (
                         "stop_event", "pause_event", "wordlist",
                         "checkpoint_config", "checkpoint_matches", "plaintext",
-                        "matches", "target", "hash",
                     )}
-            raw_state = str(_job.get("state") or "idle").lower()
-            live_job_id = _job.get("id")
-        jobs = []
-        if raw_state != "idle" and isinstance(live_job_id, str):
-            jobs = [_python_job_snapshot(snap)]
-        elif raw_state == "idle":
-            try:
-                saved = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
-            except checkpoint.CheckpointError:
-                app.logger.exception("Unable to read Python job checkpoint while listing jobs")
-                saved = None
-            if isinstance(saved, dict):
-                candidate_index = saved.get("candidate_index", 0)
-                if isinstance(candidate_index, bool) or not isinstance(candidate_index, int) or candidate_index < 0:
-                    candidate_index = 0
-                total_candidates = saved.get("total_candidates", candidate_index)
-                if isinstance(total_candidates, bool) or not isinstance(total_candidates, int) or total_candidates < candidate_index:
-                    total_candidates = candidate_index
-                config = saved.get("config") if isinstance(saved.get("config"), dict) else {}
-                jobs = [_python_job_snapshot({
-                    "id": _python_checkpoint_job_id(saved),
-                    "state": "interrupted",
-                    "algorithm": config.get("algo") or "mixed" if saved.get("mode") == "hashlist" else config.get("algo") or "auto",
-                    "mode": saved.get("mode") or saved.get("phase"),
-                    "progress": candidate_index,
-                    "total": total_candidates,
-                    "attempts": saved.get("attempts", candidate_index),
-                    "found": bool(saved.get("matches")),
-                    "hashlist_targets": len(saved.get("matches", [])) if saved.get("mode") == "hashlist" else 1,
-                }, status_override="interrupted")]
-        response = jsonify(
+        state = str(snap.get("state") or "idle").lower()
+        if state == "idle":
+            jobs = []
+        else:
+            status_map = {
+                "starting": "queued", "running": "running", "paused": "paused",
+                "stopping": "cancelled", "done": "completed", "aborted": "cancelled",
+                "failed": "failed", "error": "failed",
+            }
+            status = status_map.get(state, "failed")
+            total = max(0, int(snap.get("total") or 0))
+            completed = max(0, int(snap.get("progress") or 0))
+            percent = min(100.0, max(0.0, float(snap.get("percent") or 0.0)))
+            attempts = snap.get("attempts")
+            jobs = [{
+                "id": None,
+                "status": status,
+                "algorithm": snap.get("algorithm") or snap.get("algo"),
+                "progress": {"completed": completed, "total": total, "percent": percent},
+                "attempts": attempts if isinstance(attempts, int) and not isinstance(attempts, bool) else None,
+                "matched": bool(snap.get("found")) if "found" in snap else None,
+                "error": snap.get("error") if isinstance(snap.get("error"), str) else None,
+            }]
+        return jsonify(
             api_version=1,
             backend="python",
             capabilities={
                 "read": True,
-                "read_detail": True,
-                "create": True,
-                "pause": True,
-                "resume": True,
-                "cancel": True,
-                "checkpoint": True,
-                "discard_checkpoint": True,
+                "read_detail": False,
+                "create": False,
+                "pause": False,
+                "resume": False,
+                "cancel": False,
+                "checkpoint": False,
+                "discard_checkpoint": False,
             },
             jobs=jobs,
         )
-        response.cache_control.no_store = True
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        return response
 
 
     @app.route("/api/v1/identify", methods=["POST"])
@@ -1670,15 +1584,11 @@ else:
                     "dictionary candidates per run"
                 )), 400
 
-        job_id = (resume_payload or {}).get("job_id")
-        if not isinstance(job_id, str) or not re.fullmatch(r"[0-9a-f]{32}", job_id):
-            job_id = secrets.token_hex(16)
         with _job_lock:
             if _job.get("state") in ("starting", "running", "stopping", "paused"):
                 return jsonify(error="a crack job is already active — stop it first"), 409
             _job.clear()
             _job.update({
-                "id": job_id,
                 "state": "starting", "target": h, "hash": h,
                 "algorithm": algo_input or "auto",
                 "progress": 0, "total": 0, "percent": 0.0, "rate": 0.0,
@@ -1986,15 +1896,11 @@ else:
             "salt": salt, "salt_pos": salt_pos, "rules": rules,
             "legacy_salted": legacy_salted,
         }
-        job_id = (resume_payload or {}).get("job_id")
-        if not isinstance(job_id, str) or not re.fullmatch(r"[0-9a-f]{32}", job_id):
-            job_id = secrets.token_hex(16)
         with _job_lock:
             if _job.get("state") in ("starting", "running", "stopping", "paused"):
                 return jsonify(error="a crack job is already active — stop it first"), 409
             _job.clear()
             _job.update({
-                "id": job_id,
                 "state": "starting", "mode": "hashlist", "algorithm": algorithm_label,
                 "progress": start_index, "candidate_offset": start_index,
                 "total": len(words), "percent": 0.0, "rate": 0.0,
@@ -2024,12 +1930,9 @@ else:
                     if index < offset
                 ]
                 checkpoint.save_checkpoint(_CHECKPOINT_PATH, {
-                    "job_id": _job.get("id"),
                     "mode": "hashlist", "config": checkpoint_config,
                     "phase": "hashlist", "algorithm_index": 0,
                     "candidate_index": int(offset),
-                    "total_candidates": len(words),
-                    "attempts": int(offset),
                     "wordlist_signature": _wordlist_signature(wordlist_path),
                     "hashlist_signature": _wordlist_signature(hashlist_path),
                     "matches": saved_matches,
@@ -2343,7 +2246,6 @@ else:
             "api_version": 1,
             "backend": "python",
             "session": {
-                "id": snap.get("id"),
                 "status": status_map.get(raw_state, "failed"),
                 "algorithm": snap.get("algorithm") or snap.get("algo") or None,
                 "mode": snap.get("mode") or snap.get("method") or None,
@@ -2369,7 +2271,6 @@ else:
         return response
 
     @app.route("/api/v1/session/start", methods=["POST"])
-    @app.route("/api/v1/jobs", methods=["POST"])
     def api_v1_start_session():
         """Start a bounded single-target Python audit from trusted saved inputs."""
         payload = request.get_json(silent=True)
@@ -2448,13 +2349,7 @@ else:
             details = legacy_response.get_json(silent=True) or {}
             return jsonify(api_version=1, backend="python",
                            error=details.get("error", "Python session could not be started")), status_code
-        with _job_lock:
-            job_id = _job.get("id")
-            total_candidates = max(0, int(_job.get("total") or 0))
-        response = jsonify(
-            api_version=1, backend="python", started=True, id=job_id,
-            status="queued", state="queued", total_candidates=total_candidates,
-        )
+        response = jsonify(api_version=1, backend="python", started=True, state="queued")
         response.status_code = 202
         response.cache_control.no_store = True
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -2462,7 +2357,6 @@ else:
 
 
     @app.route("/api/v1/session/hashlist/start", methods=["POST"])
-    @app.route("/api/v1/jobs/hashlist", methods=["POST"])
     def api_v1_start_hashlist_session():
         """Start a bounded mixed-format Python hashlist audit from saved library inputs."""
         payload = request.get_json(silent=True)
@@ -2516,12 +2410,8 @@ else:
             return jsonify(api_version=1, backend="python",
                            error=details.get("error", "Python hashlist session could not be started")), status_code
         details = legacy_response.get_json(silent=True) or {}
-        with _job_lock:
-            job_id = _job.get("id")
-            total_candidates = max(0, int(_job.get("total") or 0))
         response = jsonify(
-            api_version=1, backend="python", started=True, id=job_id,
-            status="queued", state="queued", total_candidates=total_candidates,
+            api_version=1, backend="python", started=True, state="queued",
             target_count=details.get("target_count"),
             algorithms=details.get("algorithms", []),
         )
@@ -2532,8 +2422,7 @@ else:
 
 
     @app.route("/api/v1/session/checkpoint")
-    @app.route("/api/v1/jobs/<job_id>/checkpoint")
-    def api_v1_session_checkpoint(job_id=None):
+    def api_v1_session_checkpoint():
         """Expose only validated checkpoint metadata, never its stored configuration."""
         try:
             payload = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
@@ -2541,17 +2430,6 @@ else:
             app.logger.exception("Unable to read Python session checkpoint")
             return jsonify(api_version=1, backend="python",
                            error="saved checkpoint is unavailable"), 503
-        if job_id is not None:
-            with _job_lock:
-                current_id = _job.get("id")
-                current_state = str(_job.get("state") or "idle").lower()
-            saved_id = _python_checkpoint_job_id(payload) if isinstance(payload, dict) else None
-            if payload is None and current_id != job_id:
-                return jsonify(api_version=1, backend="python",
-                               error="Python job was not found"), 404
-            if payload is not None and saved_id != job_id and current_id != job_id:
-                return jsonify(api_version=1, backend="python",
-                               error="Python job checkpoint was not found"), 404
         if payload is None:
             result = {"available": False}
         elif payload.get("mode") == "hashlist":
@@ -2561,9 +2439,7 @@ else:
                                available=False, error=reason), 409
             result = {
                 "available": True, "phase": "hashlist",
-                "job_id": _python_checkpoint_job_id(payload),
                 "next_index": payload.get("candidate_index", 0),
-                "total_candidates": payload.get("total_candidates", payload.get("candidate_index", 0)),
                 "algorithm": payload.get("config", {}).get("algo") or "mixed",
             }
         else:
@@ -2573,9 +2449,7 @@ else:
                                available=False, error=reason), 409
             result = {
                 "available": True, "phase": payload.get("phase"),
-                "job_id": _python_checkpoint_job_id(payload),
                 "next_index": payload.get("candidate_index", 0),
-                "total_candidates": payload.get("total_candidates", payload.get("candidate_index", 0)),
                 "algorithm_index": payload.get("algorithm_index", 0),
                 "algorithm": payload.get("config", {}).get("algo") or "auto",
             }
@@ -2585,27 +2459,11 @@ else:
         return response
 
     @app.route("/api/v1/session/checkpoint/discard", methods=["POST"])
-    @app.route("/api/v1/jobs/<job_id>/checkpoint/discard", methods=["POST"])
-    def api_v1_session_checkpoint_discard(job_id=None):
+    def api_v1_session_checkpoint_discard():
         """Discard a saved Python checkpoint only while the session is idle."""
         with _checkpoint_lifecycle_lock:
             with _job_lock:
-                current_id = _job.get("id")
-                current_state = str(_job.get("state") or "idle").lower()
-                if job_id is not None and current_id != job_id:
-                    try:
-                        saved_for_id = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
-                    except checkpoint.CheckpointError:
-                        saved_for_id = None
-                    if saved_for_id is None or _python_checkpoint_job_id(saved_for_id) != job_id:
-                        return jsonify(api_version=1, backend="python",
-                                       error="Python job checkpoint was not found"), 404
-                if current_id == job_id and current_state in ("starting", "running", "stopping", "paused"):
-                    return jsonify(
-                        api_version=1, backend="python",
-                        error="cannot discard a checkpoint while an audit is active",
-                    ), 409
-                if job_id is None and current_state in ("starting", "running", "stopping", "paused"):
+                if _job.get("state") in ("starting", "running", "stopping", "paused"):
                     return jsonify(
                         api_version=1, backend="python",
                         error="cannot discard a checkpoint while an audit is active",
@@ -2618,117 +2476,7 @@ else:
                         api_version=1, backend="python",
                         error="saved checkpoint could not be discarded",
                     ), 503
-        response = jsonify(
-            api_version=1, backend="python", discarded=bool(discarded),
-            **({"id": job_id} if job_id is not None else {}),
-        )
-        response.cache_control.no_store = True
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        return response
-
-
-    @app.route("/api/v1/jobs/<job_id>", methods=["GET"])
-    def api_v1_job_detail(job_id):
-        """Read safe detail for the current Python job or a saved interrupted checkpoint."""
-        with _job_lock:
-            snap = {k: v for k, v in _job.items()
-                    if k not in (
-                        "stop_event", "pause_event", "wordlist",
-                        "checkpoint_config", "checkpoint_matches",
-                        "plaintext", "matches", "target", "hash",
-                    )}
-            current_id = _job.get("id")
-            current_state = str(_job.get("state") or "idle").lower()
-        if current_id == job_id and current_state != "idle":
-            result = _python_job_snapshot(snap)
-        else:
-            try:
-                saved = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
-            except checkpoint.CheckpointError:
-                app.logger.exception("Unable to load Python job checkpoint detail")
-                return jsonify(api_version=1, backend="python",
-                               error="saved checkpoint is unavailable"), 503
-            if not isinstance(saved, dict) or _python_checkpoint_job_id(saved) != job_id:
-                return jsonify(api_version=1, backend="python",
-                               error="Python job was not found"), 404
-            config = saved.get("config") if isinstance(saved.get("config"), dict) else {}
-            valid, reason = (
-                _valid_dashboard_hashlist_checkpoint(saved)
-                if saved.get("mode") == "hashlist"
-                else _valid_dashboard_checkpoint(saved)
-            )
-            candidate_index = saved.get("candidate_index", 0)
-            total_candidates = saved.get("total_candidates", candidate_index)
-            result = _python_job_snapshot({
-                "id": job_id, "state": "interrupted",
-                "algorithm": config.get("algo") or ("mixed" if saved.get("mode") == "hashlist" else "auto"),
-                "mode": saved.get("mode") or saved.get("phase"),
-                "progress": candidate_index if isinstance(candidate_index, int) and not isinstance(candidate_index, bool) else 0,
-                "total": total_candidates if isinstance(total_candidates, int) and not isinstance(total_candidates, bool) else 0,
-                "attempts": saved.get("attempts", candidate_index),
-                "error": None if valid else reason,
-            }, status_override="interrupted")
-        response = jsonify(api_version=1, backend="python", **result)
-        response.cache_control.no_store = True
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        return response
-
-
-    @app.route("/api/v1/jobs/<job_id>/<action>", methods=["POST"])
-    def api_v1_job_action(job_id, action):
-        """Control the singleton Python worker by its opaque job ID."""
-        if action not in {"pause", "resume", "cancel"}:
-            return jsonify(api_version=1, backend="python",
-                           error="unsupported job action"), 400
-        with _job_lock:
-            current_id = _job.get("id")
-            current_state = str(_job.get("state") or "idle").lower()
-        saved = None
-        if current_id != job_id:
-            try:
-                saved = checkpoint.load_checkpoint(_CHECKPOINT_PATH)
-            except checkpoint.CheckpointError:
-                app.logger.exception("Unable to load Python checkpoint for job action")
-                return jsonify(api_version=1, backend="python",
-                               error="saved checkpoint is unavailable"), 503
-            if not isinstance(saved, dict) or _python_checkpoint_job_id(saved) != job_id:
-                return jsonify(api_version=1, backend="python",
-                               error="Python job was not found"), 404
-
-        if action == "pause":
-            operation = pause()
-        elif action == "cancel":
-            if current_id != job_id or current_state not in ("starting", "running", "stopping", "paused"):
-                return jsonify(api_version=1, backend="python",
-                               error="Python job is not active"), 409
-            operation = stop()
-        else:
-            if current_id == job_id and current_state == "paused":
-                operation = resume()
-            elif current_id == job_id and current_state in ("starting", "running", "stopping"):
-                return jsonify(api_version=1, backend="python",
-                               error="Python job cannot be resumed in its current state"), 409
-            else:
-                operation = resume_checkpoint()
-
-        if isinstance(operation, tuple):
-            operation_response, status_code = operation
-        else:
-            operation_response = operation
-            status_code = operation_response.status_code
-        if status_code != 200:
-            details = operation_response.get_json(silent=True) or {}
-            return jsonify(api_version=1, backend="python",
-                           error=details.get("error", "Python job action failed")), status_code
-        with _job_lock:
-            updated = {k: v for k, v in _job.items()
-                       if k not in (
-                           "stop_event", "pause_event", "wordlist",
-                           "checkpoint_config", "checkpoint_matches",
-                           "plaintext", "matches", "target", "hash",
-                       )}
-        result = _python_job_snapshot(updated)
-        response = jsonify(api_version=1, backend="python", **result)
+        response = jsonify(api_version=1, backend="python", discarded=bool(discarded))
         response.cache_control.no_store = True
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
