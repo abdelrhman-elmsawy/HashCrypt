@@ -979,12 +979,39 @@ test("runs a bounded Rust digest benchmark and excludes salted formats", async (
   await expect(benchmark.getByText("9,600 H/s")).toBeVisible();
 });
 
-test("shows backend capabilities without enabling job actions", async ({ page }) => {
+test("describes Rust job API capabilities accurately", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
-  await expect(page.getByText("read detail")).toBeVisible();
-  await expect(page.getByText("Read-only integration")).toBeVisible();
-  await expect(page.getByText(/No job actions are triggered/)).toBeVisible();
+  const capabilities = page.getByRole("heading", { name: "Job API capabilities" });
+  await expect(capabilities).toBeVisible();
+  await expect(page.getByText("Supported job lifecycle operations are managed in the Audit Jobs workspace.")).toBeVisible();
+  await expect(page.getByText("Not exposed by this API")).toHaveCount(0);
+});
+
+test("explains Python Jobs API is read-only without hiding Python audit controls", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      capabilities: {
+        read: true, read_detail: false, create: false, pause: false,
+        resume: false, cancel: false, checkpoint: false, discard_checkpoint: false
+      },
+      jobs: []
+    })
+  }));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Job API capabilities" })).toBeVisible();
+  await expect(page.getByText("Not exposed by this API")).toHaveCount(7);
+  await expect(page.getByText("This overview uses Python's read-only Jobs API for snapshots. Python audit controls (start, pause, resume, stop, and checkpoint management) are available separately in Python Live Session.")).toBeVisible();
+  const session = page.locator(".python-session-panel");
+  await expect(session.getByRole("heading", { name: "Python live session" })).toBeVisible();
+  await expect(session.getByRole("button", { name: "Start Python audit" })).toBeVisible();
 });
 
 test("shows a clear connection error when the backend is unavailable", async ({ page }) => {
@@ -1000,7 +1027,7 @@ test("keeps the dashboard usable on a mobile viewport", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".mobile-brand")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Backend capabilities" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Job API capabilities" })).toBeVisible();
 
   for (const width of [320, 390, 640, 768]) {
     await page.setViewportSize({ width, height: 844 });
