@@ -528,7 +528,14 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
         </div>
         <div className="checkpoint-card">
           <strong>Persistent checkpoint</strong>
-          {checkpoint?.available ? <>
+          {checkpointError ? <>
+            <p className="form-error" role="alert">{checkpointError}</p>
+            {!active && session?.id && <div className="job-actions">
+              <button className="danger-button" type="button" onClick={discardCheckpoint} disabled={!!busy}>
+                {busy === "discard_checkpoint" ? "Discarding unavailable checkpoint…" : "Discard unavailable checkpoint"}
+              </button>
+            </div>}
+          </> : checkpoint?.available ? <>
             <p>{checkpoint.next_index.toLocaleString()} candidates completed · {checkpoint.phase} · {checkpoint.algorithm}</p>
             {!active && <div className="job-actions">
               <button className="refresh-button" type="button" onClick={() => runAction("resume", "Python job resumed from its server-side checkpoint.")} disabled={!!busy}>{busy === "resume" ? "Resuming checkpoint…" : "Resume from checkpoint"}</button>

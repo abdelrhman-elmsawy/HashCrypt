@@ -612,32 +612,40 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
     status: 200, contentType: "application/json",
     body: JSON.stringify({ ...formats, backend: "python" })
   }));
-  await page.route("**/api/v1/jobs", (route) => route.fulfill({
-    status: 200, contentType: "application/json",
-    body: JSON.stringify({
-      api_version: 1, backend: "python",
-      capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
-      jobs: []
-    })
-  }));
+  const pythonCapabilities = {
+    read: true, read_detail: true, create: true, pause: true,
+    resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
+  };
+  const pythonJobId = "c".repeat(32);
   let sessionStatus = "idle";
-  const sessionPayload = () => ({
-    api_version: 1, backend: "python",
-    session: {
-      status: sessionStatus, algorithm: sessionStatus === "idle" ? null : "sha256",
-      mode: sessionStatus === "idle" ? null : "dictionary",
-      progress: { completed: 0, total: 2, percent: 0 }, attempts: 0,
-      elapsed_seconds: 0, rate_per_second: 0, eta_seconds: null,
-      workers: 1, found: false, error: null
-    }
+  const pythonJob = () => ({
+    id: pythonJobId, status: sessionStatus, algorithm: "sha256", mode: "dictionary",
+    progress: { completed: 0, total: 6, percent: 0 }, next_index: 0,
+    total_candidates: 6, attempts: 0, elapsed_seconds: 0,
+    rate_per_second: 0, eta_seconds: null, workers: 2,
+    matched: false, target_count: 1, matched_count: 0, error: null
   });
-  await page.route("**/api/v1/session", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify(sessionPayload())
-  }));
-  await page.route("**/api/v1/session/checkpoint", (route) => route.fulfill({
-    status: 200, contentType: "application/json",
-    body: JSON.stringify({ api_version: 1, backend: "python", checkpoint: { available: false } })
-  }));
+  await page.route("**/api/v1/jobs", async (route) => {
+    if (route.request().method() === "POST") {
+      submittedSessionPayload = route.request().postDataJSON();
+      sessionStatus = "running";
+      await route.fulfill({
+        status: 202, contentType: "application/json",
+        body: JSON.stringify({
+          api_version: 1, backend: "python", started: true,
+          id: pythonJobId, status: "queued", state: "queued", total_candidates: 6
+        })
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        api_version: 1, backend: "python", capabilities: pythonCapabilities,
+        jobs: sessionStatus === "idle" ? [] : [pythonJob()]
+      })
+    });
+  });
   await page.route("**/api/v1/wordlists", (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({
@@ -645,16 +653,10 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
       wordlists: [{ id: "0123456789abcdef0123456789abcdef", name: "team.txt", bytes: 11, entries: 2 }]
     })
   }));
-  let submittedSessionPayload = null;
-  await page.route("**/api/v1/session/start", async (route) => {
-    expect(route.request().method()).toBe("POST");
-    submittedSessionPayload = route.request().postDataJSON();
-    sessionStatus = "running";
-    await route.fulfill({
-      status: 202, contentType: "application/json",
-      body: JSON.stringify({ api_version: 1, backend: "python", started: true, state: "queued" })
-    });
-  });
+  await page.route("**/api/v1/jobs/" + pythonJobId + "/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", checkpoint: { available: false } })
+  }));
   await page.goto("/");
   const panel = page.locator(".python-session-panel");
   await panel.getByLabel("Target hash").fill("a".repeat(32));
@@ -669,6 +671,7 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
   await expect(panel.getByLabel("Maximum length")).toHaveValue("2");
   await expect(panel.getByText("6 candidates", { exact: true })).toBeVisible();
   await panel.getByRole("button", { name: "Start Python audit" }).click();
+  await expect(panel.getByText("Python audit session started.")).toBeVisible();
   expect(submittedSessionPayload).toEqual({
     hash: "a".repeat(32), algorithm: "sha256", charset: "ab",
     threads: 2, min_length: 1, max_length: 2,
@@ -984,7 +987,8 @@ test("describes Rust job API capabilities accurately", async ({ page }) => {
   await page.goto("/");
   const capabilities = page.getByRole("heading", { name: "Job API capabilities" });
   await expect(capabilities).toBeVisible();
-  await expect(page.getByText("Supported job lifecycle operations are managed in the Audit Jobs workspace.")).toBeVisible();
+  await expect(page.getByText(/Rust exposes asynchronous multi-job lifecycle operations/)).toBeVisible();
+  await expect(page.getByText(/managed in the Audit Jobs workspace/)).toBeVisible();
   await expect(page.getByText("Not exposed by this API")).toHaveCount(0);
 });
 
@@ -1150,12 +1154,11 @@ test("supports keyboard-operable mobile navigation and Escape dismissal", async 
 });
 
 
-test("respects Python read-only job capabilities and missing job identifiers", async ({ page }) => {
+test("keeps the legacy Python session bridge when the Jobs API is list-only", async ({ page }) => {
+  await mockApi(page);
   await page.route("**/api/v1/formats", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ api_version: 1, backend: "python", formats: [
-      { name: "sha256", label: "SHA-256", family: "sha2", mode: "digest", supports_hashing: true, candidate_search: true, supports_hashlist: true }
-    ] })
+    body: JSON.stringify({ ...formats, backend: "python" })
   }));
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
@@ -1165,10 +1168,26 @@ test("respects Python read-only job capabilities and missing job identifiers", a
       jobs: [{ id: null, status: "running", algorithm: "sha256", progress: { completed: 3, total: 8, percent: 37.5 }, attempts: 3, matched: false, error: null }]
     })
   }));
+  await page.route("**/api/v1/session", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      session: {
+        status: "running", algorithm: "sha256", mode: "dictionary",
+        progress: { completed: 3, total: 8, percent: 37.5 }, attempts: 3,
+        elapsed_seconds: 2, rate_per_second: 1, eta_seconds: 5,
+        workers: 1, found: false, error: null
+      }
+    })
+  }));
   await page.goto("/");
   await expect(page.getByText("Connected · python")).toBeVisible();
-  await expect(page.locator(".jobs-workspace").getByText("3 / 8 candidates")).toBeVisible();
-  await expect(page.getByText("Not exposed by this API").first()).toBeVisible();
+  await expect(page.getByText("This older Python API exposes read-only Job snapshots. Python Live Session remains available through compatibility session endpoints until the backend is upgraded.")).toBeVisible();
+  const session = page.locator(".python-session-panel");
+  await expect(session.getByRole("heading", { name: "Python live session" })).toBeVisible();
+  await expect(session.getByText("No stable job ID from this backend")).toBeVisible();
+  await expect(session.getByText("3 / 8 (37.5%)")).toBeVisible();
+  await expect(page.locator(".jobs-workspace")).toHaveCount(0);
 });
 
 
@@ -1430,11 +1449,11 @@ test("loads a job detail and pauses it only when the backend allows it", async (
   await mockApi(page);
   await page.route("**/api/v1/jobs/job-demo-001", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ id: "job-demo-001", status: "running", algorithm: "sha256", next_index: 25, total_candidates: 100, attempts: 25, matched: false, matched_candidate: null, elapsed_seconds: 4.5, rate_per_second: 2, eta_seconds: 38, error: null })
+    body: JSON.stringify({ api_version: 1, backend: "rust", id: "job-demo-001", status: "running", algorithm: "sha256", next_index: 25, total_candidates: 100, attempts: 25, matched: false, matched_candidate: null, elapsed_seconds: 4.5, rate_per_second: 2, eta_seconds: 38, error: null })
   }));
   await page.route("**/api/v1/jobs/job-demo-001/pause", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ id: "job-demo-001", status: "paused", algorithm: "sha256", next_index: 25, total_candidates: 100, attempts: 25, matched: false, matched_candidate: null, elapsed_seconds: 4.5, rate_per_second: 2, eta_seconds: null, error: null })
+    body: JSON.stringify({ api_version: 1, backend: "rust", id: "job-demo-001", status: "paused", algorithm: "sha256", next_index: 25, total_candidates: 100, attempts: 25, matched: false, matched_candidate: null, elapsed_seconds: 4.5, rate_per_second: 2, eta_seconds: null, error: null })
   }));
   await page.goto("/");
   await page.getByRole("button", { name: /sha256.*job-demo-001/ }).click();
@@ -1470,22 +1489,46 @@ test("automatically refreshes selected live job progress and estimates speed and
   expect(detailReads).toBeGreaterThanOrEqual(3);
 });
 
-test("shows Python job capabilities without exposing create controls", async ({ page }) => {
+test("keeps lifecycle controls on the compatibility Python session for older servers", async ({ page }) => {
+  await mockApi(page);
   await page.route("**/api/v1/formats", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ api_version: 1, backend: "python", formats: formats.formats })
+    body: JSON.stringify({ ...formats, backend: "python" })
   }));
   await page.route("**/api/v1/jobs", (route) => route.fulfill({
     status: 200, contentType: "application/json",
-    body: JSON.stringify({ api_version: 1, backend: "python",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
       capabilities: { read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false },
-      jobs: [{ id: null, status: "running", algorithm: "sha256", progress: { completed: 1, total: 4, percent: 25 }, attempts: 1, matched: false, error: null }]
+      jobs: []
     })
   }));
+  let status = "running";
+  const sessionPayload = () => ({
+    api_version: 1, backend: "python",
+    session: {
+      status, algorithm: "sha256", mode: "dictionary",
+      progress: { completed: 1, total: 4, percent: 25 }, attempts: 1,
+      elapsed_seconds: 1, rate_per_second: 1, eta_seconds: 3,
+      workers: 1, found: false, error: null
+    }
+  });
+  await page.route("**/api/v1/session", (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(sessionPayload())
+  }));
+  await page.route("**/pause", (route) => {
+    status = "paused";
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+  });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Audit Jobs", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Create an audit job" })).toHaveCount(0);
-  await expect(page.getByText("No stable job ID from this backend")).toBeVisible();
+  const session = page.locator(".python-session-panel");
+  await expect(session.getByRole("heading", { name: "Python live session" })).toBeVisible();
+  await expect(session.getByText("No stable job ID from this backend")).toBeVisible();
+  await expect(session.getByRole("button", { name: "Pause" })).toBeVisible();
+  await expect(page.locator(".jobs-workspace")).toHaveCount(0);
+  await session.getByRole("button", { name: "Pause" }).click();
+  await expect(session.getByText("paused", { exact: true })).toBeVisible();
+  await expect(session.getByRole("status")).toContainText("Python job paused.");
 });
 
 
