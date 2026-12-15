@@ -447,19 +447,24 @@ test("job lists normalize Python single-job and Rust persisted-job snapshots", a
     fetchImpl: fakeFetch({
       api_version: 1, backend: "python",
       capabilities: {
-        read: true, read_detail: false, create: false, pause: false,
-        resume: false, cancel: false, checkpoint: false, discard_checkpoint: false
+        read: true, read_detail: true, create: true, pause: true,
+        resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
       },
       jobs: [{
-        id: null, status: "running", algorithm: "sha256",
+        id: "a".repeat(32), status: "running", algorithm: "sha256", mode: "dictionary",
         progress: { completed: 3, total: 10, percent: 30 },
-        attempts: 3, matched: false, error: null
+        attempts: 3, matched: false, target_count: 1, matched_count: 0,
+        elapsed_seconds: 1.5, rate_per_second: 2, eta_seconds: 4, workers: 1, error: null
       }]
     })
   });
   const pythonJobs = await pythonAdapter.getJobs();
-  assert.equal(pythonJobs.jobs[0].id, null);
+  assert.equal(pythonJobs.capabilities.create, true);
+  assert.equal(pythonJobs.capabilities.read_detail, true);
+  assert.equal(pythonJobs.jobs[0].id, "a".repeat(32));
   assert.equal(pythonJobs.jobs[0].backend, "python");
+  assert.equal(pythonJobs.jobs[0].mode, "dictionary");
+  assert.equal(pythonJobs.jobs[0].workers, 1);
   assert.deepEqual(pythonJobs.jobs[0].progress, {
     completed: 3, total: 10, percent: 30
   });

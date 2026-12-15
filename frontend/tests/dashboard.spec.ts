@@ -988,7 +988,7 @@ test("describes Rust job API capabilities accurately", async ({ page }) => {
   await expect(page.getByText("Not exposed by this API")).toHaveCount(0);
 });
 
-test("explains Python Jobs API is read-only without hiding Python audit controls", async ({ page }) => {
+test("exposes the Python Jobs API lifecycle while retaining bounded Python session creation", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/formats", (route) => route.fulfill({
     status: 200, contentType: "application/json",
@@ -999,19 +999,97 @@ test("explains Python Jobs API is read-only without hiding Python audit controls
     body: JSON.stringify({
       api_version: 1, backend: "python",
       capabilities: {
-        read: true, read_detail: false, create: false, pause: false,
-        resume: false, cancel: false, checkpoint: false, discard_checkpoint: false
+        read: true, read_detail: true, create: true, pause: true,
+        resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
       },
       jobs: []
     })
   }));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Job API capabilities" })).toBeVisible();
-  await expect(page.getByText("Not exposed by this API")).toHaveCount(7);
-  await expect(page.getByText("This overview uses Python's read-only Jobs API for snapshots. Python audit controls (start, pause, resume, stop, and checkpoint management) are available separately in Python Live Session.")).toBeVisible();
+  await expect(page.getByText("Not exposed by this API")).toHaveCount(0);
+  await expect(page.getByText("Python exposes the versioned Jobs lifecycle for one current worker per process: create, list, detail, pause, resume, cancel, and server-owned checkpoint inspect/discard. Completed audit records remain in Audit History.")).toBeVisible();
   const session = page.locator(".python-session-panel");
   await expect(session.getByRole("heading", { name: "Python live session" })).toBeVisible();
   await expect(session.getByRole("button", { name: "Start Python audit" })).toBeVisible();
+  await expect(page.locator(".jobs-workspace")).toHaveCount(0);
+});
+
+test("keeps Python Live Session responsive when checkpoint validation fails", async ({ page }) => {
+  await mockApi(page);
+  const id = "d".repeat(32);
+  const capabilities = {
+    read: true, read_detail: true, create: true, pause: true,
+    resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
+  };
+  let jobReads = 0;
+  let checkpointReads = 0;
+  let detailsReads = 0;
+  let discarded = false;
+  const job = {
+    id, status: "interrupted", algorithm: "sha256", mode: "dictionary",
+    progress: { completed: 1, total: 2, percent: 50 }, attempts: 1,
+    matched: false, target_count: 1, matched_count: 0,
+    elapsed_seconds: 1, rate_per_second: 0, eta_seconds: null,
+    workers: 1, error: null
+  };
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => {
+    jobReads += 1;
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, backend: "python", capabilities, jobs: [job] })
+    });
+  });
+  await page.route("**/api/v1/jobs/" + id, (route) => {
+    detailsReads += 1;
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, backend: "python", ...job, next_index: 1, total_candidates: 2 })
+    });
+  });
+  await page.route("**/api/v1/jobs/" + id + "/checkpoint", (route) => {
+    checkpointReads += 1;
+    if (discarded) {
+      return route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({ api_version: 1, backend: "python", checkpoint: { available: false } })
+      });
+    }
+    return route.fulfill({
+      status: 409, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, backend: "python", error: "wordlist is missing or has changed since the checkpoint" })
+    });
+  });
+  await page.route("**/api/v1/jobs/" + id + "/checkpoint/discard", (route) => {
+    discarded = true;
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, backend: "python", id, discarded: true })
+    });
+  });
+  await page.goto("/");
+  const panel = page.locator(".python-session-panel");
+  const card = panel.locator(".checkpoint-card");
+  await expect(card).toContainText("wordlist is missing or has changed since the checkpoint");
+  await expect(panel.getByRole("button", { name: "Discard unavailable checkpoint" })).toBeVisible();
+  await expect(panel.getByText("1 / 2 (50.0%)")).toBeVisible();
+  await page.waitForTimeout(1250);
+  expect(jobReads).toBeGreaterThan(1);
+  expect(checkpointReads).toBe(1);
+
+  await panel.getByRole("button", { name: "Read job details" }).click();
+  await expect(panel.getByRole("status")).toContainText("Latest Python job details retrieved");
+  expect(detailsReads).toBe(1);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await panel.getByRole("button", { name: "Discard unavailable checkpoint" }).click();
+  await expect(card).toContainText("No validated checkpoint is currently available.");
+  await expect(card).not.toContainText("wordlist is missing or has changed");
+  await expect(panel.getByText("Saved checkpoint discarded.")).toBeVisible();
 });
 
 test("shows a clear connection error when the backend is unavailable", async ({ page }) => {
