@@ -4,6 +4,22 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
+## 2.5.5 — 2026-12-15
+
+### Fixed and reliability
+- Serialized Python dashboard checkpoint reads, writes, and deletion within the running process to prevent in-process read/write races.
+- Added bounded exponential retry for transient Windows file-sharing violations during atomic checkpoint replacement.
+- Preserved the last valid checkpoint if all replacement attempts fail and removed incomplete temporary files.
+- Kept checkpoint payload size/schema validation and recovered-plaintext exclusion unchanged.
+
+### Verification
+- Python self-tests: 841 passed / 0 failed on each supported version, Python 3.9–3.13.
+- Rust crate tests: 84 passed / 0 failed on Ubuntu and 83 passed / 0 failed on Windows.
+- Astro Chromium desktop/mobile suite: 158 passed.
+- Live Python/Rust browser integration: 43 passed, including Rust process-restart checkpoint recovery.
+- CodeQL passed for Python, Rust, JavaScript/TypeScript, and GitHub Actions.
+- Windows/Linux portable builds and clean-runner verification passed.
+
 ## 2.5.4 — 2026-12-15
 
 ### Dashboard and API

@@ -1,6 +1,6 @@
-# HashCrypt 2.5.4 — Portable Builds
+# HashCrypt 2.5.5 — Portable Builds
 
-HashCrypt 2.5.4 is an official stable maintenance release for Windows x64 and Linux x86_64. It completes the verified Astro dashboard workflow migration within the documented scope and strengthens live backend, hashlist, audit-history, and checkpoint reliability.
+HashCrypt 2.5.5 is an official stable maintenance release for Windows x64 and Linux x86_64. It hardens Python dashboard checkpoint persistence on Windows by serializing in-process checkpoint I/O and retrying transient file-sharing violations while preserving the last valid snapshot.
 
 ## Windows x64
 
@@ -25,7 +25,14 @@ chmod +x ./hashcrypt
 
 Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop the dashboard. The Linux binary is built on Ubuntu 22.04 and targets x86_64 systems with a compatible glibc.
 
-## What's updated in 2.5.4
+## What's updated in 2.5.5
+
+- Serialized checkpoint reads, writes, and deletion within the running Python process to prevent in-process read/write races.
+- Added bounded exponential retry for transient Windows `PermissionError` sharing violations during atomic checkpoint replacement.
+- Preserved the last good checkpoint when replacement ultimately fails and ensured temporary files are cleaned up.
+- Added regression coverage for transient Windows file locks and verified the Python checkpoint suite across Python 3.9–3.13.
+
+## Previous 2.5.4 improvements
 
 - Completed behavior-level Astro migration verification for all 30 in-scope dashboard workflows: 30 Verified, 0 Partial, and 1 CLI workflow requiring no UI migration. This is workflow parity, not a claim of pixel-identical screens or identical Python/Rust engine capabilities.
 - Added a dedicated Astro hashlist import flow with UTF-8, structure, duplicate, file-size, target-count, and candidate-limit validation before saved inputs are passed to the selected backend.
