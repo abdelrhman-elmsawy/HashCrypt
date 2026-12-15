@@ -9,10 +9,14 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
+import time
 from typing import Any
 
 SCHEMA_VERSION = 1
 MAX_CHECKPOINT_BYTES = 1024 * 1024
+_CHECKPOINT_IO_LOCK = threading.RLock()
+_REPLACE_RETRIES = 6
 
 
 class CheckpointError(ValueError):
@@ -23,7 +27,21 @@ def _reject_non_finite_constant(value: str) -> None:
     raise ValueError(f"non-finite JSON number is not allowed: {value}")
 
 
-def save_checkpoint(path: str, payload: dict[str, Any]) -> None:
+def _replace_checkpoint_with_retry(source: str, destination: str) -> None:
+    """Retry transient Windows sharing violations during atomic replacement."""
+    for attempt in range(_REPLACE_RETRIES + 1):
+        try:
+            os.replace(source, destination)
+            return
+        except PermissionError:
+            if attempt >= _REPLACE_RETRIES:
+                raise
+            # Windows scanners/readers may briefly hold the destination without
+            # delete sharing. A short bounded backoff preserves atomic writes.
+            time.sleep(min(0.025 * (2 ** attempt), 0.25))
+
+
+def _save_checkpoint(path: str, payload: dict[str, Any]) -> None:
     """Atomically persist a bounded, JSON-safe checkpoint payload."""
     if not isinstance(payload, dict):
         raise CheckpointError("checkpoint payload must be an object")
@@ -48,7 +66,7 @@ def save_checkpoint(path: str, payload: dict[str, Any]) -> None:
             stream.write(encoded)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        _replace_checkpoint_with_retry(temporary, path)
         if os.name == "posix":
             directory_fd = os.open(
                 directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0),
@@ -65,7 +83,13 @@ def save_checkpoint(path: str, payload: dict[str, Any]) -> None:
         raise
 
 
-def load_checkpoint(path: str) -> dict[str, Any] | None:
+def save_checkpoint(path: str, payload: dict[str, Any]) -> None:
+    """Serialize checkpoint writes with reads and clears in this process."""
+    with _CHECKPOINT_IO_LOCK:
+        _save_checkpoint(path, payload)
+
+
+def _load_checkpoint(path: str) -> dict[str, Any] | None:
     """Load a checkpoint, returning None when no checkpoint exists."""
     try:
         with open(path, "rb") as stream:
@@ -91,10 +115,22 @@ def load_checkpoint(path: str) -> dict[str, Any] | None:
     return payload
 
 
-def clear_checkpoint(path: str) -> bool:
+def load_checkpoint(path: str) -> dict[str, Any] | None:
+    """Load a checkpoint without racing an in-process atomic replacement."""
+    with _CHECKPOINT_IO_LOCK:
+        return _load_checkpoint(path)
+
+
+def _clear_checkpoint(path: str) -> bool:
     """Remove a checkpoint; return False if it does not exist."""
     try:
         os.unlink(path)
         return True
     except FileNotFoundError:
         return False
+
+
+def clear_checkpoint(path: str) -> bool:
+    """Remove a checkpoint without racing an in-process read or write."""
+    with _CHECKPOINT_IO_LOCK:
+        return _clear_checkpoint(path)

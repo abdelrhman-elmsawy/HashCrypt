@@ -4118,6 +4118,24 @@ def t_checkpoint_storage():
               save_checkpoint(path, payload) is None
               and load_checkpoint(path) == payload)
         original_replace = os.replace
+        replace_attempts = [0]
+
+        def transient_checkpoint_lock(source, destination):
+            replace_attempts[0] += 1
+            if replace_attempts[0] <= 2:
+                raise PermissionError("simulated transient Windows file-sharing lock")
+            return original_replace(source, destination)
+
+        os.replace = transient_checkpoint_lock
+        try:
+            save_checkpoint(path, {"retry": "succeeded"})
+            retry_result = load_checkpoint(path)
+        finally:
+            os.replace = original_replace
+        check("checkpoint retries transient Windows sharing violations",
+              replace_attempts[0] == 3 and retry_result == {"retry": "succeeded"})
+        save_checkpoint(path, payload)
+        original_replace = os.replace
         def failing_checkpoint_replace(source, destination):
             raise OSError("simulated atomic checkpoint replacement failure")
         os.replace = failing_checkpoint_replace
