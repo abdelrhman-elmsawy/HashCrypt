@@ -4483,6 +4483,8 @@ def t_webapp_checkpoint_api():
             webapp._job.clear()
             webapp._job.update(original_job if original_job else {"state": "idle"})
         checkpoint_store.clear_checkpoint(webapp._CHECKPOINT_PATH)
+        # Restore the fixture used by the legacy no-ID discard compatibility checks.
+        checkpoint_store.save_checkpoint(webapp._CHECKPOINT_PATH, payload)
         for active_state in ("starting", "running", "stopping", "paused"):
             with webapp._job_lock:
                 webapp._job.clear()
