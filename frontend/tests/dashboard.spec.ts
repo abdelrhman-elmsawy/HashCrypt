@@ -1014,6 +1014,85 @@ test("explains Python Jobs API is read-only without hiding Python audit controls
   await expect(session.getByRole("button", { name: "Start Python audit" })).toBeVisible();
 });
 
+test("keeps Python Live Session responsive when checkpoint validation fails", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      capabilities: {
+        read: true, read_detail: false, create: false, pause: false,
+        resume: false, cancel: false, checkpoint: false, discard_checkpoint: false
+      },
+      jobs: []
+    })
+  }));
+
+  let sessionReads = 0;
+  let checkpointReads = 0;
+  let checkpointDiscarded = false;
+  await page.route("**/api/v1/session", (route) => {
+    sessionReads += 1;
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, backend: "python", session: {
+        status: "idle", algorithm: null, mode: null,
+        progress: { completed: 0, total: 0, percent: 0 }, attempts: 0,
+        elapsed_seconds: 0, rate_per_second: 0, eta_seconds: null,
+        workers: null, found: false, error: null
+      } })
+    });
+  });
+  await page.route("**/api/v1/session/checkpoint", (route) => {
+    checkpointReads += 1;
+    if (checkpointDiscarded) {
+      return route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({ api_version: 1, backend: "python", checkpoint: { available: false } })
+      });
+    }
+    return route.fulfill({
+      status: 409, contentType: "application/json",
+      body: JSON.stringify({
+        api_version: 1, backend: "python", available: false,
+        error: "wordlist is missing or has changed since the checkpoint"
+      })
+    });
+  });
+  await page.route("**/api/v1/session/checkpoint/discard", (route) => {
+    expect(route.request().method()).toBe("POST");
+    checkpointDiscarded = true;
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ api_version: 1, backend: "python", discarded: true })
+    });
+  });
+
+  await page.goto("/");
+  const panel = page.locator(".python-session-panel");
+  const checkpointCard = panel.locator(".checkpoint-card");
+  await expect(checkpointCard).toContainText("wordlist is missing or has changed since the checkpoint");
+  await expect(panel.getByRole("button", { name: "Discard unavailable checkpoint" })).toBeVisible();
+  await expect(panel.getByText("0 / 0 (0.0%)")).toBeVisible();
+
+  await expect.poll(() => sessionReads, { timeout: 2500 }).toBeGreaterThan(1);
+  await page.waitForTimeout(250);
+  expect(checkpointReads).toBe(1);
+
+  await panel.getByRole("button", { name: "Refresh session" }).click();
+  await expect.poll(() => checkpointReads).toBe(2);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await panel.getByRole("button", { name: "Discard unavailable checkpoint" }).click();
+  await expect(checkpointCard).toContainText("No validated checkpoint is currently available.");
+  await expect(checkpointCard.getByText("wordlist is missing or has changed since the checkpoint")).toHaveCount(0);
+  await expect(panel.getByText("Saved checkpoint discarded.")).toBeVisible();
+});
+
 test("shows a clear connection error when the backend is unavailable", async ({ page }) => {
   await page.route("**/api/v1/**", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ api_version: 1, error: "Service unavailable" }) }));
   await page.goto("/");
