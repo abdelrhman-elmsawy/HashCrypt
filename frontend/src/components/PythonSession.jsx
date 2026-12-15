@@ -164,10 +164,6 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     let nextSession = null;
     try {
       nextSession = await adapter.getPythonSession();
-      if (nextSession.id) {
-        const detail = await adapter.getJob(nextSession.id);
-        nextSession = applyJobDetail(detail);
-      }
       setSession(nextSession);
       setError("");
     } catch (cause) {
