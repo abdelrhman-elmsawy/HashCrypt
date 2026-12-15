@@ -1950,7 +1950,7 @@ def t_webapp():
         with webapp._job_lock:
             webapp._job.clear()
             webapp._job.update({
-                "id": created_job_id, "state": "starting", "hash": form.get("hash"),
+                "id": created_job_id, "state": "running", "hash": form.get("hash"),
                 "algorithm": form.get("algo") or "auto", "mode": "bruteforce",
                 "progress": 0, "total": 4, "attempts": 0, "percent": 0.0,
                 "rate": 0.0, "workers": 1,
