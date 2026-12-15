@@ -2022,6 +2022,34 @@ def t_webapp():
     check("Python Jobs API rejects controls for unknown IDs",
           wrong_job_action.status_code == 404
           and wrong_job_action.get_json().get("api_version") == 1)
+
+    replacement_job_id = "d" * 32
+    replacement_pause_event = threading.Event()
+    replacement_stop_event = threading.Event()
+    with webapp._job_lock:
+        webapp._job.clear()
+        webapp._job.update({
+            "id": replacement_job_id, "state": "running",
+            "pause_event": replacement_pause_event, "stop_event": replacement_stop_event,
+        })
+    with webapp.app.test_request_context("/pause", method="POST"):
+        stale_pause_response = webapp.app.view_functions["pause"](expected_job_id=created_job_id)
+    with webapp.app.test_request_context("/stop", method="POST"):
+        stale_cancel_response = webapp.app.view_functions["stop"](expected_job_id=created_job_id)
+    with webapp._job_lock:
+        webapp._job["state"] = "paused"
+    with webapp.app.test_request_context("/resume", method="POST"):
+        stale_resume_response = webapp.app.view_functions["resume"](expected_job_id=created_job_id)
+    def _view_status(result):
+        return result[1] if isinstance(result, tuple) else result.status_code
+    check("Python lifecycle helpers re-check the job ID inside the state lock",
+          _view_status(stale_pause_response) == 404
+          and _view_status(stale_cancel_response) == 404
+          and _view_status(stale_resume_response) == 404
+          and webapp._job.get("id") == replacement_job_id
+          and webapp._job.get("state") == "paused"
+          and not replacement_pause_event.is_set()
+          and not replacement_stop_event.is_set())
     webapp._job.clear()
     webapp._job.update({"state": "idle"})
     v1_mutation = client.post("/api/v1/mutate", json={
