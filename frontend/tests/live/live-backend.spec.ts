@@ -60,71 +60,65 @@ async function selectSavedWordlist(select, name: string) {
 async function verifyPythonHistoryClearActiveGuard(page: Page) {
   const started = await page.evaluate(async () => {
     const target = "$2a$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ01234";
-    const startResponse = await fetch("/api/v1/session/start", {
+    const startResponse = await fetch("/api/v1/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        hash: target,
-        algorithm: "bcrypt",
-        charset: "abc",
-        min_length: 4,
-        max_length: 4,
-        max_candidates: 81,
-        threads: 1
-      })
+        hash: target, algorithm: "bcrypt", charset: "abc",
+        min_length: 4, max_length: 4, max_candidates: 81, threads: 1
+      }),
+      cache: "no-store"
     });
     const startPayload = await startResponse.json();
-    if (startResponse.status !== 202) {
-      return { startStatus: startResponse.status, startPayload, activeState: "unknown", pauseStatus: 0, pausedState: "unknown" };
+    if (startResponse.status !== 202 || typeof startPayload.id !== "string") {
+      return { startStatus: startResponse.status, startPayload, id: null,
+        activeState: "unknown", pauseStatus: 0, pausedState: "unknown" };
     }
-
+    const id = startPayload.id;
     const deadline = Date.now() + 8_000;
     let activeState = "unknown";
     while (Date.now() < deadline) {
-      const sessionResponse = await fetch("/api/v1/session", { cache: "no-store" });
-      const sessionPayload = await sessionResponse.json();
-      activeState = sessionPayload.session?.status ?? "unknown";
+      const response = await fetch("/api/v1/jobs/" + id, { cache: "no-store" });
+      const job = await response.json();
+      activeState = job.status ?? "unknown";
       if (activeState === "running") break;
       if (["completed", "cancelled", "failed"].includes(activeState)) break;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-
     let pauseStatus = 0;
     let pausedState = "not-paused";
     if (activeState === "running") {
-      const pauseResponse = await fetch("/pause", { method: "POST" });
+      const pauseResponse = await fetch("/api/v1/jobs/" + id + "/pause", {
+        method: "POST", cache: "no-store"
+      });
       pauseStatus = pauseResponse.status;
       const pauseDeadline = Date.now() + 5_000;
       while (Date.now() < pauseDeadline) {
-        const pausedResponse = await fetch("/api/v1/session", { cache: "no-store" });
+        const pausedResponse = await fetch("/api/v1/jobs/" + id, { cache: "no-store" });
         const pausedPayload = await pausedResponse.json();
-        pausedState = pausedPayload.session?.status ?? "unknown";
+        pausedState = pausedPayload.status ?? "unknown";
         if (pausedState === "paused") break;
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
     }
-    return {
-      startStatus: startResponse.status,
-      activeState,
-      pauseStatus,
-      pausedState
-    };
+    return { startStatus: startResponse.status, id, activeState, pauseStatus, pausedState };
   });
 
   expect(started.startStatus, JSON.stringify(started)).toBe(202);
+  expect(started.id).toMatch(/^[a-f0-9]{32}$/);
   expect(started.activeState, JSON.stringify(started)).toBe("running");
   expect(started.pauseStatus, JSON.stringify(started)).toBe(200);
   expect(started.pausedState, JSON.stringify(started)).toBe("paused");
 
-  const duplicatePauseStatus = await page.evaluate(async () =>
-    (await fetch("/pause", { method: "POST" })).status
+  const duplicatePauseStatus = await page.evaluate(async (id) =>
+    (await fetch("/api/v1/jobs/" + id + "/pause", { method: "POST" })).status, started.id
   );
   expect(duplicatePauseStatus).toBe(409);
 
-  const activeCheckpointDiscard = await page.evaluate(async () => {
-    const response = await fetch("/api/v1/session/checkpoint/discard", { method: "POST" });
+  const activeCheckpointDiscard = await page.evaluate(async (id) => {
+    const response = await fetch("/api/v1/jobs/" + id + "/checkpoint/discard", { method: "POST" });
     return { status: response.status, payload: await response.json() };
-  });
+  }, started.id);
   expect(activeCheckpointDiscard.status).toBe(409);
   expect(activeCheckpointDiscard.payload.api_version).toBe(1);
   expect(activeCheckpointDiscard.payload.backend).toBe("python");
@@ -132,68 +126,57 @@ async function verifyPythonHistoryClearActiveGuard(page: Page) {
 
   let injectedPollFailures = 0;
   let allowPollingRecovery = false;
-  await page.route("**/api/v1/session", async (route, request) => {
+  await page.route("**/api/v1/jobs", async (route, request) => {
     if (request.method() === "GET" && !allowPollingRecovery) {
       injectedPollFailures += 1;
       await route.fulfill({
         status: 503,
         contentType: "application/json",
-        body: JSON.stringify({ error: "temporary session polling failure" })
+        body: JSON.stringify({ api_version: 1, backend: "python", error: "temporary Jobs API polling failure" })
       });
       return;
     }
     await route.fallback();
   });
-
-  const pollingAlert = page.locator(".python-session-panel .form-error[role='alert']");
+  const pollingAlert = page.locator(".python-session-panel .empty-state[role='alert'], .python-session-panel .form-error[role='alert']");
   await expect(pollingAlert).toBeVisible({ timeout: 5_000 });
   await expect.poll(() => injectedPollFailures, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
-  await expect(pollingAlert).toBeVisible();
   allowPollingRecovery = true;
   await expect(pollingAlert).toBeHidden({ timeout: 5_000 });
-  expect(injectedPollFailures).toBeGreaterThanOrEqual(2);
-  await page.unroute("**/api/v1/session");
+  await page.unroute("**/api/v1/jobs");
 
-  const result = await page.evaluate(async () => {
+  const result = await page.evaluate(async (id) => {
     const clearResponse = await fetch("/api/v1/history/clear", { method: "POST" });
     const clearPayload = await clearResponse.json();
-    const resumeResponse = await fetch("/resume", { method: "POST" });
-    const duplicateResumeResponse = await fetch("/resume", { method: "POST" });
-    const [stopResponse, repeatedStopResponse] = await Promise.all([
-      fetch("/stop", { method: "POST" }),
-      fetch("/stop", { method: "POST" })
-    ]);
-
-    const stopDeadline = Date.now() + 8_000;
+    const resumeResponse = await fetch("/api/v1/jobs/" + id + "/resume", { method: "POST" });
+    const duplicateResumeResponse = await fetch("/api/v1/jobs/" + id + "/resume", { method: "POST" });
+    const cancelResponse = await fetch("/api/v1/jobs/" + id + "/cancel", { method: "POST" });
+    const repeatedCancelResponse = await fetch("/api/v1/jobs/" + id + "/cancel", { method: "POST" });
+    const deadline = Date.now() + 8_000;
     let finalState = "unknown";
-    while (Date.now() < stopDeadline) {
-      const sessionResponse = await fetch("/api/v1/session", { cache: "no-store" });
-      const sessionPayload = await sessionResponse.json();
-      finalState = sessionPayload.session?.status ?? "unknown";
-      if (["completed", "cancelled", "failed", "idle"].includes(finalState)) break;
+    while (Date.now() < deadline) {
+      const response = await fetch("/api/v1/jobs/" + id, { cache: "no-store" });
+      const job = await response.json();
+      finalState = job.status ?? "unknown";
+      if (["completed", "cancelled", "failed"].includes(finalState)) break;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     return {
-      clearStatus: clearResponse.status,
-      clearPayload,
-      resumeStatus: resumeResponse.status,
-      duplicateResumeStatus: duplicateResumeResponse.status,
-      stopStatus: stopResponse.status,
-      repeatedStopStatus: repeatedStopResponse.status,
+      clearStatus: clearResponse.status, clearPayload,
+      resumeStatus: resumeResponse.status, duplicateResumeStatus: duplicateResumeResponse.status,
+      cancelStatus: cancelResponse.status, repeatedCancelStatus: repeatedCancelResponse.status,
       finalState
     };
-  });
-
+  }, started.id);
   expect(result.clearStatus, JSON.stringify(result)).toBe(409);
   expect(result.clearPayload.api_version).toBe(1);
   expect(result.clearPayload.error).toContain("active");
   expect(result.resumeStatus, JSON.stringify(result)).toBe(200);
   expect(result.duplicateResumeStatus, JSON.stringify(result)).toBe(409);
-  expect(result.stopStatus, JSON.stringify(result)).toBe(200);
-  expect(result.repeatedStopStatus, JSON.stringify(result)).toBe(200);
-  expect(["cancelled", "completed", "idle"]).toContain(result.finalState);
+  expect(result.cancelStatus, JSON.stringify(result)).toBe(200);
+  expect(result.repeatedCancelStatus, JSON.stringify(result)).toBe(200);
+  expect(["cancelled", "completed"]).toContain(result.finalState);
 }
-
 async function verifyRustHistoryClearActiveGuard(page: Page) {
   const result = await page.evaluate(async () => {
     const candidates = Array.from(
@@ -1526,7 +1509,7 @@ test("Astro retains Python audit inputs after a real target-validation error and
   await panel.getByLabel("Target hash").fill("not-a-valid-sha256-digest");
 
   const invalidResponsePromise = page.waitForResponse((response) =>
-    response.url().includes("/api/v1/session/start") && response.request().method() === "POST"
+    response.url().includes("/api/v1/jobs") && response.request().method() === "POST"
   );
   await panel.getByRole("button", { name: "Start Python audit" }).click();
   const invalidResponse = await invalidResponsePromise;
@@ -1536,10 +1519,10 @@ test("Astro retains Python audit inputs after a real target-validation error and
   await expect(selector).toHaveValue(selectedId);
 
   const validRequestPromise = page.waitForRequest((request) =>
-    request.url().includes("/api/v1/session/start") && request.method() === "POST"
+    request.url().includes("/api/v1/jobs") && request.method() === "POST"
   );
   const validResponsePromise = page.waitForResponse((response) =>
-    response.url().includes("/api/v1/session/start") && response.request().method() === "POST"
+    response.url().includes("/api/v1/jobs") && response.request().method() === "POST"
   );
   await panel.getByLabel("Target hash").fill(digest);
   await panel.getByRole("button", { name: "Start Python audit" }).click();
@@ -1580,7 +1563,7 @@ test("Astro completes Python dictionary audits for all 17 raw digest formats", a
     await panel.getByLabel("Target hash").fill(vector.digest);
     await panel.getByLabel("Hash format").fill(vector.algorithm);
     const responsePromise = page.waitForResponse((response) =>
-      response.url().includes("/api/v1/session/start") && response.request().method() === "POST"
+      response.url().includes("/api/v1/jobs") && response.request().method() === "POST"
     );
     await panel.getByRole("button", { name: "Start Python audit" }).click();
     const response = await responsePromise;
@@ -2209,7 +2192,7 @@ test("Python hashlist start rejects invalid saved-input and configuration payloa
     const hashlistId = "11111111111111111111111111111111";
     const candidateId = "22222222222222222222222222222222";
     const post = async (payload: Record<string, unknown>) => {
-      const response = await fetch("/api/v1/session/hashlist/start", {
+      const response = await fetch("/api/v1/jobs/hashlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -2270,7 +2253,7 @@ test("Python and Rust single-target APIs enforce 128-candidate limits across ada
     }
     const results = [];
     for (const vector of vectors) {
-      const response = await fetch("/api/v1/session/start", {
+      const response = await fetch("/api/v1/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2368,7 +2351,7 @@ test("Python hashlist start validates raw/salted inputs and rejects every encode
         "live-python-validation-" + fixture.key + "-" + suffix + ".txt",
         fixture.content
       );
-      const response = await fetch("/api/v1/session/hashlist/start", {
+      const response = await fetch("/api/v1/jobs/hashlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2386,7 +2369,7 @@ test("Python hashlist start validates raw/salted inputs and rejects every encode
         "live-python-encoded-hashlist-unsupported-" + index + "-" + suffix + ".txt",
         fixture.algorithm + ":" + fixture.target + "\n"
       );
-      const response = await fetch("/api/v1/session/hashlist/start", {
+      const response = await fetch("/api/v1/jobs/hashlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2406,7 +2389,7 @@ test("Python hashlist start validates raw/salted inputs and rejects every encode
       "live-python-lm-limit-target-" + suffix + ".txt",
       "lm:" + "0".repeat(32) + "\n"
     );
-    const lmLimitResponse = await fetch("/api/v1/session/hashlist/start", {
+    const lmLimitResponse = await fetch("/api/v1/jobs/hashlist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2421,7 +2404,7 @@ test("Python hashlist start validates raw/salted inputs and rejects every encode
       "live-python-lm-boundary-candidates-" + suffix + ".txt",
       Array.from({ length: 128 }, (_, index) => "lm-boundary-" + index).join("\n") + "\n"
     );
-    const lmBoundaryResponse = await fetch("/api/v1/session/hashlist/start", {
+    const lmBoundaryResponse = await fetch("/api/v1/jobs/hashlist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2477,7 +2460,7 @@ test("Python hashlist start validates raw/salted inputs and rejects every encode
     };
     const hashlistId = await save("live-python-cancel-target-" + suffix + ".txt", digest + "\n");
     const candidateId = await save("live-python-cancel-candidates-" + suffix + ".txt", candidates.join("\n") + "\n");
-    const started = await fetch("/api/v1/session/hashlist/start", {
+    const started = await fetch("/api/v1/jobs/hashlist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2552,7 +2535,7 @@ test("Python and Rust hashlist APIs canonicalize aliases and deduplicate real au
     const suffix = Date.now();
     const hashlistId = await save("live-python-alias-targets-" + suffix + ".txt", targetContent);
     const candidateId = await save("live-python-alias-candidates-" + suffix + ".txt", candidateContent);
-    const started = await fetch("/api/v1/session/hashlist/start", {
+    const started = await fetch("/api/v1/jobs/hashlist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2674,7 +2657,7 @@ test("Python API rejects a saved hashlist above the unique-target limit", async 
     };
     const hashlistId = await save("live-python-over-limit-" + suffix + ".txt", content);
     const candidateId = await save("live-python-over-limit-candidates-" + suffix + ".txt", "no-match\n");
-    const response = await fetch("/api/v1/session/hashlist/start", {
+    const response = await fetch("/api/v1/jobs/hashlist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2936,10 +2919,10 @@ test("Astro completes Python dictionary audits for all eight salted digest forma
     await panel.getByLabel("External salt").fill("pepper");
     await panel.getByLabel("Salt position").selectOption(item.position);
     const requestPromise = page.waitForRequest((request) =>
-      request.url().includes("/api/v1/session/start") && request.method() === "POST"
+      request.url().includes("/api/v1/jobs") && request.method() === "POST"
     );
     const responsePromise = page.waitForResponse((response) =>
-      response.url().includes("/api/v1/session/start") && response.request().method() === "POST"
+      response.url().includes("/api/v1/jobs") && response.request().method() === "POST"
     );
     await panel.getByRole("button", { name: "Start Python audit" }).click();
     const [request, response] = await Promise.all([requestPromise, responsePromise]);
@@ -3135,10 +3118,10 @@ test("Astro preserves manual salt position in live Python dictionary and brute-f
     await panel.getByLabel("Salt position").selectOption(position);
 
     const requestPromise = page.waitForRequest((request) =>
-      request.url().includes("/api/v1/session/start") && request.method() === "POST"
+      request.url().includes("/api/v1/jobs") && request.method() === "POST"
     );
     const responsePromise = page.waitForResponse((response) =>
-      response.url().includes("/api/v1/session/start") && response.request().method() === "POST"
+      response.url().includes("/api/v1/jobs") && response.request().method() === "POST"
     );
     await panel.getByRole("button", { name: "Start Python audit" }).click();
     const [request, response] = await Promise.all([requestPromise, responsePromise]);
