@@ -41,6 +41,7 @@ function estimateBruteForce(charset, minLength, maxLength, budget) {
 export default function PythonSession({ adapter, backend, wordlistLibraryRevision = 0, preferredWordlistId = "", currentWordlist = null, onWordlistSaved, onLibraryChange }) {
   const [session, setSession] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
+  const [checkpointError, setCheckpointError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -66,6 +67,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   const [estimateError, setEstimateError] = useState("");
   const estimateRequest = useRef(0);
   const lastCheckpointRead = useRef(0);
+  const checkpointRequestInFlight = useRef(false);
   const wordlistRequest = useRef(0);
   const currentWordlistId = useRef("");
 
@@ -123,57 +125,97 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   }, [adapter, backend, startMode, startHash, startAlgorithm, startCharset,
       startMinLength, startMaxLength, startCandidateBudget]);
 
+  const refreshCheckpoint = useCallback(async (jobId, isCurrent = () => true) => {
+    if (!adapter || backend !== "python" || checkpointRequestInFlight.current) return;
+    if (!jobId) {
+      setCheckpoint({ available: false });
+      setCheckpointError("");
+      lastCheckpointRead.current = Date.now();
+      return;
+    }
+    checkpointRequestInFlight.current = true;
+    // Record the attempt before awaiting: rejected checkpoint reads must still be throttled.
+    lastCheckpointRead.current = Date.now();
+    try {
+      const nextCheckpoint = await adapter.getPythonSessionCheckpoint(jobId);
+      if (!isCurrent()) return;
+      setCheckpoint(nextCheckpoint);
+      setCheckpointError("");
+    } catch (cause) {
+      if (!isCurrent()) return;
+      setCheckpoint(null);
+      setCheckpointError(cause instanceof Error ? cause.message : "Python checkpoint is unavailable.");
+    } finally {
+      checkpointRequestInFlight.current = false;
+    }
+  }, [adapter, backend]);
+
+  const applyJobDetail = (detail) => ({
+    id: detail.id, status: detail.status, algorithm: detail.algorithm,
+    mode: detail.mode, progress: detail.progress, attempts: detail.attempts,
+    elapsed_seconds: detail.elapsed_seconds, rate_per_second: detail.rate_per_second,
+    eta_seconds: detail.eta_seconds, workers: detail.workers,
+    found: detail.matched === true, target_count: detail.target_count ?? 0,
+    match_count: detail.matched_count ?? 0, error: detail.error
+  });
+
   const refresh = useCallback(async () => {
     if (!adapter || backend !== "python") return;
+    let nextSession = null;
     try {
-      const [nextSession, nextCheckpoint] = await Promise.all([
-        adapter.getPythonSession(),
-        adapter.getPythonSessionCheckpoint()
-      ]);
+      nextSession = await adapter.getPythonSession();
+      if (nextSession.id) {
+        const detail = await adapter.getJob(nextSession.id);
+        nextSession = applyJobDetail(detail);
+      }
       setSession(nextSession);
-      setCheckpoint(nextCheckpoint);
-      lastCheckpointRead.current = Date.now();
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
     } finally {
+      await refreshCheckpoint(nextSession?.id);
       setLoading(false);
     }
-  }, [adapter, backend]);
+  }, [adapter, backend, refreshCheckpoint]);
 
   useEffect(() => {
     if (backend !== "python" || !adapter) return undefined;
     let active = true;
     let inFlight = false;
     const poll = async () => {
-      if (inFlight) return;
+      if (inFlight || document.visibilityState === "hidden") return;
       inFlight = true;
+      let nextSession = null;
       try {
-        const nextSession = await adapter.getPythonSession();
-        if (active) {
-          setSession(nextSession);
-          setError("");
+        try {
+          nextSession = await adapter.getPythonSession();
+          if (active) {
+            setSession(nextSession);
+            setError("");
+          }
+        } catch (cause) {
+          if (active) setError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
         }
-        const now = Date.now();
-        if (now - lastCheckpointRead.current >= 10000) {
-          const nextCheckpoint = await adapter.getPythonSessionCheckpoint();
-          lastCheckpointRead.current = now;
-          if (active) setCheckpoint(nextCheckpoint);
+        if (Date.now() - lastCheckpointRead.current >= 10000 && nextSession) {
+          await refreshCheckpoint(nextSession.id, () => active);
         }
-      } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
       } finally {
         inFlight = false;
         if (active) setLoading(false);
       }
     };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== "hidden") poll();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     poll();
     const interval = window.setInterval(poll, 1000);
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.clearInterval(interval);
     };
-  }, [adapter, backend]);
+  }, [adapter, backend, refreshCheckpoint]);
 
   useEffect(() => {
     if (backend !== "python" || !adapter) return;
@@ -210,15 +252,35 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   }, [wordlists, selectedWordlistId, selectedHashlistId, selectedHashlistWordlistId]);
 
   const runAction = async (action, label) => {
+    if (!session?.id) {
+      setError("Select a Python job before requesting a lifecycle action.");
+      return;
+    }
     setBusy(action);
     setError("");
     setNotice("");
     try {
-      await adapter.controlPythonSession(action);
+      await adapter.controlPythonSession(action, session.id);
       await refresh();
       setNotice(label);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Python session action failed.");
+      setError(cause instanceof Error ? cause.message : "Python job action failed.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const readJobDetails = async () => {
+    if (!session?.id) return;
+    setBusy("details");
+    setError("");
+    setNotice("");
+    try {
+      const detail = await adapter.getJob(session.id);
+      setSession(applyJobDetail(detail));
+      setNotice("Latest Python job details retrieved from the Jobs API.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Python job details are unavailable.");
     } finally {
       setBusy("");
     }
@@ -230,7 +292,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     setError("");
     setNotice("");
     try {
-      const result = await adapter.discardPythonSessionCheckpoint();
+      const result = await adapter.discardPythonSessionCheckpoint(session?.id);
       await refresh();
       setNotice(result.discarded
         ? "Saved checkpoint discarded."
@@ -364,7 +426,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
 
   return <section className="panel python-session-panel" aria-labelledby="python-session-heading">
     <div className="panel-head">
-      <div><h2 id="python-session-heading">Python live session</h2><p className="panel-subtitle">Legacy Flask audit session bridged into the Astro workspace</p></div>
+      <div><h2 id="python-session-heading">Python live session</h2><p className="panel-subtitle">Python Jobs API lifecycle · one active worker per process</p></div>
       <span className={"tag" + (status === "running" ? " success" : "")}>{status.replaceAll("_", " ")}</span>
     </div>
     <div className="panel-body">
@@ -445,6 +507,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           <progress max="100" value={progress.percent} aria-label="Python audit session progress">{progress.percent}%</progress>
         </div>
         <div className="python-session-metrics">
+          <div className="detail-pair"><span>Job ID</span><strong>{session?.id || "—"}</strong></div>
           <div className="detail-pair"><span>Algorithm</span><strong>{session?.algorithm || "—"}</strong></div>
           <div className="detail-pair"><span>Mode</span><strong>{session?.mode || "—"}</strong></div>
           <div className="detail-pair"><span>Speed</span><strong>{session ? Math.round(session.rate_per_second).toLocaleString() + " candidates/s" : "—"}</strong></div>
@@ -460,9 +523,10 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
         </div>
         {session?.error && <p className="form-error" role="alert">{session.error}</p>}
         <div className="job-actions">
-          {status === "running" && <button className="secondary-button" type="button" onClick={() => runAction("pause", "Python session paused.")} disabled={!!busy}>{busy === "pause" ? "Pausing…" : "Pause"}</button>}
-          {status === "paused" && <button className="refresh-button" type="button" onClick={() => runAction("resume", "Python session resumed.")} disabled={!!busy}>{busy === "resume" ? "Resuming…" : "Resume"}</button>}
-          {["queued", "running", "paused"].includes(status) && <button className="danger-button" type="button" onClick={() => runAction("stop", "Stop requested. The checkpoint will remain available when the backend saves it.")} disabled={!!busy}>{busy === "stop" ? "Stopping…" : "Stop"}</button>}
+          {status === "running" && <button className="secondary-button" type="button" onClick={() => runAction("pause", "Python job paused.")} disabled={!!busy}>{busy === "pause" ? "Pausing…" : "Pause"}</button>}
+          {status === "paused" && <button className="refresh-button" type="button" onClick={() => runAction("resume", "Python job resumed.")} disabled={!!busy}>{busy === "resume" ? "Resuming…" : "Resume"}</button>}
+          {["queued", "running", "paused", "cancelling"].includes(status) && <button className="danger-button" type="button" onClick={() => runAction("stop", "Cancel requested. The server will retain a validated checkpoint when one is available.")} disabled={!!busy}>{busy === "stop" ? "Cancelling…" : "Cancel"}</button>}
+          <button className="secondary-button" type="button" onClick={readJobDetails} disabled={!!busy || !session?.id}>{busy === "details" ? "Reading details…" : "Read job details"}</button>
           <button className="secondary-button" type="button" onClick={refresh} disabled={!!busy}>Refresh session</button>
         </div>
         <div className="checkpoint-card">
@@ -470,7 +534,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           {checkpoint?.available ? <>
             <p>{checkpoint.next_index.toLocaleString()} candidates completed · {checkpoint.phase} · {checkpoint.algorithm}</p>
             {!active && <div className="job-actions">
-              <button className="refresh-button" type="button" onClick={() => runAction("resume_checkpoint", "Checkpoint resume started as a new Python session.")} disabled={!!busy}>{busy === "resume_checkpoint" ? "Resuming checkpoint…" : "Resume from checkpoint"}</button>
+              <button className="refresh-button" type="button" onClick={() => runAction("resume", "Python job resumed from its server-side checkpoint.")} disabled={!!busy}>{busy === "resume" ? "Resuming checkpoint…" : "Resume from checkpoint"}</button>
               <button className="danger-button" type="button" onClick={discardCheckpoint} disabled={!!busy}>{busy === "discard_checkpoint" ? "Discarding checkpoint…" : "Discard checkpoint"}</button>
             </div>}
           </> : <p>No validated checkpoint is currently available.</p>}
