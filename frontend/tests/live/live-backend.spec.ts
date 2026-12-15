@@ -1352,7 +1352,7 @@ test("Astro completes a real Python audit using a saved backend wordlist", async
   await verifyEncryptedHistory(page, "dragon", "python");
 });
 
-test("Python live session pauses, resumes, cancels, and rejects stale controls", async ({ page }) => {
+test("Python Jobs API supports create, read, detail, pause, resume, cancel, checkpoint and discard", async ({ page }) => {
   test.setTimeout(60_000);
   await forwardApiToBackend(page, 5001, true);
   await page.goto("/");
@@ -1361,7 +1361,7 @@ test("Python live session pauses, resumes, cancels, and rejects stale controls",
   const salt = "hashcrypt-lifecycle-salt";
   const target = "$pbkdf2-sha256$1000000$" + Buffer.from(salt).toString("base64") + "$" + pbkdf2Sync("outside-the-candidate-space", salt, 1_000_000, 32, "sha256").toString("base64");
   const started = await page.evaluate(async ({ target }) => {
-    const response = await fetch("/api/v1/session/start", {
+    const response = await fetch("/api/v1/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1378,6 +1378,32 @@ test("Python live session pauses, resumes, cancels, and rejects stale controls",
     return { status: response.status, data: await response.json() };
   }, { target });
   expect(started.status, JSON.stringify(started)).toBe(202);
+  expect(started.data.id).toMatch(/^[a-f0-9]{32}$/);
+  expect(started.data.status).toBe("queued");
+  const jobId = started.data.id;
+
+  const list = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/jobs", { cache: "no-store" });
+    return { status: response.status, data: await response.json() };
+  });
+  expect(list.status).toBe(200);
+  expect(list.data.capabilities).toEqual({
+    read: true, read_detail: true, create: true, pause: true,
+    resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
+  });
+  expect(list.data.jobs).toHaveLength(1);
+  expect(list.data.jobs[0].id).toBe(jobId);
+
+  const detail = await page.evaluate(async (id) => {
+    const response = await fetch("/api/v1/jobs/" + id, { cache: "no-store" });
+    return { status: response.status, data: await response.json() };
+  }, jobId);
+  expect(detail.status).toBe(200);
+  expect(detail.data.id).toBe(jobId);
+  expect(detail.data.status).toMatch(/queued|running/);
+  expect(detail.data).not.toHaveProperty("target");
+  expect(detail.data).not.toHaveProperty("hash");
+  expect(detail.data).not.toHaveProperty("matches");
 
   const panel = page.locator(".python-session-panel");
   const status = panel.locator(".panel-head .tag");
@@ -1387,29 +1413,67 @@ test("Python live session pauses, resumes, cancels, and rejects stale controls",
   await expect(status).toHaveText("paused", { timeout: 12_000 });
   await expect(panel.getByRole("button", { name: "Resume" })).toBeVisible();
 
+  const pausedCheckpoint = await page.evaluate(async (id) => {
+    const response = await fetch("/api/v1/jobs/" + id + "/checkpoint", { cache: "no-store" });
+    return { status: response.status, data: await response.json() };
+  }, jobId);
+  expect(pausedCheckpoint.status).toBe(200);
+  expect(pausedCheckpoint.data.checkpoint.available).toBe(true);
+  expect(pausedCheckpoint.data.checkpoint.job_id).toBe(jobId);
+  expect(pausedCheckpoint.data).not.toHaveProperty("target");
+  expect(pausedCheckpoint.data).not.toHaveProperty("candidates");
+
+  const discardWhilePaused = await page.evaluate(async (id) => {
+    const response = await fetch("/api/v1/jobs/" + id + "/checkpoint/discard", {
+      method: "POST", cache: "no-store"
+    });
+    return response.status;
+  }, jobId);
+  expect(discardWhilePaused).toBe(409);
+
   await panel.getByRole("button", { name: "Resume" }).click();
   await expect(status).toHaveText("running", { timeout: 12_000 });
-  await expect(panel.getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Cancel" })).toBeVisible();
 
-  await panel.getByRole("button", { name: "Stop" }).click();
+  await panel.getByRole("button", { name: "Cancel" }).click();
   await expect(status).toHaveText("cancelled", { timeout: 12_000 });
 
-  const terminal = await page.evaluate(async () => {
-    const sessionResponse = await fetch("/api/v1/session", { cache: "no-store" });
-    const sessionPayload = await sessionResponse.json();
-    const stalePause = await fetch("/pause", { method: "POST", cache: "no-store" });
-    const staleResume = await fetch("/resume", { method: "POST", cache: "no-store" });
+  const terminal = await page.evaluate(async (id) => {
+    const [listResponse, detailResponse, checkpointResponse, stalePause, staleCancel] = await Promise.all([
+      fetch("/api/v1/jobs", { cache: "no-store" }),
+      fetch("/api/v1/jobs/" + id, { cache: "no-store" }),
+      fetch("/api/v1/jobs/" + id + "/checkpoint", { cache: "no-store" }),
+      fetch("/api/v1/jobs/" + id + "/pause", { method: "POST", cache: "no-store" }),
+      fetch("/api/v1/jobs/" + id + "/cancel", { method: "POST", cache: "no-store" })
+    ]);
     return {
-      session: sessionPayload.session,
-      stalePauseStatus: stalePause.status,
-      staleResumeStatus: staleResume.status
+      list: await listResponse.json(), detail: await detailResponse.json(),
+      checkpoint: await checkpointResponse.json(),
+      stalePauseStatus: stalePause.status, staleCancelStatus: staleCancel.status
     };
-  });
-
-  expect(terminal.session.status).toBe("cancelled");
-  expect(terminal.session.progress.completed).toBeLessThan(terminal.session.progress.total);
+  }, jobId);
+  expect(terminal.list.jobs[0].status).toBe("cancelled");
+  expect(terminal.detail.status).toBe("cancelled");
+  expect(terminal.checkpoint.checkpoint.available).toBe(true);
   expect(terminal.stalePauseStatus).toBe(409);
-  expect(terminal.staleResumeStatus).toBe(409);
+  expect(terminal.staleCancelStatus).toBe(409);
+
+  const discarded = await page.evaluate(async (id) => {
+    const response = await fetch("/api/v1/jobs/" + id + "/checkpoint/discard", {
+      method: "POST", cache: "no-store"
+    });
+    return { status: response.status, payload: await response.json() };
+  }, jobId);
+  expect(discarded.status).toBe(200);
+  expect(discarded.payload).toMatchObject({ api_version: 1, backend: "python", id: jobId, discarded: true });
+  const repeatedDiscard = await page.evaluate(async (id) => {
+    const response = await fetch("/api/v1/jobs/" + id + "/checkpoint/discard", {
+      method: "POST", cache: "no-store"
+    });
+    return { status: response.status, payload: await response.json() };
+  }, jobId);
+  expect(repeatedDiscard.status).toBe(200);
+  expect(repeatedDiscard.payload.discarded).toBe(false);
 });
 test("Astro completes a real Rust audit job through the live Axum API", async ({ page }) => {
   test.setTimeout(60_000);

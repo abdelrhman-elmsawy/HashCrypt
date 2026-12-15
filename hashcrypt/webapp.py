@@ -2698,8 +2698,14 @@ else:
                                error="Python job is not active"), 409
 
         if action == "pause":
+            if current_id != job_id or current_state != "running":
+                return jsonify(api_version=1, backend="python",
+                               error="Python job is not running"), 409
             operation = pause()
         elif action == "cancel":
+            if current_id != job_id or current_state not in ("starting", "running", "stopping", "paused"):
+                return jsonify(api_version=1, backend="python",
+                               error="Python job is not active"), 409
             operation = stop()
         elif current_id == job_id and current_state == "paused":
             operation = resume()
