@@ -2237,8 +2237,10 @@ else:
         return jsonify(ok=True)
 
     @app.route("/pause", methods=["POST"])
-    def pause():
+    def pause(expected_job_id=None):
         with _job_lock:
+            if expected_job_id is not None and _job.get("id") != expected_job_id:
+                return jsonify(error="Python job ID changed before pause"), 404
             if _job.get("state") != "running":
                 return jsonify(error="no running job to pause"), 409
             event = _job.get("pause_event")
@@ -2257,8 +2259,10 @@ else:
 
 
     @app.route("/resume", methods=["POST"])
-    def resume():
+    def resume(expected_job_id=None):
         with _job_lock:
+            if expected_job_id is not None and _job.get("id") != expected_job_id:
+                return jsonify(error="Python job ID changed before resume"), 404
             if _job.get("state") != "paused":
                 return jsonify(error="no paused job to resume"), 409
             event = _job.get("pause_event")
@@ -2270,8 +2274,15 @@ else:
 
 
     @app.route("/stop", methods=["POST"])
-    def stop():
+    def stop(expected_job_id=None):
         with _job_lock:
+            current_state = str(_job.get("state") or "idle").lower()
+            if expected_job_id is not None and _job.get("id") != expected_job_id:
+                return jsonify(error="Python job ID changed before cancel"), 404
+            if expected_job_id is not None and current_state not in (
+                "starting", "running", "stopping", "paused",
+            ):
+                return jsonify(error="Python job is not active"), 409
             ev = _job.get("stop_event")
             if ev is not None:
                 ev.set()
@@ -2706,14 +2717,14 @@ else:
             if current_id != job_id or current_state != "running":
                 return jsonify(api_version=1, backend="python",
                                error="Python job is not running"), 409
-            operation = pause()
+            operation = pause(job_id)
         elif action == "cancel":
             if current_id != job_id or current_state not in ("starting", "running", "stopping", "paused"):
                 return jsonify(api_version=1, backend="python",
                                error="Python job is not active"), 409
-            operation = stop()
+            operation = stop(job_id)
         elif current_id == job_id and current_state == "paused":
-            operation = resume()
+            operation = resume(job_id)
         elif current_id == job_id and current_state in ("starting", "running", "stopping"):
             return jsonify(api_version=1, backend="python",
                            error="Python job cannot be resumed in its current state"), 409
