@@ -13,6 +13,8 @@
     const historyUnlockTokens = new Map();
 
     const MAX_PYTHON_HASH_TARGET_CHARS = 16384;
+    // Compatibility bridge for Python releases whose v1 Jobs endpoint only exposed list snapshots.
+    const LEGACY_PYTHON_SESSION_ID = "python-legacy-session";
 
     function validatePythonHashTarget(value) {
       if (typeof value !== "string") {
@@ -464,6 +466,9 @@
         const jobs = await readCapabilities();
         if (!jobs.capabilities.resume) throw new Error("This backend does not support v1 job resume");
         if (jobs.backend === "python") {
+          if (checkpoint && checkpoint.job_id === LEGACY_PYTHON_SESSION_ID) {
+            return this.controlPythonSession("resume_checkpoint", LEGACY_PYTHON_SESSION_ID);
+          }
           if (!checkpoint || typeof checkpoint.job_id !== "string" ||
               !/^[a-f0-9]{32}$/.test(checkpoint.job_id)) {
             throw new TypeError("Python resume requires the saved checkpoint's job ID");
@@ -537,6 +542,18 @@
         };
         if (options.wordlist_id) body.wordlist_id = options.wordlist_id;
         if (options.salt) body.salt = options.salt;
+        const currentApi = await readCapabilities();
+        if (currentApi.backend === "python" && !currentApi.capabilities.create) {
+          const legacy = await request("/api/v1/session/start", "POST", body);
+          if (!legacy || legacy.api_version !== 1 || legacy.backend !== "python" ||
+              legacy.started !== true || !["queued", "running"].includes(legacy.state)) {
+            throw new Error("HashCrypt legacy Python session start response has an invalid shape");
+          }
+          return Object.freeze({
+            ...legacy, id: LEGACY_PYTHON_SESSION_ID, status: legacy.state,
+            total_candidates: 0, legacy: true
+          });
+        }
         const payload = await request("/api/v1/jobs", "POST", body);
         if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
             payload.started !== true || typeof payload.id !== "string" ||
@@ -573,14 +590,31 @@
             (!Array.isArray(options.rules) || !options.rules.every((rule) => typeof rule === "string"))) {
           throw new TypeError("rules must be an array of strings");
         }
-        const payload = await request("/api/v1/jobs/hashlist", "POST", {
+        const body = {
           hashlist_wordlist_id: options.hashlist_wordlist_id,
           wordlist_id: options.wordlist_id,
           algorithm: options.algorithm || "",
           salt: options.salt || "",
           salt_pos: options.salt_pos || "append",
           rules: options.rules || []
-        });
+        };
+        const currentApi = await readCapabilities();
+        if (currentApi.backend === "python" && !currentApi.capabilities.create) {
+          const legacy = await request("/api/v1/session/hashlist/start", "POST", body);
+          if (!legacy || legacy.api_version !== 1 || legacy.backend !== "python" ||
+              legacy.started !== true || !["queued", "running"].includes(legacy.state) ||
+              !Number.isInteger(legacy.target_count) || legacy.target_count < 1 ||
+              !Array.isArray(legacy.algorithms) ||
+              !legacy.algorithms.every((algorithm) => typeof algorithm === "string")) {
+            throw new Error("HashCrypt legacy Python hashlist start response has an invalid shape");
+          }
+          return Object.freeze({
+            ...legacy, id: LEGACY_PYTHON_SESSION_ID, status: legacy.state,
+            total_candidates: 0, legacy: true,
+            algorithms: Object.freeze([...legacy.algorithms])
+          });
+        }
+        const payload = await request("/api/v1/jobs/hashlist", "POST", body);
         if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
             payload.started !== true || typeof payload.id !== "string" ||
             !["queued", "running"].includes(payload.status) ||
@@ -600,6 +634,39 @@
         }
         if (!Array.isArray(jobs.jobs) || jobs.jobs.length > 1) {
           throw new Error("HashCrypt Python Jobs API returned an invalid singleton job list");
+        }
+        if (!jobs.capabilities.read_detail) {
+          const payload = await request("/api/v1/session");
+          const session = payload && payload.session;
+          const validStatuses = ["idle", "queued", "running", "paused", "cancelling", "completed", "cancelled", "interrupted", "failed"];
+          const progress = session && session.progress;
+          const count = (value) => Number.isSafeInteger(value) && value >= 0;
+          const metric = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+          if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
+              !session || !validStatuses.includes(session.status) ||
+              (session.algorithm !== null && session.algorithm !== undefined && typeof session.algorithm !== "string") ||
+              (session.mode !== null && session.mode !== undefined && typeof session.mode !== "string") ||
+              !progress || !count(progress.completed) || !count(progress.total) ||
+              progress.completed > progress.total ||
+              typeof progress.percent !== "number" || !Number.isFinite(progress.percent) ||
+              progress.percent < 0 || progress.percent > 100 ||
+              !count(session.attempts) || !metric(session.elapsed_seconds) ||
+              !metric(session.rate_per_second) ||
+              (session.eta_seconds !== null && !count(session.eta_seconds)) ||
+              (session.workers !== null && session.workers !== undefined &&
+                (!Number.isSafeInteger(session.workers) || session.workers < 1 || session.workers > 16)) ||
+              typeof session.found !== "boolean" ||
+              (session.error !== null && session.error !== undefined && typeof session.error !== "string") ||
+              (session.target_count !== undefined && !count(session.target_count)) ||
+              (session.match_count !== undefined && !count(session.match_count)) ||
+              (session.target_count !== undefined && session.match_count !== undefined &&
+                session.match_count > session.target_count)) {
+            throw new Error("HashCrypt legacy Python session response has an invalid shape");
+          }
+          return Object.freeze({
+            ...session, id: LEGACY_PYTHON_SESSION_ID, legacy: true,
+            progress: Object.freeze({ ...session.progress })
+          });
         }
         if (jobs.jobs.length === 0) {
           return Object.freeze({
@@ -632,10 +699,39 @@
 
       async getPythonSessionCheckpoint(jobId) {
         if (!jobId) return Object.freeze({ available: false });
+        if (jobId === LEGACY_PYTHON_SESSION_ID) {
+          const payload = await request("/api/v1/session/checkpoint");
+          const checkpoint = payload && payload.checkpoint;
+          if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
+              !checkpoint || typeof checkpoint.available !== "boolean" ||
+              (checkpoint.available && (
+                typeof checkpoint.phase !== "string" ||
+                typeof checkpoint.algorithm !== "string" ||
+                !Number.isSafeInteger(checkpoint.next_index ?? checkpoint.candidate_index) ||
+                (checkpoint.total_candidates !== undefined &&
+                  !Number.isSafeInteger(checkpoint.total_candidates))
+              ))) {
+            throw new Error("HashCrypt legacy Python checkpoint response has an invalid shape");
+          }
+          return Object.freeze({
+            ...checkpoint,
+            job_id: LEGACY_PYTHON_SESSION_ID,
+            next_index: checkpoint.next_index ?? checkpoint.candidate_index ?? 0,
+            total_candidates: checkpoint.total_candidates ?? checkpoint.next_index ?? checkpoint.candidate_index ?? 0
+          });
+        }
         return this.getJobCheckpoint(jobId);
       },
 
       async discardPythonSessionCheckpoint(jobId) {
+        if (jobId === LEGACY_PYTHON_SESSION_ID) {
+          const payload = await request("/api/v1/session/checkpoint/discard", "POST");
+          if (!payload || payload.api_version !== 1 || payload.backend !== "python" ||
+              typeof payload.discarded !== "boolean") {
+            throw new Error("HashCrypt legacy Python checkpoint-discard response has an invalid shape");
+          }
+          return Object.freeze({ discarded: payload.discarded });
+        }
         if (typeof jobId !== "string" || !jobId) {
           throw new TypeError("Python checkpoint discard requires a job ID");
         }
@@ -720,6 +816,14 @@
         };
         if (!Object.prototype.hasOwnProperty.call(actions, action)) {
           throw new TypeError("unsupported Python session action");
+        }
+        if (jobId === LEGACY_PYTHON_SESSION_ID) {
+          const routes = {
+            pause: "/pause", resume: "/resume", stop: "/stop",
+            cancel: "/stop", resume_checkpoint: "/resume-checkpoint"
+          };
+          await request(routes[action], "POST");
+          return this.getPythonSession();
         }
         return this.controlJob(jobId, actions[action]);
       },

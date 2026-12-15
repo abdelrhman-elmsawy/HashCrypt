@@ -272,6 +272,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     setError("");
     setNotice("");
     try {
+      if (session.legacy) throw new Error("Read Detail is not exposed by this legacy Python Jobs API.");
       const detail = await adapter.getJob(session.id);
       setSession(applyJobDetail(detail));
       setNotice("Latest Python job details retrieved from the Jobs API.");
@@ -503,7 +504,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           <progress max="100" value={progress.percent} aria-label="Python audit session progress">{progress.percent}%</progress>
         </div>
         <div className="python-session-metrics">
-          <div className="detail-pair"><span>Job ID</span><strong>{session?.id || "—"}</strong></div>
+          <div className="detail-pair"><span>Job ID</span><strong>{session?.legacy ? "No stable job ID from this backend" : session?.id || "—"}</strong></div>
           <div className="detail-pair"><span>Algorithm</span><strong>{session?.algorithm || "—"}</strong></div>
           <div className="detail-pair"><span>Mode</span><strong>{session?.mode || "—"}</strong></div>
           <div className="detail-pair"><span>Speed</span><strong>{session ? Math.round(session.rate_per_second).toLocaleString() + " candidates/s" : "—"}</strong></div>
@@ -522,7 +523,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           {status === "running" && <button className="secondary-button" type="button" onClick={() => runAction("pause", "Python job paused.")} disabled={!!busy}>{busy === "pause" ? "Pausing…" : "Pause"}</button>}
           {status === "paused" && <button className="refresh-button" type="button" onClick={() => runAction("resume", "Python job resumed.")} disabled={!!busy}>{busy === "resume" ? "Resuming…" : "Resume"}</button>}
           {["queued", "running", "paused", "cancelling"].includes(status) && <button className="danger-button" type="button" onClick={() => runAction("stop", "Cancel requested. The server will retain a validated checkpoint when one is available.")} disabled={!!busy}>{busy === "stop" ? "Cancelling…" : "Cancel"}</button>}
-          <button className="secondary-button" type="button" onClick={readJobDetails} disabled={!!busy || !session?.id}>{busy === "details" ? "Reading details…" : "Read job details"}</button>
+          <button className="secondary-button" type="button" onClick={readJobDetails} disabled={!!busy || !session?.id || session?.legacy}>{busy === "details" ? "Reading details…" : "Read job details"}</button>
           <button className="secondary-button" type="button" onClick={refresh} disabled={!!busy}>Refresh session</button>
         </div>
         <div className="checkpoint-card">
