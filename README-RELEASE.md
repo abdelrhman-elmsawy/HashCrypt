@@ -1,6 +1,6 @@
-# HashCrypt 2.5.5 — Portable Builds
+# HashCrypt 2.5.6 — Portable Builds
 
-HashCrypt 2.5.5 is an official stable maintenance release for Windows x64 and Linux x86_64. It hardens Python dashboard checkpoint persistence on Windows by serializing in-process checkpoint I/O and retrying transient file-sharing violations while preserving the last valid snapshot.
+HashCrypt 2.5.6 is an official stable maintenance release for Windows x64 and Linux x86_64. It clarifies backend job-capability reporting in the dashboard so endpoint-specific limitations are not mistaken for application-wide feature gaps. No hash engine or backend lifecycle behavior is changed by this UI clarification.
 
 ## Windows x64
 
@@ -25,7 +25,14 @@ chmod +x ./hashcrypt
 
 Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop the dashboard. The Linux binary is built on Ubuntu 22.04 and targets x86_64 systems with a compatible glibc.
 
-## What's updated in 2.5.5
+## What's updated in 2.5.6
+
+- Renamed the Overview panel to **Job API capabilities** and clarified that its status describes only the selected backend's versioned Jobs API.
+- Replaced ambiguous `Not supported` labels with `Not exposed by this API` for operations not exposed by that endpoint.
+- Explained that Python's read-only Jobs API is separate from the Python Live Session controls; Rust lifecycle operations remain available in the Rust Jobs API and Audit Jobs workspace.
+- Added desktop/mobile browser regression coverage for Rust capabilities and Python's separate live-session workflow.
+
+## Previous 2.5.5 reliability improvements
 
 - Serialized checkpoint reads, writes, and deletion within the running Python process to prevent in-process read/write races.
 - Added bounded exponential retry for transient Windows `PermissionError` sharing violations during atomic checkpoint replacement.

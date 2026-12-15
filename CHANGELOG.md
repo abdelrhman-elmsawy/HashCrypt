@@ -4,6 +4,23 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
+## 2.5.6 — 2026-12-15
+
+### Dashboard clarity
+- Renamed the Overview integration panel to **Job API capabilities** so its scope is explicit.
+- Changed unavailable operation labels from `Not supported` to `Not exposed by this API`, distinguishing an endpoint boundary from an application-wide feature limitation.
+- Added backend-specific guidance: Python's versioned Jobs API is read-only while Python Live Session controls remain available separately; Rust lifecycle capabilities are exposed through its versioned Jobs API and managed in Audit Jobs.
+- Added browser regression coverage for both Rust capability reporting and Python's separate live-session controls. No hash engine, job lifecycle, or authorization behavior was changed by this UI clarification.
+
+### Verification
+- Python self-tests: 841 passed / 0 failed on each supported version, Python 3.9–3.13.
+- Rust crate tests: 84 passed / 0 failed on Ubuntu and 83 passed / 0 failed on Windows.
+- Astro Chromium desktop/mobile suite: 160 passed.
+- Live Python/Rust browser integration: 43 passed.
+- CodeQL passed for Python, Rust, JavaScript/TypeScript, and GitHub Actions.
+- Windows/Linux portable builds and clean-runner verification passed.
+- Release distributions and release metadata validation passed.
+
 ## 2.5.5 — 2026-12-15
 
 ### Fixed and reliability

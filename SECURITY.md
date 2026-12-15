@@ -10,7 +10,7 @@ Security fixes are provided for the latest stable release line only. Users shoul
 
 | Version | Security Support |
 |---|---|
-| 2.5.x (latest stable release line; current release: 2.5.5) | Supported |
+| 2.5.x (latest stable release line; current release: 2.5.6) | Supported |
 | 2.4.x and earlier | Not supported |
 
 Older releases may contain known issues that have since been corrected. Reports against unsupported versions may be assessed against the latest supported release, but fixes are not promised for older lines.
@@ -82,7 +82,8 @@ See [Legacy digest security boundary](docs/legacy-hash-security.md) and [CodeQL 
 - The standard `hashcrypt web` command is unauthenticated and defaults to `127.0.0.1`. Its launcher rejects non-loopback bind addresses. Keep this local-only mode on loopback; do not expose it directly to a LAN or the internet.
 - The Python Flask application contains a separate protected web mode. It requires `HASHCRYPT_PUBLIC_ACCESS=1`, a configured `HASHCRYPT_WEB_USERNAME`, a `HASHCRYPT_WEB_PASSWORD` of at least 24 characters, and an exact hostname allowlist through `HASHCRYPT_WEB_ALLOWED_HOSTS` (the platform-provided `RENDER_EXTERNAL_HOSTNAME` is also recognized). Protected requests require HTTPS, HTTP Basic Authentication, an allowed Host, and same-origin checks for state-changing requests.
 - Those code-level checks do not provide multi-user accounts, roles, tenant isolation, or per-user audit ownership. Use a unique randomly generated password, restrict access to one trusted operator, and do not treat this mode as a complete deployment or reverse-proxy security review. The repository does not currently provide a general-purpose deployment guide; do not assume an arbitrary hosting or proxy configuration is safe.
-- The experimental Rust API is loopback-only (default `127.0.0.1:5001)) and rejects non-loopback bind addresses. `HASHCRYPT_API_TOKEN` is an optional local safeguard, not permission to expose the Rust API remotely. The Rust service has no built-in TLS or approved remote-proxy trust model. Do not expose it through a public interface, reverse proxy, tunnel, or network port mapping.
+- The experimental Rust API is loopback-only (default `127.0.0.1:5001`) and rejects non-loopback bind addresses. `HASHCRYPT_API_TOKEN` is an optional local safeguard, not permission to expose the Rust API remotely. The Rust service has no built-in TLS or approved remote-proxy trust model. Do not expose it through a public interface, reverse proxy, tunnel, or network port mapping.
+- Capability flags describe only the API endpoint that returns them; they are not an application-wide feature inventory or an authorization decision. In particular, Python's versioned Jobs API is read-only while Python Live Session controls are exposed through separate routes. Server-side validation and the applicable access controls remain authoritative.
 - Do not weaken loopback restrictions, Host checks, origin checks, authentication, or request limits to make a deployment work.
 
 See [Rust remote-hosting security review](docs/RUST-REMOTE-HOSTING-SECURITY.md) and [remote-hosting threat model](docs/REMOTE-HOSTING-THREAT-MODEL.md). The Rust remote-hosting decision documented there is **NOT READY**.
@@ -114,5 +115,5 @@ Security-related fixes and material announcements are documented in the official
 
 **Maintained by:** Abdelrhman Elmsawy  
 **Project:** HashCrypt  
-**Current stable release:** 2.5.5  
+**Current stable release:** 2.5.6  
 **License:** MIT
