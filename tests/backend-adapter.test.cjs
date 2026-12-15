@@ -309,19 +309,13 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
 
   const pythonAdapter = createBackendAdapter({
     fetchImpl: fakeFetch({ api_version: 1, backend: "python", capabilities: {
-      read: true, read_detail: false, create: false, pause: false, resume: false, cancel: false, checkpoint: false, discard_checkpoint: false
+      read: true, read_detail: true, create: true, pause: true, resume: true,
+      cancel: true, checkpoint: true, discard_checkpoint: true
     }, jobs: [] })
   });
   await assert.rejects(pythonAdapter.createJob({
-    algorithm: "sha256", target: "abc", candidates: ["one"]
-  }), /does not support v1 job creation/);
-  await assert.rejects(pythonAdapter.createHashlistJob({
-    hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-  }), /does not support Rust hashlist job creation/);
-  await assert.rejects(pythonAdapter.controlJob("job-1", "pause"), /does not support v1 job pause/);
-  await assert.rejects(pythonAdapter.getJob("job-1"), /does not support v1 individual job reads/);
-  await assert.rejects(pythonAdapter.discardJobCheckpoint("job-1"), /does not support job checkpoint discard/);
+    hash: "a".repeat(64), algorithm: "sha256", candidates: ["inline-secret"]
+  }), /does not accept inline candidate arrays/);
 });
 
 test("API errors preserve HTTP status and server message", async () => {
@@ -352,6 +346,101 @@ test("invalid API envelopes and malformed identify responses are rejected", asyn
   await assert.rejects(missingCapabilities.getJobs(), /explicit lifecycle capabilities/);
 });
 
+
+test("Python Jobs API adapter supports the full ID-based lifecycle", async () => {
+  const id = "a".repeat(32);
+  const calls = [];
+  let status = "queued";
+  let checkpointAvailable = true;
+  const capabilities = {
+    read: true, read_detail: true, create: true, pause: true,
+    resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
+  };
+  const snapshot = () => ({
+    api_version: 1, backend: "python", id, status,
+    algorithm: "sha256", mode: "dictionary",
+    progress: { completed: 1, total: 2, percent: 50 }, next_index: 1,
+    total_candidates: 2, attempts: 1, elapsed_seconds: 0.5,
+    rate_per_second: 2, eta_seconds: 1, matched: false,
+    target_count: 1, matched_count: 0, workers: 1, error: null
+  });
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url, init });
+    let body = { api_version: 1, backend: "python", capabilities, jobs: [snapshot()] };
+    if (url.endsWith("/api/v1/jobs") && init.method === "POST") {
+      status = "queued";
+      body = { api_version: 1, backend: "python", started: true, id,
+        status, state: status, total_candidates: 2 };
+    } else if (url.endsWith("/api/v1/jobs") && init.method !== "POST") {
+      body = { api_version: 1, backend: "python", capabilities, jobs: [snapshot()] };
+    } else if (url.endsWith("/api/v1/jobs/hashlist") && init.method === "POST") {
+      body = { api_version: 1, backend: "python", started: true, id,
+        status: "queued", state: "queued", total_candidates: 2,
+        target_count: 2, algorithms: ["sha256"] };
+    } else if (url.endsWith("/api/v1/jobs/" + id + "/checkpoint/discard")) {
+      checkpointAvailable = false;
+      body = { api_version: 1, backend: "python", id, discarded: true };
+    } else if (url.endsWith("/api/v1/jobs/" + id + "/checkpoint")) {
+      body = { api_version: 1, backend: "python", checkpoint: checkpointAvailable
+        ? { available: true, job_id: id, phase: "dictionary", next_index: 1,
+            total_candidates: 2, algorithm: "sha256" }
+        : { available: false } };
+    } else if (url.endsWith("/api/v1/jobs/" + id + "/pause")) {
+      status = "paused"; body = snapshot();
+    } else if (url.endsWith("/api/v1/jobs/" + id + "/resume")) {
+      status = "running"; body = snapshot();
+    } else if (url.endsWith("/api/v1/jobs/" + id + "/cancel")) {
+      status = "cancelling"; body = snapshot();
+    } else if (url.endsWith("/api/v1/jobs/" + id)) {
+      body = snapshot();
+    }
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const adapter = createBackendAdapter({ fetchImpl });
+  const started = await adapter.createJob({
+    hash: "a".repeat(64), algorithm: "sha256", charset: "ab",
+    min_length: 1, max_length: 1, max_candidates: 2, threads: 1
+  });
+  assert.equal(started.id, id);
+  assert.equal(started.status, "queued");
+  const startCall = calls.find((call) => call.url === "/api/v1/jobs" && call.init.method === "POST");
+  const startBody = JSON.parse(startCall.init.body);
+  assert.equal(startBody.hash, "a".repeat(64));
+  assert.equal(startBody.charset, "ab");
+  assert.ok(!("candidates" in startBody));
+
+  const list = await adapter.getPythonSession();
+  assert.equal(list.id, id);
+  assert.equal(list.status, "queued");
+  const detail = await adapter.getJob(id);
+  assert.equal(detail.id, id);
+  assert.equal(detail.progress.completed, 1);
+
+  assert.equal((await adapter.controlPythonSession("pause", id)).status, "paused");
+  assert.equal((await adapter.controlPythonSession("resume", id)).status, "running");
+  assert.equal((await adapter.controlPythonSession("stop", id)).status, "cancelling");
+  const checkpoint = await adapter.getPythonSessionCheckpoint(id);
+  assert.deepEqual(checkpoint, {
+    available: true, job_id: id, phase: "dictionary",
+    next_index: 1, total_candidates: 2, algorithm: "sha256"
+  });
+  assert.deepEqual(await adapter.discardPythonSessionCheckpoint(id), { discarded: true });
+
+  const hashlist = await adapter.createHashlistJob({
+    hashlist_wordlist_id: "b".repeat(32), wordlist_id: "c".repeat(32),
+    algorithm: "sha256", rules: []
+  });
+  assert.equal(hashlist.id, id);
+  assert.ok(calls.some((call) => call.url === "/api/v1/jobs/hashlist" && call.init.method === "POST"));
+  assert.ok(calls.some((call) => call.url.endsWith("/api/v1/jobs/" + id + "/pause")));
+  assert.ok(calls.some((call) => call.url.endsWith("/api/v1/jobs/" + id + "/resume")));
+  assert.ok(calls.some((call) => call.url.endsWith("/api/v1/jobs/" + id + "/cancel")));
+  assert.ok(calls.some((call) => call.url.endsWith("/api/v1/jobs/" + id)));
+  await assert.rejects(adapter.createJob({
+    hash: "a".repeat(64), algorithm: "sha256", candidates: ["inline-secret"]
+  }), /does not accept inline candidate arrays/);
+  assert.equal(JSON.stringify(calls).includes("inline-secret"), false);
+});
 
 test("job lists normalize Python single-job and Rust persisted-job snapshots", async () => {
   const pythonAdapter = createBackendAdapter({

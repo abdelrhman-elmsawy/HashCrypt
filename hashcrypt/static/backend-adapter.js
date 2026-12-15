@@ -318,9 +318,23 @@
       async createJob(job) {
         const jobs = await readCapabilities();
         if (!jobs.capabilities.create) throw new Error("This backend does not support v1 job creation");
+        if (jobs.backend === "python") {
+          if (!job || typeof job !== "object" || Array.isArray(job) ||
+              typeof (job.hash ?? job.target) !== "string") {
+            throw new TypeError("Python job creation requires a hash target and saved wordlist ID or brute-force charset");
+          }
+          if (Array.isArray(job.candidates)) {
+            throw new TypeError("Python Jobs API does not accept inline candidate arrays; save the wordlist first and pass wordlist_id");
+          }
+          return this.startPythonSession({
+            ...job,
+            hash: job.hash ?? job.target,
+            algorithm: job.algorithm
+          });
+        }
         if (!job || typeof job.algorithm !== "string" || typeof job.target !== "string" ||
             !Array.isArray(job.candidates) || !job.candidates.every((item) => typeof item === "string")) {
-          throw new TypeError("job requires algorithm, target and a string candidate array");
+          throw new TypeError("Rust job requires algorithm, target and a string candidate array");
         }
         const envelope = validateEnvelope(await request("/api/v1/jobs", "POST", job));
         if (envelope.backend !== jobs.backend || typeof envelope.id !== "string" ||
@@ -332,12 +346,14 @@
 
       async createHashlistJob(options) {
         const jobs = await readCapabilities();
-        if (jobs.backend !== "rust" || !jobs.capabilities.create) {
-          throw new Error("This backend does not support Rust hashlist job creation");
+        if (!jobs.capabilities.create) {
+          throw new Error("This backend does not support hashlist job creation");
         }
         if (!options || typeof options !== "object" || Array.isArray(options)) {
           throw new TypeError("hashlist job requires an options object");
         }
+        if (jobs.backend === "python") return this.startPythonHashlistSession(options);
+        if (jobs.backend !== "rust") throw new Error("Unsupported hashlist job backend");
         const validId = (value) => typeof value === "string" && /^[a-f0-9]{32}$/i.test(value);
         if (!validId(options.hashlist_wordlist_id) || !validId(options.wordlist_id)) {
           throw new TypeError("hashlist and candidate inputs must be saved wordlist identifiers");
@@ -447,6 +463,13 @@
       async resumeJob(checkpoint, candidates) {
         const jobs = await readCapabilities();
         if (!jobs.capabilities.resume) throw new Error("This backend does not support v1 job resume");
+        if (jobs.backend === "python") {
+          if (!checkpoint || typeof checkpoint.job_id !== "string" ||
+              !/^[a-f0-9]{32}$/.test(checkpoint.job_id)) {
+            throw new TypeError("Python resume requires the saved checkpoint's job ID");
+          }
+          return this.controlJob(checkpoint.job_id, "resume");
+        }
         if (!checkpoint || !Array.isArray(candidates) ||
             !candidates.every((item) => typeof item === "string")) {
           throw new TypeError("resume requires a checkpoint and a string candidate array");
