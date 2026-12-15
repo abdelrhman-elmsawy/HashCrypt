@@ -1878,6 +1878,10 @@ def t_webapp():
         "id": python_job_id, "state": "running", "algo": "sha256", "mode": "dictionary",
         "total": 10, "progress": 3, "percent": 30.0, "attempts": 3,
         "hash": "private-target", "plaintext": "private-value",
+        "salt": "private-salt", "salt_pos": "private-salt-position",
+        "wordlist": "private-wordlist-path", "hashlist_path": "private-hashlist-path",
+        "charset": "private-charset", "rules": ["private-mutation-rule"],
+        "minlen": 1, "maxlen": 8, "max_candidates": 10_000_000,
     })
     v1_jobs_running = client.get("/api/v1/jobs")
     v1_jobs_payload = v1_jobs_running.get_json(silent=True) or {}
@@ -1897,8 +1901,11 @@ def t_webapp():
           and v1_jobs[0].get("progress") == {
               "completed": 3, "total": 10, "percent": 30.0,
           }
-          and "private-target" not in v1_jobs_running.get_data(as_text=True)
-          and "private-value" not in v1_jobs_running.get_data(as_text=True))
+          and all(secret not in v1_jobs_running.get_data(as_text=True) for secret in (
+              "private-target", "private-value", "private-salt", "private-salt-position",
+              "private-wordlist-path", "private-hashlist-path", "private-charset",
+              "private-mutation-rule",
+          )))
     v1_job_detail = client.get(f"/api/v1/jobs/{python_job_id}")
     v1_job_detail_payload = v1_job_detail.get_json(silent=True) or {}
     check("Python Jobs API reads safe per-job detail by ID",
@@ -1910,8 +1917,11 @@ def t_webapp():
           and v1_job_detail_payload.get("next_index") == 3
           and v1_job_detail_payload.get("total_candidates") == 10
           and v1_job_detail.headers.get("Cache-Control") == "no-store"
-          and "private-target" not in v1_job_detail.get_data(as_text=True)
-          and "private-value" not in v1_job_detail.get_data(as_text=True))
+          and all(secret not in v1_job_detail.get_data(as_text=True) for secret in (
+              "private-target", "private-value", "private-salt", "private-salt-position",
+              "private-wordlist-path", "private-hashlist-path", "private-charset",
+              "private-mutation-rule",
+          )))
     unknown_job_detail = client.get("/api/v1/jobs/" + ("b" * 32))
     check("Python Jobs API returns 404 for unknown job IDs",
           unknown_job_detail.status_code == 404

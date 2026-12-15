@@ -1408,12 +1408,15 @@ else:
 
 
     def _python_job_safe_copy(source):
-        """Copy only public metadata while keeping target/candidate material private."""
-        snap = {key: value for key, value in source.items()
-                if key not in (
-                    "stop_event", "pause_event", "wordlist", "checkpoint_config",
-                    "checkpoint_matches", "plaintext", "matches", "target", "hash",
-                )}
+        """Allowlist public lifecycle metadata; never serialize worker configuration."""
+        public_fields = {
+            "id", "state", "algorithm", "algo", "mode", "progress", "total",
+            "percent", "rate", "started_at", "elapsed", "attempts", "workers",
+            "found", "error", "method", "hashlist_targets", "match_count",
+            "target_count", "total_candidates", "candidate_index",
+        }
+        snap = {key: value for key, value in source.items() if key in public_fields}
+        # Reveal only whether a target exists; never return the target itself.
         snap["has_target"] = bool(source.get("hash") or source.get("target"))
         return snap
 
