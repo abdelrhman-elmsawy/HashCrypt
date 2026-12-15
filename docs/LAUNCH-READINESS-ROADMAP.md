@@ -1,16 +1,17 @@
 # HashCrypt launch readiness roadmap
 
 Last reviewed: 2026-12-15
-Release: [HashCrypt v2.5.3](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.5.3) — published 2026-12-10
-Release commit: `9fcaae701481ceed8f521305945966fe97b4d7d3`
-Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48468694129 (successful)
-Portable builds and clean-runner verification: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/48468694378 (successful)
+Release: [HashCrypt v2.5.7](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.5.7) — published 2026-12-15
+Release commit: `91ba034af24fc2dc5204dd9c02f01d4b5b66af57`
+Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49452162543 (successful, 12/12 jobs)
+Portable builds, clean-runner verification, and publication: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49452162423 (successful, 5/5 jobs)
 GitHub Pages deployment: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275734 (1/1 job successful)
 Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status
 
-- Latest fully verified implementation/test commit: `b3e79790cb855717e7640384d42655c2c7e0284c`. CI [49403761361](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49403761361) passed **12/12 jobs**: Python 3.9–3.13, Windows compatibility, Astro desktop/mobile Playwright (**158/158**), live Python/Rust browser integration, Rust format/Clippy/crate tests on Windows and Ubuntu (including the corrupt-checkpoint API regression), SQLite interoperability, and source/wheel builds. CodeQL [49403760772](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49403760772) passed **4/4 analyzers**. Portable workflow [49403761349](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49403761349) passed Windows/Linux builds and both clean-runner checks; Release publication was skipped because no version bump was made.
+- Latest verified release/source commit: `91ba034af24fc2dc5204dd9c02f01d4b5b66af57`. CI [49452162543](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49452162543) passed **12/12 jobs**: Python self-tests **859/859** on each supported version (3.9–3.13), Astro desktop/mobile Playwright **162/162**, live Python/Rust browser integration **43/43**, Rust formatting/Clippy/crate tests on Windows and Ubuntu, and source/wheel distribution builds. Portable workflow [49452162423](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49452162423) passed **5/5 jobs**, including Windows/Linux portable builds, both clean-runner verifications, checksum/provenance generation, and GitHub Release publication.
+- The published `v2.5.7` Release contains four assets: Windows x64 ZIP, Linux x86_64 tar.gz, `SHA256SUMS.txt`, and `BUILD-PROVENANCE.txt`. Python Jobs API now exposes create/list/detail/pause/resume/cancel/checkpoint-inspect/checkpoint-discard with stable IDs and server-owned checkpoints; Python remains single-worker-per-process, while Rust remains multi-job and loopback-only.
 - No pull requests are currently open. Continue to integrate verified changes directly to `main`; do not force-update the branch or bypass failed checks.
 - Astro is now the production dashboard shell staged and served by Flask, with the legacy Flask template retained only as a fallback when Astro assets are unavailable. This runtime migration does not mean every legacy workflow or backend/storage operation has reached full parity.
 - The v2.4.0 release-source CI run `47984275863` passed all 11 jobs on commit `2f05d7be73ccd977d26035394d0d8ead54013966`: Python 3.9–3.13, Windows compatibility on Python 3.9 and 3.13, Rust tests on Ubuntu and Windows, Astro build and desktop/mobile Playwright tests, legacy-crypto boundary validation, source/wheel builds, and release metadata checks. This CI guard is not a CodeQL scan and does not establish that any CodeQL alerts were closed or resolved.
@@ -570,3 +571,13 @@ The Python portable archive's smoke tests cover wordlist library continuity, aud
 - Added a capability-gated Rust job checkpoint-discard endpoint and Astro Audit Jobs confirmation action. Active jobs and terminal states awaiting durable persistence return HTTP 409; successful discard removes only the Rust job snapshot/idempotency metadata and retains the independent Audit History row. Python explicitly advertises this Rust-only capability as unavailable.
 - Live Rust process-restart coverage verifies paused-job discard conflict, successful discard after resume/completion, missing checkpoint/job after deletion, retained Audit History, and idempotent repeated deletion. CI [49379009944](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49379009944) passed all jobs on `b8dcd35367e25cd1b8c8a66a29ac0c71db577651`, including 41 live browser tests; CodeQL [49379008165](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49379008165) passed all four analyzers.
 - The latest concurrency/capability/export batch adds independent adapter capability gates, concurrent Python Stop and Rust Cancel coverage, and visible bounded-export disclosure; its CI verification is pending. The last fully verified commit remains `b71c0d6` until this batch passes.
+
+
+## Integration continuation — 2026-12-15 (Python Jobs API lifecycle and v2.5.7 publication)
+
+- Exposed the current Python worker through the versioned Jobs API with stable IDs, safe list/detail snapshots, create, pause, resume, cancel, checkpoint inspection, and ID-bound checkpoint discard. The Python execution model remains one current worker per process; completed records remain in Audit History.
+- Bound Python lifecycle ID checks inside the worker lock and switched public job/session snapshots to an explicit safe-field allowlist. Checkpoint inputs remain server-owned; target hashes, salts, candidate contents, filesystem paths, mutation rules, and recovered plaintext are not returned.
+- Routed Astro Python Live Session through the Jobs API, retained a compatibility bridge for older list-only Python servers, separated status polling from checkpoint validation, and made checkpoint validation failures visible with a guarded discard action.
+- Fixed the last desktop/mobile Playwright failures: declared the saved-wordlist test payload capture and selected the success message specifically instead of a non-unique generic status role.
+- Final release CI on `91ba034af24fc2dc5204dd9c02f01d4b5b66af57` passed **12/12 jobs**, including Python 3.9–3.13 (**859 self-tests per version**), Astro desktop/mobile (**162/162**), live Python/Rust integration (**43/43**), Rust Windows/Ubuntu, SQLite interoperability, and source/wheel builds.
+- Portable release workflow passed **5/5 jobs**, including both clean-runner archive checks and the published GitHub Release `v2.5.7` with binaries, SHA-256 manifest, and build provenance.

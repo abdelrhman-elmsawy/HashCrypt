@@ -21,13 +21,14 @@ The dashboard now loads `hashcrypt/static/backend-adapter.js` before its main sc
 - `getFormats()` normalizes the Python and Rust format catalogs while preserving each format's explicit capability flags.
 - `identify(hash)` uses the shared raw-hex identification shape.
 - `hash(algorithm, value, salt?)` uses the shared digest endpoint.
-- `getJobs()` reads the normalized read-only job envelope.
-- `getPythonSession()` and `getPythonSessionCheckpoint()` read the legacy Python dashboard's safe live metrics and validated checkpoint metadata; `controlPythonSession(action)` bridges its same-origin pause/resume/stop/resume-checkpoint routes.
+- `getJobs()` reads the normalized current-job list and backend capability flags. Python advertises its single-worker lifecycle; Rust advertises its multi-job asynchronous lifecycle.
+- `getJob(id)`, `controlJob(id, action)`, `getJobCheckpoint(id)`, and `discardJobCheckpoint(id)` use ID-bound Jobs API routes whenever the selected backend advertises those capabilities.
+- `getPythonSession()` and its checkpoint/control helpers use the Python Jobs API for current backends. For older Python releases that advertise list-only Jobs capabilities, the adapter falls back to the validated legacy Session endpoints and same-origin controls; the UI marks that compatibility path as lacking a stable job ID and disables Read Detail.
 - `estimatePythonSession(options)` posts the single-target hash, selected/auto-detected algorithm, charset, candidate lengths and budget to the legacy Python `POST /estimate` route. Its validated response is authoritative for total candidates, ambiguous algorithm counts and backend warning thresholds. This endpoint is Python-only; Rust UI does not imply Python estimate support.
 - `runBenchmark(algorithms, seconds, backend)` calls Python's bounded legacy `POST /benchmark` or Rust's versioned `POST /api/v1/benchmark` endpoint according to the explicitly selected backend. Both return synthetic digest throughput without writing audit history.
 - `getReports(days)` validates the shared 7/30/90-day analytics envelope from either backend.
 
-The dashboard uses the shared adapter for the server-authoritative format catalog, hash analysis, capability-gated Audit Jobs, Audit History, and persistent Wordlists. Rust exposes job lifecycle operations through explicit capability flags; Python currently advertises list-only job reads and retains its legacy single-job dashboard workflow. The adapter can be configured with a different API origin and an in-memory bearer token; credentials must not be persisted in browser storage or embedded in static assets. The adapter does not infer feature support from the backend label.
+The dashboard uses the shared adapter for the server-authoritative format catalog, hash analysis, backend-specific job/session controls, Audit History, and persistent Wordlists. Python exposes create, list, per-job detail, pause, resume, cancel, checkpoint inspection, and checkpoint discard through the Jobs API while retaining one current worker per process. Rust exposes multiple asynchronous jobs and its own checkpoint semantics. The adapter gates each operation using the selected backend's capability flags and retains a narrow compatibility bridge for older list-only Python releases. It can be configured with a different API origin and an in-memory bearer token; credentials must not be persisted in browser storage or embedded in static assets. The adapter does not infer feature support from the backend label.
 
 ## 2. Current route inventory
 
