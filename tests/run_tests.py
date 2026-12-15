@@ -1932,6 +1932,10 @@ def t_webapp():
         "progress": 3, "percent": 30.0, "attempts": 3,
         "started_at": time.time() - 2, "rate": 4.0,
         "target": "private-target", "plaintext": "private-value",
+        "hash": "private-hash-value", "salt": "private-salt",
+        "salt_pos": "private-salt-position", "wordlist": "private-wordlist-path",
+        "charset": "private-charset", "rules": ["private-mutation-rule"],
+        "hashlist_path": "private-hashlist-path",
         "matches": [{"plaintext": "private-value"}],
     })
     live_session = client.get("/api/v1/session")
@@ -1949,8 +1953,11 @@ def t_webapp():
           and live_metrics.get("rate_per_second") == 4.0
           and live_metrics.get("eta_seconds") is not None
           and live_metrics.get("elapsed_seconds") >= 2.0
-          and "private-target" not in live_session.get_data(as_text=True)
-          and "private-value" not in live_session.get_data(as_text=True)
+          and all(secret not in live_session.get_data(as_text=True) for secret in (
+              "private-target", "private-value", "private-hash-value", "private-salt",
+              "private-salt-position", "private-wordlist-path", "private-charset",
+              "private-mutation-rule", "private-hashlist-path",
+          ))
           and live_session.headers.get("Cache-Control") == "no-store")
     webapp._job.clear()
     webapp._job.update({"state": "idle"})

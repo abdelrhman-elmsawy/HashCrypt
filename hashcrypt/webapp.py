@@ -2315,12 +2315,7 @@ else:
         """Expose safe, live metrics for the legacy Python dashboard session."""
         with _job_lock:
             single_target_session = bool(_job.get("hash"))
-            snap = {key: value for key, value in _job.items()
-                    if key not in (
-                        "stop_event", "pause_event", "wordlist",
-                        "checkpoint_config", "checkpoint_matches",
-                        "plaintext", "matches", "target", "hash",
-                    )}
+            snap = _python_job_safe_copy(_job)
         raw_state = str(snap.get("state") or "idle").lower()
         status_map = {
             "idle": "idle", "starting": "queued", "running": "running",
