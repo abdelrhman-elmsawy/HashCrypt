@@ -2200,7 +2200,7 @@ else:
                        algorithm=payload.get("config", {}).get("algo") or "auto")
 
     @app.route("/resume-checkpoint", methods=["POST"])
-    def resume_checkpoint():
+    def resume_checkpoint(expected_job_id=None):
         # A concurrent discard must not remove a checkpoint after this request
         # has read it but before the corresponding job has been registered.
         with _checkpoint_lifecycle_lock:
@@ -2211,6 +2211,9 @@ else:
                 return jsonify(error="saved checkpoint could not be loaded"), 503
             if payload is None:
                 return jsonify(error="no saved checkpoint is available"), 404
+            if (expected_job_id is not None and
+                    _python_checkpoint_job_id(payload) != expected_job_id):
+                return jsonify(error="Python job checkpoint does not match the requested job ID"), 404
             if payload.get("mode") == "hashlist":
                 valid, reason = _valid_dashboard_hashlist_checkpoint(payload)
                 if not valid:
@@ -2554,7 +2557,7 @@ else:
             if payload is None and current_id != job_id:
                 return jsonify(api_version=1, backend="python",
                                error="Python job was not found"), 404
-            if payload is not None and saved_id != job_id and current_id != job_id:
+            if payload is not None and saved_id != job_id:
                 return jsonify(api_version=1, backend="python",
                                error="Python job checkpoint was not found"), 404
         if payload is None:
@@ -2607,9 +2610,13 @@ else:
                         api_version=1, backend="python",
                         error="cannot discard a checkpoint while an audit is active",
                     ), 409
-                if job_id is not None and current_id != job_id and saved_id != job_id:
-                    return jsonify(api_version=1, backend="python",
-                                   error="Python job checkpoint was not found"), 404
+                if job_id is not None:
+                    if saved is not None and saved_id != job_id:
+                        return jsonify(api_version=1, backend="python",
+                                       error="Python job checkpoint was not found"), 404
+                    if saved is None and current_id != job_id:
+                        return jsonify(api_version=1, backend="python",
+                                       error="Python job was not found"), 404
                 try:
                     discarded = checkpoint.clear_checkpoint(_CHECKPOINT_PATH)
                 except (checkpoint.CheckpointError, OSError):
@@ -2713,7 +2720,7 @@ else:
             return jsonify(api_version=1, backend="python",
                            error="Python job cannot be resumed in its current state"), 409
         else:
-            operation = resume_checkpoint()
+            operation = resume_checkpoint(job_id)
 
         if isinstance(operation, tuple):
             operation_response, status_code = operation
