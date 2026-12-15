@@ -4410,6 +4410,18 @@ def t_webapp_checkpoint_api():
                   and rejected.get_json().get("available") is False)
 
         checkpoint_store.save_checkpoint(webapp._CHECKPOINT_PATH, payload)
+        mismatched_current_id = "f" * 32
+        with webapp._job_lock:
+            webapp._job.clear()
+            webapp._job.update({"id": mismatched_current_id, "state": "aborted"})
+        mismatched_resume = client.post(f"/api/v1/jobs/{mismatched_current_id}/resume")
+        check("Python Jobs API cannot resume a checkpoint belonging to another current job ID",
+              mismatched_resume.status_code == 404
+              and mismatched_resume.get_json().get("api_version") == 1
+              and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) == payload)
+        with webapp._job_lock:
+            webapp._job.clear()
+            webapp._job.update({"state": "idle"})
         lifecycle_lock_observations = []
         def observe_resume_start(config, resume=None):
             acquired = webapp._checkpoint_lifecycle_lock.acquire(blocking=False)

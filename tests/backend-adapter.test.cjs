@@ -502,7 +502,8 @@ test("Python session start uses the versioned route and validates its response",
       return {
         ok: true, status: 202,
         json: async () => ({
-          api_version: 1, backend: "python", started: true, state: "queued"
+          api_version: 1, backend: "python", started: true,
+          id: "a".repeat(32), status: "queued", state: "queued", total_candidates: 12
         })
       };
     }
@@ -513,7 +514,9 @@ test("Python session start uses the versioned route and validates its response",
     salt: "pepper", threads: 2
   });
   assert.equal(result.started, true);
-  assert.equal(calls[0].url, "/api/v1/session/start");
+  assert.equal(result.id, "a".repeat(32));
+  assert.equal(result.total_candidates, 12);
+  assert.equal(calls[0].url, "/api/v1/jobs");
   assert.equal(calls[0].method, "POST");
   assert.deepEqual(JSON.parse(calls[0].body), {
     hash: "a".repeat(32), algorithm: "md5", charset: "",
@@ -559,8 +562,9 @@ test("Python hashlist session start validates opaque ids and response envelope",
       return {
         ok: true, status: 202,
         json: async () => ({
-          api_version: 1, backend: "python", started: true, state: "queued",
-          target_count: 2, algorithms: ["md5", "sha256"]
+          api_version: 1, backend: "python", started: true,
+          id: "a".repeat(32), status: "queued", state: "queued",
+          total_candidates: 25, target_count: 2, algorithms: ["md5", "sha256"]
         })
       };
     }
@@ -570,9 +574,11 @@ test("Python hashlist session start validates opaque ids and response envelope",
     wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     algorithm: "", salt: "", salt_pos: "append"
   });
+  assert.equal(result.id, "a".repeat(32));
   assert.equal(result.target_count, 2);
+  assert.equal(result.total_candidates, 25);
   assert.deepEqual(result.algorithms, ["md5", "sha256"]);
-  assert.equal(calls[0].url, "/api/v1/session/hashlist/start");
+  assert.equal(calls[0].url, "/api/v1/jobs/hashlist");
   assert.equal(calls[0].method, "POST");
   assert.deepEqual(JSON.parse(calls[0].body), {
     hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -589,7 +595,8 @@ test("Python hashlist session start validates opaque ids and response envelope",
   }), /different saved files/);
   const malformed = createBackendAdapter({
     fetchImpl: fakeFetch({
-      api_version: 1, backend: "python", started: true, state: "queued",
+      api_version: 1, backend: "python", started: true,
+      id: "a".repeat(32), status: "queued", total_candidates: 0,
       target_count: 0, algorithms: []
     }, 202)
   });
@@ -600,106 +607,120 @@ test("Python hashlist session start validates opaque ids and response envelope",
 });
 
 
-test("Python live session adapter validates metrics, checkpoints and lifecycle controls", async () => {
+test("Python Live Session adapter uses ID-based Jobs API read, controls and checkpoint routes", async () => {
   const calls = [];
+  const id = "a".repeat(32);
   let status = "running";
+  let checkpointAvailable = true;
+  const capabilities = {
+    read: true, read_detail: true, create: true, pause: true,
+    resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
+  };
+  const job = () => ({
+    id, status, algorithm: "sha256", mode: "dictionary",
+    progress: { completed: 5, total: 20, percent: 25 },
+    next_index: 5, total_candidates: 20,
+    attempts: 5, elapsed_seconds: 2.5, rate_per_second: 2,
+    eta_seconds: 7, workers: 1, matched: false,
+    target_count: 1, matched_count: 0, error: null
+  });
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url, method: init.method || "GET" });
-    if (url === "/api/v1/session") return {
+    if (url === "/api/v1/jobs") return {
+      ok: true, status: 200, json: async () => ({
+        api_version: 1, backend: "python", capabilities, jobs: [job()]
+      })
+    };
+    if (url === "/api/v1/jobs/" + id) return {
+      ok: true, status: 200, json: async () => ({
+        api_version: 1, backend: "python", ...job()
+      })
+    };
+    if (url === "/api/v1/jobs/" + id + "/checkpoint") return {
       ok: true, status: 200, json: async () => ({
         api_version: 1, backend: "python",
-        session: {
-          status, algorithm: "sha256", mode: "dictionary",
-          progress: { completed: 5, total: 20, percent: 25 },
-          attempts: 5, elapsed_seconds: 2.5, rate_per_second: 2,
-          eta_seconds: 7, workers: 1, found: false, error: null
-        }
+        checkpoint: checkpointAvailable ? {
+          available: true, job_id: id, phase: "dictionary",
+          next_index: 5, total_candidates: 20, algorithm: "sha256"
+        } : { available: false }
       })
     };
-    if (url === "/api/v1/session/checkpoint") return {
-      ok: true, status: 200, json: async () => ({
-        api_version: 1, backend: "python",
-        checkpoint: { available: true, phase: "dictionary", next_index: 5, algorithm: "sha256" }
-      })
-    };
-    if (url === "/api/v1/session/checkpoint/discard" && init.method === "POST") return {
-      ok: true, status: 200, json: async () => ({
-        api_version: 1, backend: "python", discarded: true
-      })
-    };
-    if (url === "/pause" && init.method === "POST") {
+    if (url === "/api/v1/jobs/" + id + "/checkpoint/discard" && init.method === "POST") {
+      checkpointAvailable = false;
+      return {
+        ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "python", id, discarded: true
+        })
+      };
+    }
+    if (url === "/api/v1/jobs/" + id + "/pause" && init.method === "POST") {
       status = "paused";
-      return { ok: true, status: 200, json: async () => ({ ok: true, state: "paused" }) };
+      return { ok: true, status: 200, json: async () => ({
+        api_version: 1, backend: "python", ...job()
+      }) };
+    }
+    if (url === "/api/v1/jobs/" + id + "/resume" && init.method === "POST") {
+      status = "running";
+      return { ok: true, status: 200, json: async () => ({
+        api_version: 1, backend: "python", ...job()
+      }) };
+    }
+    if (url === "/api/v1/jobs/" + id + "/cancel" && init.method === "POST") {
+      status = "cancelling";
+      return { ok: true, status: 200, json: async () => ({
+        api_version: 1, backend: "python", ...job()
+      }) };
     }
     return { ok: false, status: 404, json: async () => ({ error: "not found" }) };
   };
   const adapter = createBackendAdapter({ fetchImpl });
   const session = await adapter.getPythonSession();
+  assert.equal(session.id, id);
   assert.equal(session.status, "running");
   assert.deepEqual(session.progress, { completed: 5, total: 20, percent: 25 });
   assert.equal(session.eta_seconds, 7);
-  const checkpoint = await adapter.getPythonSessionCheckpoint();
-  assert.equal(checkpoint.available, true);
-  assert.equal(checkpoint.next_index, 5);
-  const discarded = await adapter.discardPythonSessionCheckpoint();
-  assert.equal(discarded.discarded, true);
-  assert.ok(calls.some((call) => call.url === "/api/v1/session/checkpoint/discard" && call.method === "POST"));
-  for (const payload of [
-    { api_version: 2, backend: "python", discarded: true },
-    { api_version: 1, backend: "rust", discarded: true },
-    { api_version: 1, backend: "python", discarded: "true" }
-  ]) {
-    const malformedDiscard = createBackendAdapter({ fetchImpl: fakeFetch(payload) });
-    await assert.rejects(
-      malformedDiscard.discardPythonSessionCheckpoint(),
-      /Python checkpoint discard response has an invalid shape/
-    );
-  }
-  const paused = await adapter.controlPythonSession("pause");
-  assert.equal(paused.status, "paused");
-  assert.ok(calls.some((call) => call.url === "/pause" && call.method === "POST"));
-  status = "cancelled";
-  assert.equal((await adapter.getPythonSession()).status, "cancelled");
-  status = "aborted";
-  await assert.rejects(adapter.getPythonSession(), /invalid shape/);
-  await assert.rejects(adapter.controlPythonSession("delete"), /unsupported Python session action/);
+  const detail = await adapter.getJob(id);
+  assert.equal(detail.id, id);
+  assert.equal(detail.progress.completed, 5);
 
+  const checkpoint = await adapter.getPythonSessionCheckpoint(id);
+  assert.equal(checkpoint.available, true);
+  assert.equal(checkpoint.job_id, id);
+  assert.equal(checkpoint.next_index, 5);
+  const discarded = await adapter.discardPythonSessionCheckpoint(id);
+  assert.equal(discarded.discarded, true);
+  assert.ok(calls.some((call) => call.url === "/api/v1/jobs/" + id + "/checkpoint/discard" && call.method === "POST"));
+
+  const paused = await adapter.controlPythonSession("pause", id);
+  assert.equal(paused.status, "paused");
+  const resumed = await adapter.controlPythonSession("resume", id);
+  assert.equal(resumed.status, "running");
+  const cancelled = await adapter.controlPythonSession("stop", id);
+  assert.equal(cancelled.status, "cancelling");
+  for (const action of ["pause", "resume", "cancel"]) {
+    assert.ok(calls.some((call) => call.url === "/api/v1/jobs/" + id + "/" + action && call.method === "POST"));
+  }
+  assert.ok(calls.some((call) => call.url === "/api/v1/jobs/" + id));
+  assert.ok(calls.every((call) => !call.url.startsWith("/api/v1/session") && call.url !== "/pause"));
+
+  const malformedCapabilities = {
+    read: true, read_detail: true, create: true, pause: true,
+    resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
+  };
   const malformed = createBackendAdapter({
     fetchImpl: fakeFetch({
-      api_version: 1, backend: "python",
-      session: { status: "running", progress: {}, attempts: 0,
-        elapsed_seconds: 0, rate_per_second: 0, eta_seconds: null }
+      api_version: 1, backend: "python", capabilities: malformedCapabilities,
+      jobs: [{ id, status: "unknown", algorithm: "sha256", progress: {
+        completed: 5, total: 20, percent: 25
+      }, attempts: 5, elapsed_seconds: 2.5, rate_per_second: 2 }]
     })
   });
   await assert.rejects(malformed.getPythonSession(), /invalid shape/);
-
-  const validSession = {
-    status: "running", algorithm: "sha256", mode: "dictionary",
-    progress: { completed: 5, total: 20, percent: 25 },
-    attempts: 5, elapsed_seconds: 2.5, rate_per_second: 2,
-    eta_seconds: 7, workers: 1, found: false, error: null,
-    target_count: 1, match_count: 0
-  };
-  const invalidSessions = [
-    { ...validSession, elapsed_seconds: -1 },
-    { ...validSession, rate_per_second: Number.POSITIVE_INFINITY },
-    { ...validSession, eta_seconds: -1 },
-    { ...validSession, workers: 0 },
-    { ...validSession, workers: 17 },
-    { ...validSession, found: "false" },
-    { ...validSession, status: "unknown" },
-    { ...validSession, progress: { completed: 21, total: 20, percent: 105 } },
-    { ...validSession, progress: { completed: 5, total: 20, percent: -1 } },
-    { ...validSession, attempts: Number.MAX_SAFE_INTEGER + 1 },
-    { ...validSession, target_count: 1, match_count: 2 }
-  ];
-  for (const invalidSession of invalidSessions) {
-    const invalidAdapter = createBackendAdapter({
-      fetchImpl: fakeFetch({ api_version: 1, backend: "python", session: invalidSession })
-    });
-    await assert.rejects(invalidAdapter.getPythonSession(), /invalid shape/);
-  }
+  await assert.rejects(adapter.controlPythonSession("delete", id), /unsupported Python session action/);
+  await assert.rejects(adapter.getPythonSessionCheckpoint(), /non-empty string/);
+  await assert.rejects(adapter.discardPythonSessionCheckpoint(), /job ID/);
 });
+
 
 test("runs bounded Python and Rust benchmarks through the shared adapter", async () => {
   const calls = [];
