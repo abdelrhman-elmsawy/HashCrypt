@@ -199,7 +199,7 @@ test("job lifecycle methods use versioned routes and gate unsupported operations
     } else if (url.endsWith("/api/v1/jobs/job-1")) {
       body = { id: "job-1", status: "running", algorithm: "sha256", next_index: 1, total_candidates: 2 };
     } else if (url.endsWith("/api/v1/jobs/job-1/pause")) {
-      body = { id: "job-1", status: "paused" };
+      body = { api_version: 1, backend: "rust", id: "job-1", status: "paused" };
     } else if (url.endsWith("/api/v1/jobs/job-1/checkpoint")) {
       body = { api_version: 1, backend: "rust", checkpoint: {
         version: 1, algorithm: "sha256", target: "abc", next_index: 1, attempts: 1,
@@ -496,9 +496,18 @@ test("job lists normalize Python single-job and Rust persisted-job snapshots", a
 
 test("Python session start uses the versioned route and validates its response", async () => {
   const calls = [];
+  const capabilities = {
+    read: true, read_detail: true, create: true, pause: true,
+    resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
+  };
   const adapter = createBackendAdapter({
     fetchImpl: async (url, init = {}) => {
       calls.push({ url, method: init.method || "GET", body: init.body });
+      if (url === "/api/v1/jobs" && (init.method || "GET") === "GET") {
+        return { ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "python", capabilities, jobs: []
+        }) };
+      }
       return {
         ok: true, status: 202,
         json: async () => ({
@@ -516,9 +525,9 @@ test("Python session start uses the versioned route and validates its response",
   assert.equal(result.started, true);
   assert.equal(result.id, "a".repeat(32));
   assert.equal(result.total_candidates, 12);
-  assert.equal(calls[0].url, "/api/v1/jobs");
-  assert.equal(calls[0].method, "POST");
-  assert.deepEqual(JSON.parse(calls[0].body), {
+  const createCall = calls.find((call) => call.url === "/api/v1/jobs" && call.method === "POST");
+  assert.ok(createCall);
+  assert.deepEqual(JSON.parse(createCall.body), {
     hash: "a".repeat(32), algorithm: "md5", charset: "",
     threads: 2, min_length: 1, max_length: 6,
     max_candidates: 1000000, rules: [], salt_pos: "append",
@@ -546,7 +555,14 @@ test("Python session start uses the versioned route and validates its response",
   }), /threads must be an integer between 1 and 16/);
 
   const malformed = createBackendAdapter({
-    fetchImpl: fakeFetch({ api_version: 1, backend: "python", started: false, state: "idle" }, 202)
+    fetchImpl: async (url, init = {}) => {
+      if (url === "/api/v1/jobs" && (init.method || "GET") === "GET") {
+        return { ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "python", capabilities, jobs: []
+        }) };
+      }
+      return fakeFetch({ api_version: 1, backend: "python", started: false, state: "idle" }, 202)(url, init);
+    }
   });
   await assert.rejects(malformed.startPythonSession({
     hash: "abc", charset: "ab"
@@ -556,9 +572,18 @@ test("Python session start uses the versioned route and validates its response",
 
 test("Python hashlist session start validates opaque ids and response envelope", async () => {
   const calls = [];
+  const capabilities = {
+    read: true, read_detail: true, create: true, pause: true,
+    resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
+  };
   const adapter = createBackendAdapter({
     fetchImpl: async (url, init = {}) => {
       calls.push({ url, method: init.method || "GET", body: init.body });
+      if (url === "/api/v1/jobs" && (init.method || "GET") === "GET") {
+        return { ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "python", capabilities, jobs: []
+        }) };
+      }
       return {
         ok: true, status: 202,
         json: async () => ({
@@ -578,9 +603,9 @@ test("Python hashlist session start validates opaque ids and response envelope",
   assert.equal(result.target_count, 2);
   assert.equal(result.total_candidates, 25);
   assert.deepEqual(result.algorithms, ["md5", "sha256"]);
-  assert.equal(calls[0].url, "/api/v1/jobs/hashlist");
-  assert.equal(calls[0].method, "POST");
-  assert.deepEqual(JSON.parse(calls[0].body), {
+  const createCall = calls.find((call) => call.url === "/api/v1/jobs/hashlist" && call.method === "POST");
+  assert.ok(createCall);
+  assert.deepEqual(JSON.parse(createCall.body), {
     hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     wordlist_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     algorithm: "", salt: "", salt_pos: "append", rules: []
@@ -594,11 +619,18 @@ test("Python hashlist session start validates opaque ids and response envelope",
     wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   }), /different saved files/);
   const malformed = createBackendAdapter({
-    fetchImpl: fakeFetch({
-      api_version: 1, backend: "python", started: true,
-      id: "a".repeat(32), status: "queued", total_candidates: 0,
-      target_count: 0, algorithms: []
-    }, 202)
+    fetchImpl: async (url, init = {}) => {
+      if (url === "/api/v1/jobs" && (init.method || "GET") === "GET") {
+        return { ok: true, status: 200, json: async () => ({
+          api_version: 1, backend: "python", capabilities, jobs: []
+        }) };
+      }
+      return fakeFetch({
+        api_version: 1, backend: "python", started: true,
+        id: "a".repeat(32), status: "queued", total_candidates: 0,
+        target_count: 0, algorithms: []
+      }, 202)(url, init);
+    }
   });
   await assert.rejects(malformed.startPythonHashlistSession({
     hashlist_wordlist_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -717,7 +749,7 @@ test("Python Live Session adapter uses ID-based Jobs API read, controls and chec
   });
   await assert.rejects(malformed.getPythonSession(), /invalid shape/);
   await assert.rejects(adapter.controlPythonSession("delete", id), /unsupported Python session action/);
-  await assert.rejects(adapter.getPythonSessionCheckpoint(), /non-empty string/);
+  assert.deepEqual(await adapter.getPythonSessionCheckpoint(), { available: false });
   await assert.rejects(adapter.discardPythonSessionCheckpoint(), /job ID/);
 });
 
