@@ -617,6 +617,7 @@ test("starts a Python audit from a saved wordlist in the Astro workspace", async
     resume: true, cancel: true, checkpoint: true, discard_checkpoint: true
   };
   const pythonJobId = "c".repeat(32);
+  let submittedSessionPayload = null;
   let sessionStatus = "idle";
   const pythonJob = () => ({
     id: pythonJobId, status: sessionStatus, algorithm: "sha256", mode: "dictionary",
@@ -1086,7 +1087,7 @@ test("keeps Python Live Session responsive when checkpoint validation fails", as
   expect(checkpointReads).toBe(1);
 
   await panel.getByRole("button", { name: "Read job details" }).click();
-  await expect(panel.getByRole("status")).toContainText("Latest Python job details retrieved");
+  await expect(panel.locator(".success-message")).toContainText("Latest Python job details retrieved");
   expect(detailsReads).toBe(1);
 
   page.once("dialog", (dialog) => dialog.accept());
