@@ -1,6 +1,6 @@
-# HashCrypt 2.5.7 — Portable Builds
+# HashCrypt 2.5.8 — Portable Builds
 
-HashCrypt 2.5.7 is a stable feature and reliability release for Windows x64 and Linux x86_64. It completes the versioned Python Jobs API lifecycle and connects the Astro Python Live Session controls to that API. Python remains a single-worker-per-process backend; Rust remains a separate experimental multi-job backend and loopback-only.
+HashCrypt 2.5.8 is a maintenance release for Windows x64 and Linux x86_64. It refreshes the Astro dashboard dependencies to Astro 7.5.2 and Lucide React 1.94.0 while preserving the project's explicit css-what dependency override. Python remains the default feature-complete backend; Rust remains experimental and loopback-only.
 
 ## Windows x64
 
@@ -25,14 +25,13 @@ chmod +x ./hashcrypt
 
 Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop the dashboard. The Linux binary is built on Ubuntu 22.04 and targets x86_64 systems with a compatible glibc.
 
-## What's updated in 2.5.7
+## What's updated in 2.5.8
 
-- Added Python Jobs API create, list, per-job detail, pause, resume, cancel, checkpoint inspection, and checkpoint discard through stable opaque job IDs.
-- Bound Python lifecycle and checkpoint operations to the matching job ID, including atomic ID checks during pause, resume, and cancel.
-- Kept Python checkpoint data server-owned. Job snapshots exclude hashes, salts, candidate contents, local paths, mutation rules, and recovered plaintext; a valid checkpoint can be resumed after process restart using its original job ID.
-- Connected Astro Python Live Session to the Jobs API, retained a compatibility bridge for older list-only Python servers, and separated fast status polling from checkpoint validation.
-- Made invalid checkpoint validation errors visible in the dashboard and added a safe discard action for an inactive job's unavailable checkpoint.
-- Added backend, adapter, desktop/mobile browser, and live Python/Rust integration tests for lifecycle actions, stale IDs, checkpoint safety, and recovery.
+- Updated the Astro frontend from 7.5.0 to 7.5.2, including its compatible internal dependency set.
+- Updated Lucide React from 1.89.0 to 1.94.0.
+- Reconciled the frontend lockfile with both dependency updates and retained the explicit css-what override in package.json and package-lock.json.
+- Kept the Python package and experimental Rust crate versioning independent from the Astro frontend package version.
+- Re-ran CI, desktop/mobile browser tests, Python/Rust integration checks, distribution builds, and Windows/Linux portable archive verification.
 
 ## Previous 2.5.6 dashboard clarity
 
