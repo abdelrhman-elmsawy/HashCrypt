@@ -4,6 +4,18 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
+## 2.5.8 — 2026-12-21
+
+### Frontend dependencies
+- Updated Astro from 7.5.0 to 7.5.2 and Lucide React from 1.89.0 to 1.94.0.
+- Reconciled the frontend lockfile with the updated dependency tree.
+- Preserved the explicit `css-what` override in both `frontend/package.json` and `frontend/package-lock.json`.
+
+### Release validation
+- Re-ran CI, Python compatibility tests, Rust formatting/Clippy/crate tests on Windows and Ubuntu, Astro desktop/mobile browser tests, live Python/Rust integration, and Python source/wheel distribution checks.
+- Built Windows x64 and Linux x86_64 portable archives and verified both extracted archives on clean runners.
+- The release workflow generates SHA-256 checksums and build provenance before publication.
+
 ## 2.5.7 — 2026-12-15
 
 ### Python Jobs API
