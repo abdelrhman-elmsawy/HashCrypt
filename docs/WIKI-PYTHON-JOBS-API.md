@@ -92,7 +92,7 @@ Supported states include:
 - `failed`: worker failed.
 - `interrupted`: a validated checkpoint was recovered after process restart.
 
-Pause is valid only for the matching running worker. Resume is valid for the matching paused worker or a matching checkpoint. Cancel is valid only while that worker is active. Unsupported state transitions and duplicate/stale controls return HTTP 409; unknown IDs return HTTP 404.
+Pause is valid only for the matching running worker. Resume is valid for the matching paused worker or a matching checkpoint. Cancel is valid only while that worker is active; repeating cancel for the same job while cancellation is in progress or after it reaches `cancelled` is idempotent and returns HTTP 200 with the current job snapshot. Other unsupported state transitions return HTTP 409; unknown IDs return HTTP 404.
 
 ## Checkpoints and recovery
 
