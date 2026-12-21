@@ -10,7 +10,7 @@ Security fixes are provided for the latest stable release line only. Users shoul
 
 | Version | Security Support |
 |---|---|
-| 2.5.x (latest stable release line; current release: 2.5.7) | Supported |
+| 2.5.x (latest stable release line; current release: 2.5.8) | Supported |
 | 2.4.x and earlier | Not supported |
 
 Older releases may contain known issues that have since been corrected. Reports against unsupported versions may be assessed against the latest supported release, but fixes are not promised for older lines.
