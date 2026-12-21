@@ -1,28 +1,27 @@
-# HashCrypt 2.5.8
+# HashCrypt 2.5.9
 
-HashCrypt 2.5.8 is a maintenance release for Windows x64 and Linux x86_64. It refreshes the Astro dashboard dependencies and preserves the frontend dependency constraints used by the project.
+HashCrypt 2.5.9 is a maintenance release focused on Python Jobs API cancellation consistency and live Hashlist checkpoint reliability for Windows x64 and Linux x86_64 portable builds.
 
 ## Downloads
 
-- Windows x64: hashcrypt-2.5.8-windows-x64.zip
-- Linux x86_64: hashcrypt-2.5.8-linux-x86_64.tar.gz
+- Windows x64: hashcrypt-2.5.9-windows-x64.zip
+- Linux x86_64: hashcrypt-2.5.9-linux-x86_64.tar.gz
 - SHA-256: SHA256SUMS.txt
 - Build provenance: BUILD-PROVENANCE.txt
 
 ## Highlights
 
-- Updated Astro from 7.5.0 to 7.5.2, including the compatible internal Astro dependency updates.
-- Updated Lucide React from 1.89.0 to 1.94.0.
-- Reconciled package.json and package-lock.json so both frontend updates are represented consistently.
-- Preserved the explicit css-what override in both frontend dependency manifests while reconciling the Dependabot changes.
-- Kept the Astro frontend version independent from the Python package/archive version and the experimental Rust crate version.
+- Made repeated cancellation requests for the same Python job idempotent while cancellation is in progress or after the job reaches `cancelled`, returning HTTP 200 with the current job snapshot.
+- Kept other unsupported state transitions distinct: they continue to return HTTP 409, while unknown job IDs return HTTP 404.
+- Improved the live Hashlist checkpoint-discard regression workflow by waiting for the UI to synchronize with the newly started job ID and confirming that the available checkpoint belongs to that job.
+- Updated the API contract, Python Jobs API documentation, and live backend tests to match the implemented behavior.
 
 ## Reliability and validation
 
-- CI passed for the release source commit, including Python compatibility across supported versions, Rust formatting/Clippy/tests on Windows and Ubuntu, Astro desktop/mobile browser tests, live Python/Rust integration, and Python source/wheel distribution checks.
-- Windows x64 and Linux x86_64 portable archives built successfully.
-- Both extracted portable archives passed clean-runner smoke verification.
-- The release workflow generates SHA-256 checksums and build provenance, then publishes the release only after the required build and verification jobs succeed.
+- The release workflow builds the Windows x64 and Linux x86_64 portable archives.
+- Each extracted archive is verified on a clean runner before publication.
+- The release workflow generates SHA-256 checksums and build provenance, and publishes only after the required build and verification jobs succeed.
+- CI validation for this release is tied to the exact release source commit.
 
 ## Compatibility and security notes
 

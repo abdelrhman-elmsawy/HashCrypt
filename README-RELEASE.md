@@ -1,6 +1,6 @@
-# HashCrypt 2.5.8 — Portable Builds
+# HashCrypt 2.5.9 — Portable Builds
 
-HashCrypt 2.5.8 is a maintenance release for Windows x64 and Linux x86_64. It refreshes the Astro dashboard dependencies to Astro 7.5.2 and Lucide React 1.94.0 while preserving the project's explicit css-what dependency override. Python remains the default feature-complete backend; Rust remains experimental and loopback-only.
+HashCrypt 2.5.9 is a maintenance release for Windows x64 and Linux x86_64. It improves Python Jobs API cancellation consistency and live Hashlist checkpoint handling. Python remains the default feature-complete backend; Rust remains experimental and loopback-only.
 
 ## Windows x64
 
@@ -25,13 +25,20 @@ chmod +x ./hashcrypt
 
 Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop the dashboard. The Linux binary is built on Ubuntu 22.04 and targets x86_64 systems with a compatible glibc.
 
-## What's updated in 2.5.8
+## What's updated in 2.5.9
+
+- Made repeated cancellation requests for the same Python job idempotent during cancellation and after the job reaches `cancelled`.
+- Kept HTTP 409 for other unsupported state transitions and HTTP 404 for unknown job IDs.
+- Hardened the live Hashlist checkpoint-discard workflow to synchronize on the newly started job ID and verify checkpoint ownership before discard.
+- Updated the API contract, Python Jobs API documentation, and live backend regression tests.
+- Built Windows/Linux portable archives and verified the extracted packages on clean runners as part of the release workflow.
+
+## Previous 2.5.8 frontend maintenance
 
 - Updated the Astro frontend from 7.5.0 to 7.5.2, including its compatible internal dependency set.
 - Updated Lucide React from 1.89.0 to 1.94.0.
 - Reconciled the frontend lockfile with both dependency updates and retained the explicit css-what override in package.json and package-lock.json.
 - Kept the Python package and experimental Rust crate versioning independent from the Astro frontend package version.
-- Re-ran CI, desktop/mobile browser tests, Python/Rust integration checks, distribution builds, and Windows/Linux portable archive verification.
 
 ## Previous 2.5.6 dashboard clarity
 

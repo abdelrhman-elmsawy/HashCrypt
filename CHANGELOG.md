@@ -4,6 +4,16 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
+## 2.5.9 — 2026-12-21
+
+### Python Jobs API
+- Made repeated cancellation requests for the same Python job idempotent while cancellation is in progress and after the job reaches `cancelled`, returning the current job snapshot.
+- Clarified the distinction between idempotent cancellation and other unsupported state transitions in the API contract and Python Jobs API documentation.
+
+### Checkpoint reliability
+- Hardened the live Hashlist checkpoint-discard browser workflow so it synchronizes with the newly started job ID and verifies that the checkpoint belongs to that job before discard.
+- Aligned live backend regression coverage with the documented cancellation behavior and guarded against stale polling state.
+
 ## 2.5.8 — 2026-12-21
 
 ### Frontend dependencies
