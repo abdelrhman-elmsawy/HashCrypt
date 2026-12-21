@@ -2719,6 +2719,19 @@ else:
                                error="Python job is not running"), 409
             operation = pause(job_id)
         elif action == "cancel":
+            # Cancellation is idempotent for the same job: a repeated request
+            # may arrive after the worker has already moved from stopping to
+            # aborted. Return the terminal snapshot instead of a spurious 409.
+            if current_id == job_id and current_state == "aborted":
+                with _job_lock:
+                    updated = _python_job_safe_copy(_job)
+                response = jsonify(
+                    api_version=1, backend="python",
+                    **_python_job_snapshot(updated),
+                )
+                response.cache_control.no_store = True
+                response.headers["X-Content-Type-Options"] = "nosniff"
+                return response
             if current_id != job_id or current_state not in ("starting", "running", "stopping", "paused"):
                 return jsonify(api_version=1, backend="python",
                                error="Python job is not active"), 409
