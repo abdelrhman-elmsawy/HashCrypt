@@ -1439,7 +1439,8 @@ test("Python Jobs API supports create, read, detail, pause, resume, cancel, chec
   expect(terminal.detail.status).toBe("cancelled");
   expect(terminal.checkpoint.checkpoint.available).toBe(true);
   expect(terminal.stalePauseStatus).toBe(409);
-  expect(terminal.staleCancelStatus).toBe(409);
+  // Cancelling an already-cancelled job is idempotent and returns its terminal snapshot.
+  expect(terminal.staleCancelStatus).toBe(200);
 
   const discarded = await page.evaluate(async (id) => {
     const response = await fetch("/api/v1/jobs/" + id + "/checkpoint/discard", {
@@ -2486,6 +2487,7 @@ test("Python hashlist start validates raw/salted inputs and rejects every encode
     return {
       startStatus: started.status,
       startPayload,
+      jobId: startPayload.id,
       stopStatus: stopped.status,
       finalStatus: session.status,
       completed: session.progress?.completed,
@@ -2499,6 +2501,18 @@ test("Python hashlist start validates raw/salted inputs and rejects every encode
   expect(result.completed, JSON.stringify(result)).toBeLessThan(result.total);
 
   const panel = page.locator(".python-session-panel");
+  // The test starts the job through fetch rather than the UI. Wait until the
+  // polling UI has switched away from any previous job before discarding.
+  const jobIdMetric = panel.locator(".python-session-metrics .detail-pair")
+    .filter({ hasText: "Job ID" }).locator("strong");
+  await expect(jobIdMetric).toHaveText(result.jobId, { timeout: 15_000 });
+  await expect.poll(async () => page.evaluate(async (id) => {
+    const response = await fetch("/api/v1/jobs/" + id + "/checkpoint", { cache: "no-store" });
+    const payload = await response.json();
+    return { status: response.status, available: payload.checkpoint?.available, jobId: payload.checkpoint?.job_id };
+  }, result.jobId), { timeout: 15_000 }).toEqual({
+    status: 200, available: true, jobId: result.jobId
+  });
   await expect(panel.getByRole("button", { name: "Discard checkpoint" })).toBeVisible({ timeout: 15_000 });
   page.once("dialog", async (dialog) => {
     expect(dialog.message()).toContain("Discard the saved Python checkpoint");
