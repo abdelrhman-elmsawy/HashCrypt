@@ -165,7 +165,9 @@ jobs:
           wordlist="$tmp/interop-words.txt"
           printf 'password\n' > "$wordlist"
           export HASHCRYPT_INTEROP_DB="$db"
-          export HASHCRYPT_ENCRYPTION_PASSPHRASE="hashcrypt-ci-pass"
+          HASHCRYPT_ENCRYPTION_PASSPHRASE="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::${HASHCRYPT_ENCRYPTION_PASSPHRASE}"
+          export HASHCRYPT_ENCRYPTION_PASSPHRASE
           python - <<'PY'
           import os
           from hashcrypt.storage import AuditDB, AuditRecord
@@ -441,12 +443,18 @@ jobs:
     env:
       HASHCRYPT_PYTHON_DATA_DIR: /tmp/hashcrypt-python-live
       HASHCRYPT_RUST_DATA_DIR: /tmp/hashcrypt-rust-live
-      HASHCRYPT_ENCRYPTION_PASSPHRASE: hashcrypt-live-history-passphrase-2026
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.13"
+      - name: Generate ephemeral encryption passphrase
+        shell: bash
+        run: |
+          set -euo pipefail
+          pass="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::${pass}"
+          echo "HASHCRYPT_ENCRYPTION_PASSPHRASE=${pass}" >> "$GITHUB_ENV"
       - name: Install Python dashboard backend
         run: |
           python -m pip install --upgrade pip
@@ -485,3 +493,27 @@ jobs:
           path: frontend/test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  dependency-audit:
+    name: Advisory dependency audit (Python & Rust)
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Audit Python dependencies (pip-audit)
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          python -m pip install -e ".[web,secure,server,adaptive]"
+          pip-audit --desc on
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Audit Rust dependencies (cargo-audit)
+        working-directory: rust
+        run: |
+          cargo install --locked cargo-audit
+          cargo audit
