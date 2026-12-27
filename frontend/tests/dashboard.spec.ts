@@ -430,12 +430,15 @@ test("discards a saved Python checkpoint only after confirmation in Astro", asyn
   await expect(panel.getByText(/5 candidates completed/)).toBeVisible();
   const discardButton = panel.getByRole("button", { name: "Discard checkpoint" });
   await expect(discardButton).toBeVisible();
-  page.once("dialog", (dialog) => dialog.dismiss());
   await discardButton.click();
+  const confirmDialog = panel.getByRole("alertdialog");
+  await expect(confirmDialog).toContainText("Discard the saved Python checkpoint");
+  await confirmDialog.getByRole("button", { name: "Cancel" }).click();
   expect(discardCalls).toBe(0);
+  await expect(confirmDialog).toHaveCount(0);
   await expect(discardButton).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
   await discardButton.click();
+  await panel.getByRole("alertdialog").getByRole("button", { name: "Confirm discard" }).click();
   await expect(panel.getByText("Saved checkpoint discarded.")).toBeVisible();
   await expect(panel.getByText("No validated checkpoint is currently available.")).toBeVisible();
   expect(discardCalls).toBe(1);
@@ -488,8 +491,8 @@ test("reports a checkpoint discard conflict without claiming the checkpoint was 
   const panel = page.locator(".python-session-panel");
   const discardButton = panel.getByRole("button", { name: "Discard checkpoint" });
   await expect(discardButton).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
   await discardButton.click();
+  await panel.getByRole("alertdialog").getByRole("button", { name: "Confirm discard" }).click();
   await expect(panel.getByRole("alert")).toContainText("cannot discard a checkpoint while an audit is active");
   await expect(discardButton).toBeVisible();
   await expect(panel.getByText("Saved checkpoint discarded.")).toHaveCount(0);
@@ -1090,8 +1093,8 @@ test("keeps Python Live Session responsive when checkpoint validation fails", as
   await expect(panel.locator(".success-message")).toContainText("Latest Python job details retrieved");
   expect(detailsReads).toBe(1);
 
-  page.once("dialog", (dialog) => dialog.accept());
   await panel.getByRole("button", { name: "Discard unavailable checkpoint" }).click();
+  await panel.getByRole("alertdialog").getByRole("button", { name: "Confirm discard" }).click();
   await expect(card).toContainText("No validated checkpoint is currently available.");
   await expect(card).not.toContainText("wordlist is missing or has changed");
   await expect(panel.getByText("Saved checkpoint discarded.")).toBeVisible();
@@ -1648,16 +1651,16 @@ test("discards a Rust job checkpoint only after confirmation and retains its Aud
   const discardButton = page.getByRole("button", { name: "Discard checkpoint" });
   await expect(discardButton).toBeVisible();
 
-  page.once("dialog", (dialog) => {
-    expect(dialog.message()).toContain("Audit History record will be retained");
-    dialog.dismiss();
-  });
   await discardButton.click();
+  const confirmDialog = page.locator("#audit-jobs").getByRole("alertdialog");
+  await expect(confirmDialog).toContainText("Audit History record will be retained");
+  await confirmDialog.getByRole("button", { name: "Cancel" }).click();
   expect(discardCalls).toBe(0);
+  await expect(confirmDialog).toHaveCount(0);
   await expect(discardButton).toBeVisible();
 
-  page.once("dialog", (dialog) => dialog.accept());
   await discardButton.click();
+  await page.locator("#audit-jobs").getByRole("alertdialog").getByRole("button", { name: "Confirm discard" }).click();
   await expect(page.getByRole("status")).toContainText("Audit History was retained");
   expect(discardCalls).toBe(1);
   await expect(page.getByRole("button", { name: /md5.*job-demo-002/ })).toHaveCount(0);
@@ -1889,8 +1892,8 @@ test("saves, lists, loads and deletes a persistent server wordlist", async ({ pa
   await expect(page.locator(".jobs-workspace")).toContainText("Current selections are retained");
   failLibraryRefresh = false;
   await page.getByRole("button", { name: "Refresh library" }).click();
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete" }).click();
+  await page.locator("#wordlists").getByRole("alertdialog").getByRole("button", { name: "Confirm delete" }).click();
   await expect(page.getByText("Deleted team-audit.txt.", { exact: true })).toBeVisible();
   await expect(page.getByText("No saved wordlists in this backend yet.")).toBeVisible();
   await expect(page.locator("#job-hashlist-file")).toHaveValue("");
@@ -1965,8 +1968,8 @@ test("refreshes the Python session wordlist choices after saving a list", async 
   await page.locator("#python-session-mode").selectOption("hashlist");
   await expect(page.locator("#python-session-hashlist option", { hasText: "hashes.txt" })).toHaveCount(1);
   await page.locator("#python-session-mode").selectOption("single");
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete" }).click();
+  await page.locator("#wordlists").getByRole("alertdialog").getByRole("button", { name: "Confirm delete" }).click();
   await expect(page.locator("#python-session-wordlist")).toHaveValue("");
 });
 
@@ -2364,15 +2367,15 @@ test("clears audit history only after explicit confirmation", async ({ page }) =
   const clearButton = page.getByRole("button", { name: "Clear history" });
   await expect(clearButton).toBeEnabled();
 
-  page.once("dialog", async (dialog) => {
-    expect(dialog.message()).toContain("cannot be undone");
-    await dialog.dismiss();
-  });
   await clearButton.click();
+  const confirmDialog = page.locator("#audit-history").getByRole("alertdialog");
+  await expect(confirmDialog).toContainText("cannot be undone");
+  await confirmDialog.getByRole("button", { name: "Cancel" }).click();
   expect(clearCalls).toBe(0);
+  await expect(confirmDialog).toHaveCount(0);
 
-  page.once("dialog", (dialog) => dialog.accept());
   await clearButton.click();
+  await page.locator("#audit-history").getByRole("alertdialog").getByRole("button", { name: "Confirm clear" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Cleared 2 audit records and 1 cached wordlist statistics." })).toBeVisible();
   expect(clearCalls).toBe(1);
 });
@@ -2398,8 +2401,8 @@ test("shows a server conflict when history clearing races with a newly active jo
   await expect(page.getByText("Connected · rust")).toBeVisible();
   const clearButton = page.getByRole("button", { name: "Clear history" });
   await expect(clearButton).toBeEnabled();
-  page.once("dialog", (dialog) => dialog.accept());
   await clearButton.click();
+  await page.locator("#audit-history").getByRole("alertdialog").getByRole("button", { name: "Confirm clear" }).click();
 
   await expect(page.getByRole("alert")).toContainText("History cannot be cleared while audit jobs are active.");
   await expect(page.getByRole("status").filter({ hasText: "Cleared " })).toHaveCount(0);

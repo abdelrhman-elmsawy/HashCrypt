@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { InlineConfirm } from "./InlineConfirm.jsx";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_ENTRIES = 250000;
@@ -21,6 +22,7 @@ export default function Wordlists({ adapter, onImport, onClear, onLibraryChange,
   const [saving, setSaving] = useState(false);
   const [libraryLoading, setLibraryLoading] = useState(true);
   const [deletingId, setDeletingId] = useState("");
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState(null);
   const [error, setError] = useState("");
   const [libraryError, setLibraryError] = useState("");
   const [message, setMessage] = useState("");
@@ -97,8 +99,11 @@ export default function Wordlists({ adapter, onImport, onClear, onLibraryChange,
     } finally { setLoading(false); }
   };
 
+  const requestRemoveSaved = (item) => {
+    setConfirmDeleteItem(item);
+  };
+
   const removeSaved = async (item) => {
-    if (!window.confirm('Delete "' + item.name + '" from the server library?')) return;
     libraryRequest.current += 1;
     setDeletingId(item.id); setError(""); setMessage("");
     try {
@@ -109,7 +114,10 @@ export default function Wordlists({ adapter, onImport, onClear, onLibraryChange,
       setMessage("Deleted " + item.name + ".");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The wordlist could not be deleted.");
-    } finally { setDeletingId(""); }
+    } finally {
+      setDeletingId("");
+      setConfirmDeleteItem(null);
+    }
   };
 
   return <section className="wordlists-workspace" id="wordlists" aria-labelledby="wordlists-heading">
@@ -135,10 +143,19 @@ export default function Wordlists({ adapter, onImport, onClear, onLibraryChange,
       <div className="panel-head"><h2>Saved server library</h2><button className="secondary-button" type="button" onClick={async () => { await refreshLibrary(); onLibraryChange?.(); }} disabled={libraryLoading}>{libraryLoading ? "Refreshing…" : "Refresh library"}</button></div>
       <div className="panel-body">
         {libraryError && <p className="form-error" aria-live="polite">{libraryError}</p>}
+        {confirmDeleteItem && (
+          <InlineConfirm
+            message={'Delete "' + confirmDeleteItem.name + '" from the server library?'}
+            confirmLabel={deletingId === confirmDeleteItem.id ? "Deleting…" : "Confirm delete"}
+            busy={deletingId === confirmDeleteItem.id}
+            onConfirm={() => removeSaved(confirmDeleteItem)}
+            onCancel={() => setConfirmDeleteItem(null)}
+          />
+        )}
         {libraryLoading ? <p className="empty-state">Loading saved wordlists…</p> : wordlists.length === 0 ? <p className="empty-state">No saved wordlists in this backend yet.</p> : <div className="wordlist-library-list">
           {wordlists.map((item) => <div className="wordlist-library-item" key={item.id}>
             <div className="wordlist-library-meta"><strong>{item.name}</strong><span>{item.entries.toLocaleString()} entries · {(item.bytes / 1024).toFixed(1)} KiB</span></div>
-            <div className="wordlist-actions"><button className="secondary-button" type="button" disabled={loading || deletingId === item.id} onClick={() => useSaved(item)}>Use in audit</button><button className="danger-button" type="button" disabled={deletingId === item.id} onClick={() => removeSaved(item)}>{deletingId === item.id ? "Deleting…" : "Delete"}</button></div>
+            <div className="wordlist-actions"><button className="secondary-button" type="button" disabled={loading || deletingId === item.id} onClick={() => useSaved(item)}>Use in audit</button><button className="danger-button" type="button" disabled={deletingId === item.id} onClick={() => requestRemoveSaved(item)}>{deletingId === item.id ? "Deleting…" : "Delete"}</button></div>
           </div>)}
         </div>}
         <p className="tool-disclaimer">Saved files are stored under the backend's private application data directory. File-system paths are never returned to the browser.</p>

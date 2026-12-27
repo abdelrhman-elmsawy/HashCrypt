@@ -3996,9 +3996,35 @@ mod tests {
 
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    fn lock_env() -> std::sync::MutexGuard<'static, ()> {
+        ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    async fn lock_idle_job_lifecycle() -> tokio::sync::MutexGuard<'static, ()> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let guard = job_lifecycle_lock().lock().await;
+            let active = {
+                let jobs = job_store().lock().await;
+                has_active_jobs(&jobs)
+            };
+            if !active {
+                return guard;
+            }
+            drop(guard);
+            assert!(
+                Instant::now() < deadline,
+                "unrelated active jobs in job_store did not drain in time"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     #[tokio::test]
     async fn delayed_job_snapshot_cannot_overwrite_newer_live_progress() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
@@ -4072,7 +4098,7 @@ mod tests {
 
     #[tokio::test]
     async fn api_v1_checkpoint_reports_corrupt_persisted_snapshot_as_versioned_error() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
@@ -4147,14 +4173,14 @@ mod tests {
 
     #[tokio::test]
     async fn history_clear_serializes_before_job_creation() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
 
-        let lifecycle_guard = job_lifecycle_lock().lock().await;
+        let lifecycle_guard = lock_idle_job_lifecycle().await;
         let clear_first = tokio::spawn(api_v1_clear_history());
-        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(15)).await;
         let target = hashcrypt_rs::digest_hex("sha256", b"dragon").unwrap();
         let create_after_clear = tokio::spawn(async move {
             insert_job(
@@ -4170,7 +4196,7 @@ mod tests {
             )
             .await
         });
-        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(15)).await;
         drop(lifecycle_guard);
 
         let cleared = clear_first.await.unwrap();
@@ -4224,12 +4250,12 @@ mod tests {
 
     #[tokio::test]
     async fn new_job_registration_precedes_a_later_history_clear() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
 
-        let lifecycle_guard = job_lifecycle_lock().lock().await;
+        let lifecycle_guard = lock_idle_job_lifecycle().await;
         let target = bcrypt::hash("history-clear-race-secret", 12).unwrap();
         let create_first = tokio::spawn(async move {
             insert_job(
@@ -4249,9 +4275,9 @@ mod tests {
             )
             .await
         });
-        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(15)).await;
         let clear_after_job = tokio::spawn(api_v1_clear_history());
-        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(15)).await;
         drop(lifecycle_guard);
 
         let created = create_first.await.unwrap().unwrap();
@@ -4321,7 +4347,7 @@ mod tests {
 
     #[tokio::test]
     async fn terminal_audit_commit_remains_active_until_persisted() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
@@ -4434,7 +4460,7 @@ mod tests {
 
     #[tokio::test]
     async fn api_v1_wordlist_library_reads_and_deletes_python_dashboard_files() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
@@ -4510,7 +4536,7 @@ mod tests {
 
     #[tokio::test]
     async fn api_v1_hashlist_job_searches_mixed_targets_and_persists_safe_checkpoint() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
@@ -4818,7 +4844,7 @@ mod tests {
 
     #[tokio::test]
     async fn api_v1_hashlist_checkpoint_resumes_with_verified_partial_matches() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
@@ -5088,7 +5114,7 @@ mod tests {
 
     #[tokio::test]
     async fn v1_reports_rejects_unsupported_periods_and_returns_shared_envelope() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
@@ -5260,7 +5286,7 @@ mod tests {
 
     #[tokio::test]
     async fn v1_history_export_and_clear_sanitize_storage_failures() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let blocked_data_dir = directory.path().join("not-a-directory");
         fs::write(&blocked_data_dir, b"this path is a file, not a directory").unwrap();
@@ -5321,7 +5347,7 @@ mod tests {
 
     #[tokio::test]
     async fn v1_history_read_paths_sanitize_query_failures_after_database_opens() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
@@ -5378,7 +5404,7 @@ mod tests {
 
     #[tokio::test]
     async fn v1_history_unlock_session_decrypts_only_explicitly_requested_rows() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
@@ -7303,7 +7329,7 @@ mod tests {
     async fn api_recovers_interrupted_job_checkpoint_after_server_restart() {
         // Serialize environment changes because the API resolves its durable DB
         // location through HASHCRYPT_DATA_DIR.
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
@@ -7566,7 +7592,7 @@ mod tests {
     }
     #[tokio::test]
     async fn v1_job_list_reports_live_progress_and_marks_only_stale_snapshots_interrupted() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = lock_env();
         let directory = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
         std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());

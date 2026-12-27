@@ -495,8 +495,8 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   const clearResponsePromise = page.waitForResponse((response) =>
     response.url().includes("/api/v1/history/clear") && response.request().method() === "POST"
   );
-  page.once("dialog", (dialog) => dialog.accept());
   await clearButton.click();
+  await history.getByRole("alertdialog").getByRole("button", { name: "Confirm clear" }).click();
   const clearResponse = await clearResponsePromise;
   expect(clearResponse.status()).toBe(200);
   const clearResult = await clearResponse.json();
@@ -2514,11 +2514,10 @@ test("Python hashlist start validates raw/salted inputs and rejects every encode
     status: 200, available: true, jobId: result.jobId
   });
   await expect(panel.getByRole("button", { name: "Discard checkpoint" })).toBeVisible({ timeout: 15_000 });
-  page.once("dialog", async (dialog) => {
-    expect(dialog.message()).toContain("Discard the saved Python checkpoint");
-    await dialog.accept();
-  });
   await panel.getByRole("button", { name: "Discard checkpoint" }).click();
+  const confirmDialog = panel.getByRole("alertdialog");
+  await expect(confirmDialog).toContainText("Discard the saved Python checkpoint");
+  await confirmDialog.getByRole("button", { name: "Confirm discard" }).click();
   await expect(panel.locator(".success-message")).toContainText("Saved checkpoint discarded.", { timeout: 15_000 });
   await expect(panel.locator(".checkpoint-card")).toContainText("No validated checkpoint is currently available.");
 });

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { InlineConfirm } from "./InlineConfirm.jsx";
 
 function statusLabel(status) {
   return String(status || "unknown").replaceAll("_", " ");
@@ -34,6 +35,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   const [jobCandidates, setJobCandidates] = useState("");
   const [resumeCandidates, setResumeCandidates] = useState("");
   const [busy, setBusy] = useState("");
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [message, setMessage] = useState("");
   const [formError, setFormError] = useState("");
   const [liveMetrics, setLiveMetrics] = useState({ rate: null, eta: null });
@@ -203,13 +205,14 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
       await onRefresh();
     });
   };
+  const requestDiscardCheckpoint = () => {
+    if (!selectedId) return;
+    setConfirmingDiscard(true);
+  };
   const discardCheckpoint = async () => {
     if (!selectedId) return;
     const id = selectedId;
-    const confirmed = window.confirm(
-      "Discard the saved checkpoint for this job? The job will be removed from Audit Jobs, but its Audit History record will be retained."
-    );
-    if (!confirmed) return;
+    setConfirmingDiscard(false);
     await run("discard-checkpoint", async () => {
       const result = await adapter.discardJobCheckpoint(id);
       setCheckpoint(null);
@@ -327,10 +330,19 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
     </section>}
 
     {checkpoint && capabilities?.discard_checkpoint && <div className="job-actions">
-      <button className="danger-button" type="button" onClick={discardCheckpoint} disabled={!!busy}>
+      <button className="danger-button" type="button" onClick={requestDiscardCheckpoint} disabled={!!busy}>
         {busy === "discard-checkpoint" ? "Discarding…" : "Discard checkpoint"}
       </button>
     </div>}
+    {confirmingDiscard && checkpoint && capabilities?.discard_checkpoint && (
+      <InlineConfirm
+        message="Discard the saved checkpoint for this job? The job will be removed from Audit Jobs, but its Audit History record will be retained."
+        confirmLabel={busy === "discard-checkpoint" ? "Discarding…" : "Confirm discard"}
+        busy={!!busy}
+        onConfirm={discardCheckpoint}
+        onCancel={() => setConfirmingDiscard(false)}
+      />
+    )}
     {checkpoint?.found && <p className="tool-disclaimer">This checkpoint already records a completed match and cannot be resumed.</p>}
     {formError && <p className="form-error" role="alert">{formError}</p>}
     {message && <p className="success-message" role="status">{message}</p>}

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { InlineConfirm } from "./InlineConfirm.jsx";
 
 const ACTIVE = ["queued", "running", "paused", "cancelling"];
 const LOCAL_WORDLIST = "__local_imported_wordlist__";
@@ -44,6 +45,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   const [checkpointError, setCheckpointError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [wordlistError, setWordlistError] = useState("");
@@ -283,8 +285,11 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     }
   };
 
+  const requestDiscardCheckpoint = () => {
+    setConfirmingDiscard(true);
+  };
+
   const discardCheckpoint = async () => {
-    if (!window.confirm("Discard the saved Python checkpoint? This cannot be undone.")) return;
     setBusy("discard_checkpoint");
     setError("");
     setNotice("");
@@ -298,6 +303,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
       setError(cause instanceof Error ? cause.message : "Python checkpoint could not be discarded.");
     } finally {
       setBusy("");
+      setConfirmingDiscard(false);
     }
   };
 
@@ -531,7 +537,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           {checkpointError ? <>
             <p className="form-error" role="alert">{checkpointError}</p>
             {!active && session?.id && <div className="job-actions">
-              <button className="danger-button" type="button" onClick={discardCheckpoint} disabled={!!busy}>
+              <button className="danger-button" type="button" onClick={requestDiscardCheckpoint} disabled={!!busy}>
                 {busy === "discard_checkpoint" ? "Discarding unavailable checkpoint…" : "Discard unavailable checkpoint"}
               </button>
             </div>}
@@ -539,9 +545,18 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
             <p>{checkpoint.next_index.toLocaleString()} candidates completed · {checkpoint.phase} · {checkpoint.algorithm}</p>
             {!active && <div className="job-actions">
               <button className="refresh-button" type="button" onClick={() => runAction("resume", "Python job resumed from its server-side checkpoint.")} disabled={!!busy}>{busy === "resume" ? "Resuming checkpoint…" : "Resume from checkpoint"}</button>
-              <button className="danger-button" type="button" onClick={discardCheckpoint} disabled={!!busy}>{busy === "discard_checkpoint" ? "Discarding checkpoint…" : "Discard checkpoint"}</button>
+              <button className="danger-button" type="button" onClick={requestDiscardCheckpoint} disabled={!!busy}>{busy === "discard_checkpoint" ? "Discarding checkpoint…" : "Discard checkpoint"}</button>
             </div>}
           </> : <p>No validated checkpoint is currently available.</p>}
+          {confirmingDiscard && !active && (checkpointError ? Boolean(session?.id) : Boolean(checkpoint?.available)) && (
+            <InlineConfirm
+              message="Discard the saved Python checkpoint? This cannot be undone."
+              confirmLabel={busy === "discard_checkpoint" ? "Discarding…" : "Confirm discard"}
+              busy={!!busy}
+              onConfirm={discardCheckpoint}
+              onCancel={() => setConfirmingDiscard(false)}
+            />
+          )}
         </div>
       </>}
       {error && session && <p className="form-error" role="alert">{error}</p>}
