@@ -4,7 +4,7 @@ use argon2::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use cmac::Cmac;
-use digest::Digest;
+use digest::{Digest, KeyInit};
 use hmac::{Hmac, Mac};
 use md5::Md5;
 use scrypt::{

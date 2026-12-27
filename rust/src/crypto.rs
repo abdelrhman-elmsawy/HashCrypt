@@ -1,6 +1,6 @@
 use aes_gcm::{
     aead::{Aead, KeyInit, Payload},
-    Aes256Gcm, Nonce,
+    Aes256Gcm,
 };
 use anyhow::{anyhow, Result};
 use pbkdf2::pbkdf2_hmac_array;
@@ -65,7 +65,7 @@ pub fn encrypt_plaintext(
     let aad = associated_data(algorithm, target_hash)?;
     let ciphertext = cipher
         .encrypt(
-            Nonce::from_slice(&nonce),
+            (&nonce).into(),
             Payload {
                 msg: plaintext.as_bytes(),
                 aad: &aad,
@@ -114,7 +114,9 @@ pub fn decrypt_plaintext(
     let aad = associated_data(algorithm, target_hash)?;
     let plaintext = cipher
         .decrypt(
-            Nonce::from_slice(nonce),
+            nonce
+                .try_into()
+                .map_err(|_| anyhow!("encrypted audit nonce is invalid"))?,
             Payload {
                 msg: ciphertext,
                 aad: &aad,

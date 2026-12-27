@@ -3947,11 +3947,11 @@ fn router_with_auth(token: Option<String>) -> Router {
             get(api_v1_list_jobs).post(api_v1_create_job),
         )
         .route("/api/v1/jobs/hashlist", post(api_v1_create_hashlist_job))
-        .route("/api/v1/jobs/:id", get(api_v1_job_status))
-        .route("/api/v1/jobs/:id/:action", post(api_v1_control_job))
-        .route("/api/v1/jobs/:id/checkpoint", get(api_v1_job_checkpoint))
+        .route("/api/v1/jobs/{id}", get(api_v1_job_status))
+        .route("/api/v1/jobs/{id}/{action}", post(api_v1_control_job))
+        .route("/api/v1/jobs/{id}/checkpoint", get(api_v1_job_checkpoint))
         .route(
-            "/api/v1/jobs/:id/checkpoint/discard",
+            "/api/v1/jobs/{id}/checkpoint/discard",
             post(api_v1_discard_job_checkpoint),
         )
         .route("/api/v1/jobs/resume", post(api_v1_resume_job))
@@ -3969,14 +3969,14 @@ fn router_with_auth(token: Option<String>) -> Router {
             get(api_v1_list_wordlists).post(api_v1_upload_wordlist),
         )
         .route(
-            "/api/v1/wordlists/:id",
+            "/api/v1/wordlists/{id}",
             get(api_v1_get_wordlist).delete(api_v1_delete_wordlist),
         )
         // Preserve the original unversioned routes for existing clients.
         .route("/api/jobs", get(list_persisted_jobs).post(create_job))
-        .route("/api/jobs/:id", get(job_status))
-        .route("/api/jobs/:id/:action", post(control_job))
-        .route("/api/jobs/:id/checkpoint", get(job_checkpoint))
+        .route("/api/jobs/{id}", get(job_status))
+        .route("/api/jobs/{id}/{action}", post(control_job))
+        .route("/api/jobs/{id}/checkpoint", get(job_checkpoint))
         .route("/api/jobs/resume", post(resume_job))
         .layer(DefaultBodyLimit::max(72 * 1024 * 1024))
         .route_layer(middleware::from_fn_with_state(
