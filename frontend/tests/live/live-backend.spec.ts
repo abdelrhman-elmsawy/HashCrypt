@@ -376,12 +376,12 @@ async function verifyHistoryFilters(page: Page, targetHash: string, timestamp: s
 }
 
 async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | null, backend: "python" | "rust") {
-  const tokenChecks = await page.evaluate(async () => {
-    const passphrase = "hashcrypt-live-history-passphrase-2026";
+  const passphrase = process.env.HASHCRYPT_ENCRYPTION_PASSPHRASE || "hashcrypt-live-history-passphrase-2026";
+  const tokenChecks = await page.evaluate(async (unlockPassphrase) => {
     const unlockResponse = await fetch("/api/v1/history/unlock", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ passphrase })
+      body: JSON.stringify({ passphrase: unlockPassphrase })
     });
     const unlockPayload = await unlockResponse.json();
     if (unlockResponse.status !== 200 || typeof unlockPayload.session_token !== "string") {
@@ -423,7 +423,7 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
       lockStatus: lockResponse.status,
       revokedStatuses
     };
-  });
+  }, passphrase);
   expect(tokenChecks.unlockStatus, JSON.stringify(tokenChecks)).toBe(200);
   expect(tokenChecks.backend).toBe(backend);
   expect(tokenChecks.expiresInSeconds).toBe(900);
@@ -435,7 +435,7 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
 
   const history = page.locator(".history-workspace");
   await page.getByRole("link", { name: "Audit history" }).click();
-  await history.getByLabel("Encryption passphrase").fill("hashcrypt-live-history-passphrase-2026");
+  await history.getByLabel("Encryption passphrase").fill(passphrase);
   await history.getByRole("button", { name: "Unlock history" }).click();
   await expect(history.getByText("Unlocked", { exact: true })).toBeVisible();
   await history.getByLabel("Reveal recovered values and include them in JSON export").check();
