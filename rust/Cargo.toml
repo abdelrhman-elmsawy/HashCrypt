@@ -25,7 +25,7 @@ md4 = "0.10"
 pbkdf2 = "0.12"
 rand = "0.8"
 rpassword = "7.3"
-md-5 = "0.10"
+md-5 = "0.11"
 oem_cp = "2.1"
 ripemd = "0.1"
 rusqlite = { version = "0.32", features = ["bundled"] }
