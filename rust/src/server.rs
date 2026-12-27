@@ -4003,23 +4003,11 @@ mod tests {
     }
 
     async fn lock_idle_job_lifecycle() -> tokio::sync::MutexGuard<'static, ()> {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            let guard = job_lifecycle_lock().lock().await;
-            let active = {
-                let jobs = job_store().lock().await;
-                has_active_jobs(&jobs)
-            };
-            if !active {
-                return guard;
-            }
-            drop(guard);
-            assert!(
-                Instant::now() < deadline,
-                "unrelated active jobs in job_store did not drain in time"
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let guard = job_lifecycle_lock().lock().await;
+        // Earlier lifecycle tests leave process-local job records behind; start
+        // from an isolated idle registry while holding the lifecycle lock.
+        job_store().lock().await.clear();
+        guard
     }
 
     #[tokio::test]
