@@ -311,21 +311,32 @@ fn wpa_eapol_parameters(
     Ok((mic, ap_mac, client_mac, ssid, anonce, eapol, key_version))
 }
 
+fn derive_wpa_pmk(candidate: &str, ssid: &[u8]) -> Result<Option<[u8; 32]>> {
+    if candidate.len() == 64 && all_hex(candidate) {
+        let decoded = decode_hex(candidate)?;
+        let pmk: [u8; 32] = decoded
+            .try_into()
+            .map_err(|_| anyhow!("WPA PMK hex must decode to 32 bytes"))?;
+        return Ok(Some(pmk));
+    }
+    let password = candidate.as_bytes();
+    if !(8..=63).contains(&password.len()) {
+        return Ok(None);
+    }
+    Ok(Some(pbkdf2::pbkdf2_hmac_array::<Sha1, 32>(
+        password, ssid, 4_096,
+    )))
+}
+
 fn verify_wpa_eapol_candidate(candidate: &str, target: &str) -> Result<bool> {
     let (expected_mic, ap_mac, client_mac, ssid, anonce, eapol, key_version) =
         wpa_eapol_parameters(target)?;
     if candidate.len() > 512 {
         return Ok(false);
     }
-    let password = candidate.as_bytes();
-    let mut pmk = [0u8; 32];
-    if candidate.len() == 64 && all_hex(candidate) {
-        pmk.copy_from_slice(&decode_hex(candidate)?);
-    } else if (8..=63).contains(&password.len()) {
-        pbkdf2::pbkdf2_hmac::<Sha1>(password, &ssid, 4_096, &mut pmk);
-    } else {
+    let Some(pmk) = derive_wpa_pmk(candidate, &ssid)? else {
         return Ok(false);
-    }
+    };
 
     let snonce = &eapol[17..49];
     let mut context = b"Pairwise key expansion\0".to_vec();
@@ -737,16 +748,9 @@ pub(crate) fn verify_candidate(algorithm: &str, candidate: &str, target: &str) -
             let ap_mac = decode_hex(parts[3])?;
             let client_mac = decode_hex(parts[4])?;
             let ssid = decode_hex(parts[5])?;
-            let mut pmk = [0u8; 32];
-            if candidate.len() == 64 && all_hex(candidate) {
-                pmk.copy_from_slice(&decode_hex(candidate)?);
-            } else {
-                let password = candidate.as_bytes();
-                if !(8..=63).contains(&password.len()) {
-                    return Ok(false);
-                }
-                pbkdf2::pbkdf2_hmac::<Sha1>(password, &ssid, 4096, &mut pmk);
-            }
+            let Some(pmk) = derive_wpa_pmk(candidate, &ssid)? else {
+                return Ok(false);
+            };
             let mut pmkid_input = b"PMK Name".to_vec();
             pmkid_input.extend_from_slice(&ap_mac);
             pmkid_input.extend_from_slice(&client_mac);

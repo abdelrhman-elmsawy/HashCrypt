@@ -5000,6 +5000,7 @@ mod tests {
     #[test]
     fn wordlist_library_does_not_follow_symlink_entries() {
         let directory = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
         let outside = tempfile::NamedTempFile::new().unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(
