@@ -28,3 +28,12 @@ updates:
     open-pull-requests-limit: 10
     commit-message:
       prefix: "deps"
+
+  # Rust Cargo dependencies
+  - package-ecosystem: "cargo"
+    directory: "/rust"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "deps"

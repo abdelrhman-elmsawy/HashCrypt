@@ -75,6 +75,17 @@ def main() -> int:
         read("CHANGELOG.md"),
         "latest stable CHANGELOG heading",
     )
+    security_text = read("SECURITY.md")
+    security_table_version = require_match(
+        r"current release:\s*([0-9]+\.[0-9]+\.[0-9]+)\)",
+        security_text,
+        "SECURITY.md supported versions table",
+    )
+    security_footer_version = require_match(
+        r"^\*\*Current stable release:\*\*\s*([0-9]+\.[0-9]+\.[0-9]+)\s*$",
+        security_text,
+        "SECURITY.md current stable release footer",
+    )
 
     release_versions = {
         "pyproject.toml": package_version,
@@ -83,6 +94,8 @@ def main() -> int:
         "README-RELEASE.md": release_guide_version,
         "RELEASE-NOTES.md": release_notes_version,
         "CHANGELOG.md": changelog_version,
+        "SECURITY.md (table)": security_table_version,
+        "SECURITY.md (footer)": security_footer_version,
     }
     mismatches = {
         label: version
