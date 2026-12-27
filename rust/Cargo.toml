@@ -28,7 +28,7 @@ rpassword = "7.3"
 md-5 = "0.10"
 oem_cp = "2.1"
 ripemd = "0.1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha-crypt = "0.6"
