@@ -1,6 +1,6 @@
 # HashCrypt 2.6.0
 
-HashCrypt 2.6.0 is a security, dependency-modernization, and reliability release for Windows x64 and Linux x86_64 portable builds.
+HashCrypt 2.6.0 (2026-12-28) is a security, dependency-modernization, and reliability release for Windows x64 and Linux x86_64 portable builds.
 
 ## Downloads
 
