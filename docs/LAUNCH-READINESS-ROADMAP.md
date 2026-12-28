@@ -1,11 +1,12 @@
 # HashCrypt launch readiness roadmap
 
-Last reviewed: 2026-12-15
-Release: [HashCrypt v2.5.7](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.5.7) — published 2026-12-15
-Release commit: `91ba034af24fc2dc5204dd9c02f01d4b5b66af57`
-Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49452162543 (successful, 12/12 jobs)
-Portable builds, clean-runner verification, and publication: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/49452162423 (successful, 5/5 jobs)
-GitHub Pages deployment: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/47984275734 (1/1 job successful)
+Last reviewed: 2026-12-28
+Release: [HashCrypt v2.6.0](https://github.com/abdelrhman-elmsawy/HashCrypt/releases/tag/v2.6.0) — published 2026-12-28
+Release commit: `40e6b87`
+Release-source CI: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/52200047027 (successful)
+Portable builds, clean-runner verification, and publication: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/52200047098 (successful)
+CodeQL: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/52200047491 (0 open alerts)
+GitHub Pages deployment: https://github.com/abdelrhman-elmsawy/HashCrypt/actions/runs/52198714028 (successful)
 Reference: https://github.com/xismail606/Hash-Cracker
 
 ## Current verified status

@@ -56,8 +56,6 @@ All notable HashCrypt changes are documented here.
 - Displayed checkpoint validation failures in the Python Live Session panel and added an explicit discard action for unavailable checkpoints when their job is inactive.
 - Added Python backend, adapter, desktop/mobile browser, and live Python/Rust integration coverage for all eight lifecycle operations, stale/unknown IDs, active checkpoint guards, and recovery after invalid checkpoint metadata.
 
-## Unreleased
-
 ## 2.5.6 — 2026-12-15
 
 ### Dashboard clarity

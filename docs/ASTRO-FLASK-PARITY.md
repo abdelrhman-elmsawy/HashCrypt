@@ -1,7 +1,7 @@
 # Flask to Astro behavior parity
 
-Status: **behavior-level Flask-to-Astro parity verified for all in-scope workflows; HashCrypt v2.5.7 published 2026-12-15**
-Reviewed: 2026-12-15
+Status: **behavior-level Flask-to-Astro parity verified for all in-scope workflows; HashCrypt v2.6.0 published 2026-12-28**
+Reviewed: 2026-12-28
 Baseline: Flask dashboard and API in `hashcrypt/webapp.py`, `hashcrypt/templates/index.html`, and `hashcrypt/static/dashboard.js`; Astro client in `frontend/src`; backend contract in [API-CONTRACT.md](API-CONTRACT.md).
 
 Current inventory: **30 Verified / 0 Partial / 1 no-migration-required** (31 behavior workflows; 30 operational UI workflows in scope).

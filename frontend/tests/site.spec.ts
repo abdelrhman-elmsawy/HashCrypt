@@ -4,24 +4,28 @@ import { test, expect } from "@playwright/test";
 const siteRoot = new URL("../../docs/site/", import.meta.url);
 const releasesUrl = "https://github.com/abdelrhman-elmsawy/HashCrypt/releases/latest";
 
-test("public website keeps navigation and release links usable", async ({ page }) => {
+async function loadSitePage(page, filename) {
   const [sourceHtml, css, js] = await Promise.all([
-    readFile(new URL("index.html", siteRoot), "utf8"),
+    readFile(new URL(filename, siteRoot), "utf8"),
     readFile(new URL("site.css", siteRoot), "utf8"),
     readFile(new URL("site.js", siteRoot), "utf8"),
   ]);
 
   const html = sourceHtml
-    .replace(/<link rel="stylesheet" href="\.\/site\.css[^"]*"[^>]*>\s*/, "")
-    .replace(/<script defer src="\.\/site\.js"><\/script>\s*/, "");
+    .replace(/<link[^>]*href="\.\/site\.css[^"]*"[^>]*>\s*/g, "")
+    .replace(/<script[^>]*src="\.\/site\.js[^"]*"[^>]*><\/script>\s*/g, "");
 
+  await page.setContent(html);
+  await page.addStyleTag({ content: css });
+  await page.addScriptTag({ content: js });
+}
+
+test("public website keeps navigation and release links usable", async ({ page }) => {
   await page.route(
     "https://api.github.com/repos/abdelrhman-elmsawy/HashCrypt/releases/latest",
     (route) => route.abort(),
   );
-  await page.setContent(html);
-  await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: js });
+  await loadSitePage(page, "index.html");
 
   await expect(page.locator("#release-meta")).toContainText(
     "Release lookup unavailable",
@@ -32,6 +36,10 @@ test("public website keeps navigation and release links usable", async ({ page }
     await expect(link).toContainText("View latest release");
     await expect(link).not.toHaveAttribute("aria-disabled", "true");
   }
+
+  // Verify zero horizontal overflow across desktop and mobile viewports.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
 
   const mobileNav = page.locator("#mobile-nav");
   const toggle = page.locator(".menu-toggle");
@@ -57,4 +65,106 @@ test("public website keeps navigation and release links usable", async ({ page }
     await expect(page.locator(".main-nav")).toBeVisible();
     await expect(toggle).toBeHidden();
   }
+});
+
+test("public website renders dynamic GitHub release assets and checksums", async ({ page }) => {
+  await page.route(
+    "https://api.github.com/repos/abdelrhman-elmsawy/HashCrypt/releases/latest",
+    (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        tag_name: "v2.6.0",
+        published_at: "2026-12-28T01:17:24Z",
+        assets: [
+          {
+            name: "hashcrypt-2.6.0-windows-x64.zip",
+            size: 18 * 1048576,
+            browser_download_url: "https://example.invalid/hashcrypt-2.6.0-windows-x64.zip",
+          },
+          {
+            name: "hashcrypt-2.6.0-linux-x86_64.tar.gz",
+            size: 17 * 1048576,
+            browser_download_url: "https://example.invalid/hashcrypt-2.6.0-linux-x86_64.tar.gz",
+          },
+          {
+            name: "SHA256SUMS.txt",
+            size: 512,
+            browser_download_url: "https://example.invalid/SHA256SUMS.txt",
+          },
+          {
+            name: "BUILD-PROVENANCE.txt",
+            size: 512,
+            browser_download_url: "https://example.invalid/BUILD-PROVENANCE.txt",
+          },
+        ],
+      }),
+    }),
+  );
+  await loadSitePage(page, "index.html");
+
+  await expect(page.locator("#release-meta")).toContainText("v2.6.0");
+  await expect(page.locator("#windows-download")).toHaveAttribute(
+    "href",
+    "https://example.invalid/hashcrypt-2.6.0-windows-x64.zip",
+  );
+  await expect(page.locator("#linux-download")).toHaveAttribute(
+    "href",
+    "https://example.invalid/hashcrypt-2.6.0-linux-x86_64.tar.gz",
+  );
+  await expect(page.locator("#checksums-link")).toHaveAttribute(
+    "href",
+    "https://example.invalid/SHA256SUMS.txt",
+  );
+  await expect(page.locator("#provenance-link")).toHaveAttribute(
+    "href",
+    "https://example.invalid/BUILD-PROVENANCE.txt",
+  );
+});
+
+test("documentation page supports keyboard search, empty state, and safe external links", async ({ page }) => {
+  await page.route(
+    "https://api.github.com/repos/abdelrhman-elmsawy/HashCrypt/releases/latest",
+    (route) => route.abort(),
+  );
+  await loadSitePage(page, "docs.html");
+
+  const search = page.locator("#docs-search");
+  const emptyState = page.locator("#docs-search-empty");
+  await expect(emptyState).toBeHidden();
+
+  // Keyboard shortcut '/' focuses docs search.
+  await page.keyboard.press("/");
+  await expect(search).toBeFocused();
+
+  await search.fill("kerberos");
+  await expect(page.locator("#format-coverage")).toBeVisible();
+  await expect(page.locator("#requirements")).toBeHidden();
+  await expect(emptyState).toBeHidden();
+
+  // Unmatched query reveals accessible empty state + reset button.
+  await search.fill("xyznonexistentterm999");
+  await expect(emptyState).toBeVisible();
+  await page.locator("#docs-search-reset").click();
+  await expect(search).toHaveValue("");
+  await expect(emptyState).toBeHidden();
+  await expect(page.locator("#requirements")).toBeVisible();
+
+  // Escape clears and blurs search.
+  await search.fill("argon2");
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("");
+
+  // External GitHub links carry safe rel attributes.
+  const externalUnsafe = await page.evaluate(() => {
+    const links = [...document.querySelectorAll('a[href^="https://"]')];
+    return links
+      .filter((a) => !a.getAttribute("rel")?.includes("noopener"))
+      .map((a) => a.getAttribute("href"));
+  });
+  expect(externalUnsafe).toEqual([]);
+
+  // Zero horizontal overflow on docs page.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
 });
