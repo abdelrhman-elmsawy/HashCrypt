@@ -29,6 +29,7 @@ export default function DashboardShell() {
   const [hashValue, setHashValue] = useState("");
   const [hashSalt, setHashSalt] = useState("");
   const [hashResult, setHashResult] = useState(null);
+  const [hashCopied, setHashCopied] = useState(false);
   const [hashError, setHashError] = useState("");
   const [hashLoading, setHashLoading] = useState(false);
   const apiBaseUrl = typeof document !== "undefined" ? document.body.dataset.apiBaseUrl || "" : "";
@@ -118,7 +119,7 @@ export default function DashboardShell() {
   };
   const runHash = async (event) => {
     event.preventDefault();
-    setHashLoading(true); setHashError(""); setHashResult(null);
+    setHashLoading(true); setHashError(""); setHashResult(null); setHashCopied(false);
     try {
       const algorithm = hashAlgorithm || hashableFormats[0]?.name;
       if (!algorithm) throw new Error("No hashing algorithms are available from this backend.");
@@ -128,6 +129,17 @@ export default function DashboardShell() {
       setHashResult(await adapter.hash(algorithm, hashValue, salt || undefined));
     } catch (error) { setHashError(error instanceof Error ? error.message : "Digest calculation failed."); }
     finally { setHashLoading(false); }
+  };
+  const copyDigest = async () => {
+    if (!hashResult?.digest) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(hashResult.digest);
+      setHashCopied(true);
+      window.setTimeout(() => setHashCopied(false), 1800);
+    } catch {
+      setHashCopied(false);
+    }
   };
   return <div className="app-shell" data-hydrated={hydrated ? "true" : "false"}>
     <a className="skip-link" href="#overview">Skip to main content</a>
@@ -181,7 +193,7 @@ export default function DashboardShell() {
                 <button className="refresh-button" type="submit" disabled={!adapter || data.loading || !!data.error || hashLoading || !hashValue.length || hashableFormats.length === 0 || (hashRequiresSalt && !hashSalt.length)}>{hashLoading ? "Calculating…" : "Calculate digest"}</button>
               </form>
               {hashError && <p className="form-error" role="alert">{hashError}</p>}
-              {hashResult && <div className="result-card" aria-live="polite"><strong>{hashResult.algorithm}</strong><code>{hashResult.digest}</code><button type="button" className="copy-button" onClick={() => navigator.clipboard?.writeText(hashResult.digest)}>Copy digest</button></div>}
+              {hashResult && <div className="result-card" aria-live="polite"><strong>{hashResult.algorithm}</strong><code>{hashResult.digest}</code><button type="button" className="copy-button" onClick={copyDigest}>{hashCopied ? "Copied" : "Copy digest"}</button></div>}
             </div></section>
           </div>
           <p className="tool-disclaimer">These tools analyze supplied values only. They do not attempt password recovery or start audit jobs.</p>

@@ -2523,6 +2523,16 @@ test("opens the canonical project changelog from the Astro dashboard", async ({ 
   await expect(page.getByRole("link", { name: "Back to dashboard" })).toHaveAttribute("href", "/");
 });
 
+test("changelog preserves the saved light theme preference", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-hydrated", "true");
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.goto("/changelog");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+});
+
 test("exports filtered audit history as spreadsheet-safe CSV", async ({ page }) => {
   await mockApi(page);
   await page.route("**/api/v1/history/export**", async (route) => {

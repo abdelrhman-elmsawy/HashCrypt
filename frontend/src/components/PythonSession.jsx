@@ -47,6 +47,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   const [busy, setBusy] = useState("");
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [error, setError] = useState("");
+  const [pollError, setPollError] = useState("");
   const [notice, setNotice] = useState("");
   const [wordlistError, setWordlistError] = useState("");
   const [wordlists, setWordlists] = useState([]);
@@ -167,9 +168,9 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     try {
       nextSession = await adapter.getPythonSession();
       setSession(nextSession);
-      setError("");
+      setPollError("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
+      setPollError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
     } finally {
       await refreshCheckpoint(nextSession?.id);
       setLoading(false);
@@ -189,10 +190,10 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           nextSession = await adapter.getPythonSession();
           if (active) {
             setSession(nextSession);
-            setError("");
+            setPollError("");
           }
         } catch (cause) {
-          if (active) setError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
+          if (active) setPollError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
         }
         if (Date.now() - lastCheckpointRead.current >= 10000 && nextSession) {
           await refreshCheckpoint(nextSession.id, () => active);
@@ -396,7 +397,16 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   } : localBruteForceEstimate);
   const autoFit = () => {
     const normalizedAlgorithm = startAlgorithm.toLowerCase().replaceAll("-", "").replaceAll("_", "");
-    if (["bcrypt", "md5crypt", "sha256crypt", "sha512crypt", "phpass", "lm"].includes(normalizedAlgorithm)) {
+    const slowFormats = new Set([
+      "bcrypt", "md5crypt", "sha256crypt", "sha512crypt", "phpass", "lm",
+      "scrypt", "argon2", "argon2id", "argon2i", "argon2d",
+      "pbkdf2sha1", "pbkdf2sha256", "pbkdf2sha512",
+      "djangopbkdf2sha256", "djangopbkdf2sha1", "djangosha1",
+      "drupal7", "joomlamd5", "joomla", "aspnetidentityv3", "aspnet",
+      "netntlmv1", "netntlmv2", "wpapmkid", "wpaeapol", "wpa",
+      "krb5tgs", "krb5asrep"
+    ]);
+    if (slowFormats.has(normalizedAlgorithm)) {
       setError("Auto-fit is not offered for adaptive or LM formats; choose a small, deliberate candidate range.");
       return;
     }
@@ -433,7 +443,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
       <span className={"tag" + (status === "running" ? " success" : "")}>{status.replaceAll("_", " ")}</span>
     </div>
     <div className="panel-body">
-      {loading && !session ? <p className="empty-state" role="status">Loading Python session…</p> : error && !session ? <p className="empty-state" role="alert">{error}</p> : <>
+      {loading && !session ? <p className="empty-state" role="status">Loading Python session…</p> : (pollError || error) && !session ? <p className="empty-state" role="alert">{pollError || error}</p> : <>
         {!active && <form className="tool-form python-session-start" onSubmit={startSession}>
           <h3>Start a Python audit</h3>
           <label htmlFor="python-session-mode">Audit mode</label>
@@ -559,7 +569,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           )}
         </div>
       </>}
-      {error && session && <p className="form-error" role="alert">{error}</p>}
+      {(error || pollError) && session && <p className="form-error" role="alert">{error || pollError}</p>}
       {notice && <p className="success-message" role="status">{notice}</p>}
     </div>
   </section>;

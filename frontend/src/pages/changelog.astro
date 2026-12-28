@@ -10,6 +10,14 @@ import "../styles/global.css";
     <meta name="theme-color" content="#080d12" />
     <meta name="description" content="HashCrypt release notes and project changelog." />
     <title>HashCrypt — Changelog</title>
+    <script is:inline>
+      try {
+        const savedTheme = localStorage.getItem("hashcrypt-theme");
+        if (savedTheme === "light" || savedTheme === "dark") {
+          document.documentElement.dataset.theme = savedTheme;
+        }
+      } catch (_) {}
+    </script>
   </head>
   <body>
     <main class="changelog-page">
@@ -32,6 +40,6 @@ import "../styles/global.css";
   .page-heading { margin-bottom: 24px; }
   .page-heading h1 { margin: 8px 0; font-size: clamp(28px, 4vw, 38px); letter-spacing: -.04em; }
   .page-heading p { margin: 0; color: var(--muted); font-size: 13px; }
-  .changelog-content { overflow-x: auto; margin: 0; padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: #c6d3de; font: 12px/1.8 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .changelog-content { overflow-x: auto; margin: 0; padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--hc-c6d3de); font: 12px/1.8 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
   @media (max-width: 640px) { .changelog-page { width: min(100% - 28px, 1120px); padding-top: 24px; } .changelog-content { padding: 16px; font-size: 11px; } }
 </style>

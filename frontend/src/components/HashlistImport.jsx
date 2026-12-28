@@ -47,6 +47,7 @@ export default function HashlistImport({ adapter, onImported, onLibraryChange })
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [dragging, setDragging] = useState(false);
 
   const readFile = async (file) => {
     setError("");
@@ -98,9 +99,15 @@ export default function HashlistImport({ adapter, onImported, onLibraryChange })
       <span className="tag">10 MiB · 100,000 targets</span>
     </div>
     <div className="panel-body">
-      <label className="hashlist-dropzone" htmlFor="hashlist-import-file">
+      <label
+        className={"hashlist-dropzone" + (dragging ? " dragging" : "")}
+        htmlFor="hashlist-import-file"
+        onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => { event.preventDefault(); setDragging(false); readFile(event.dataTransfer.files?.[0]); }}
+      >
         <input id="hashlist-import-file" type="file" accept=".txt,text/plain" disabled={busy !== ""} onChange={(event) => { readFile(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
-        <strong>{busy === "read" ? "Inspecting hashlist…" : "Choose a hashlist text file"}</strong>
+        <strong>{busy === "read" ? "Inspecting hashlist…" : "Choose a hashlist text file or drop it here"}</strong>
         <span>UTF-8 text · one target per line · blank lines and # comments ignored</span>
       </label>
       {error && <p className="form-error" role="alert">{error}</p>}
