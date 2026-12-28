@@ -439,14 +439,25 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   await history.getByRole("button", { name: "Unlock history" }).click();
   await expect(history.getByText("Unlocked", { exact: true })).toBeVisible();
   await history.getByLabel("Reveal recovered values and include them in JSON export").check();
-  const historyResponsePromise = page.waitForResponse((response) =>
-    response.url().includes("/api/v1/history?") && response.url().includes("include_plaintext=true") &&
-    response.status() === 200
-  );
-  await history.getByRole("button", { name: "Refresh history" }).click();
-  const historyResponse = await historyResponsePromise;
-  const payload = await historyResponse.json();
-  const record = payload.history.find((row) => row.target_hash === digest);
+  let record: any;
+  await expect
+    .poll(
+      async () => {
+        const historyResponsePromise = page.waitForResponse(
+          (response) =>
+            response.url().includes("/api/v1/history?") &&
+            response.url().includes("include_plaintext=true") &&
+            response.status() === 200
+        );
+        await history.getByRole("button", { name: "Refresh history" }).click();
+        const historyResponse = await historyResponsePromise;
+        const payload = await historyResponse.json();
+        record = payload.history.find((row: { target_hash: string }) => row.target_hash === digest);
+        return Boolean(record);
+      },
+      { timeout: 15_000, intervals: [250, 500, 1000] }
+    )
+    .toBe(true);
   expect(record).toBeTruthy();
   expect(record.found).toBe(true);
   if (expectedPlaintext) expect(record.plaintext).toBe(expectedPlaintext);
