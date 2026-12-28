@@ -4,7 +4,7 @@ use aes_gcm::{
 };
 use anyhow::{anyhow, Result};
 use pbkdf2::pbkdf2_hmac_array;
-use rand::{rngs::OsRng, Rng};
+use rand::{rngs::SysRng, TryRng};
 use sha2::Sha256;
 
 pub const ENCRYPTION_MAGIC: &[u8; 5] = b"HCPT\x01";
@@ -46,6 +46,19 @@ fn derive_key(passphrase: &str, salt: &[u8], iterations: u32) -> Result<[u8; 32]
     ))
 }
 
+fn os_random_bytes<const N: usize>() -> Result<[u8; N]> {
+    let mut out = Vec::with_capacity(N);
+    while out.len() < N {
+        let word = SysRng
+            .try_next_u64()
+            .map_err(|_| anyhow!("could not read OS randomness"))?;
+        let remaining = N - out.len();
+        out.extend_from_slice(&word.to_le_bytes()[..remaining.min(8)]);
+    }
+    out.try_into()
+        .map_err(|_| anyhow!("could not build random byte array"))
+}
+
 /// Encrypt with the byte-for-byte envelope format used by Python storage.py:
 /// HCPT\\x01 || 16-byte salt || 4-byte big-endian rounds || 12-byte nonce || AES-GCM.
 pub fn encrypt_plaintext(
@@ -55,9 +68,8 @@ pub fn encrypt_plaintext(
     target_hash: &str,
 ) -> Result<Vec<u8>> {
     validate_passphrase(passphrase)?;
-    let mut rng = OsRng;
-    let salt: [u8; 16] = rng.gen();
-    let nonce: [u8; 12] = rng.gen();
+    let salt: [u8; 16] = os_random_bytes()?;
+    let nonce: [u8; 12] = os_random_bytes()?;
 
     let key = derive_key(passphrase, &salt, KDF_ITERATIONS)?;
     let cipher =

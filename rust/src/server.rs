@@ -9,7 +9,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use rand::{rngs::OsRng, RngCore};
+use rand::{rngs::SysRng, TryRng};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -648,7 +648,9 @@ fn history_unlock_sessions() -> &'static Mutex<HashMap<String, HistoryUnlockSess
 
 fn new_history_unlock_token() -> String {
     let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
+    SysRng
+        .try_fill_bytes(&mut bytes)
+        .expect("OS randomness must be available for unlock tokens");
     hex::encode(bytes)
 }
 

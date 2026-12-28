@@ -1317,19 +1317,15 @@ mod tests {
     use super::*;
 
     fn random_test_token(length: usize) -> String {
-        use rand::{distributions::Alphanumeric, Rng};
-        rand::thread_rng()
-            .sample_iter(&Alphanumeric)
-            .take(length)
-            .map(char::from)
-            .collect()
+        use rand::distr::{Alphanumeric, SampleString};
+        Alphanumeric.sample_string(&mut rand::rng(), length)
     }
 
     fn random_bruteforce_candidate() -> String {
-        use rand::Rng;
-        let mut rng = rand::thread_rng();
+        use rand::RngExt;
+        let mut rng = rand::rng();
         (0..2)
-            .map(|_| if rng.gen_range(0..2) == 0 { 'a' } else { 'b' })
+            .map(|_| if rng.random_range(0..2) == 0 { 'a' } else { 'b' })
             .collect()
     }
 
