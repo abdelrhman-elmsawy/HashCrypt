@@ -191,7 +191,7 @@ struct ApiV1MutationResponse {
 
 const API_V1_MUTATION_MAX_WORDS: usize = 10_000;
 const API_V1_MUTATION_MAX_WORD_BYTES: usize = 256;
-const API_V1_MUTATION_MAX_INPUT_BYTES: usize = 1 * 1024 * 1024;
+const API_V1_MUTATION_MAX_INPUT_BYTES: usize = 1024 * 1024;
 const API_V1_MUTATION_MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 const API_V1_MUTATION_MAX_CANDIDATES: usize = 50_000;
 
@@ -866,7 +866,7 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
         let store = job_store().lock().await;
         store.get(&id).cloned().unwrap_or(job)
     };
-    let persisted_status = job.status.clone();
+    let persisted_status = job.status;
     let terminal_write = matches!(
         &persisted_status,
         JobStatus::Completed | JobStatus::Cancelled | JobStatus::Failed
@@ -1593,7 +1593,7 @@ fn verify_hashlist_targets(
 }
 
 fn parse_candidate_wordlist(content: &str) -> Result<Vec<String>, (StatusCode, String)> {
-    if content.as_bytes().len() > WORDLIST_MAX_BYTES || content.contains('\0') {
+    if content.len() > WORDLIST_MAX_BYTES || content.contains('\0') {
         return Err((
             StatusCode::PAYLOAD_TOO_LARGE,
             "candidate wordlist exceeds its size limit or contains binary data".to_string(),
@@ -1605,7 +1605,7 @@ fn parse_candidate_wordlist(content: &str) -> Result<Vec<String>, (StatusCode, S
         if line.trim().is_empty() || line.trim_start().starts_with('#') {
             continue;
         }
-        if line.as_bytes().len() > WORDLIST_MAX_ENTRY_BYTES {
+        if line.len() > WORDLIST_MAX_ENTRY_BYTES {
             return Err((
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "each candidate must be 4 KiB or smaller".to_string(),
@@ -1894,6 +1894,7 @@ async fn run_job(id: String) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn insert_job(
     algorithm: String,
     target: String,
@@ -1967,7 +1968,7 @@ async fn insert_job(
         ),
         targets,
         matches,
-        status: status.clone(),
+        status,
         persistence_pending: status == JobStatus::Completed,
         in_flight: false,
         error: None,
@@ -2030,7 +2031,7 @@ async fn job_status(
             let (elapsed_seconds, rate_per_second, eta_seconds) = live_job_metrics(job);
             return Ok(Json(JobStatusResponse {
                 id,
-                status: job.status.clone(),
+                status: job.status,
                 algorithm: job.algorithm.clone(),
                 next_index: job.next_index,
                 total_candidates: job.candidates.len(),
@@ -2138,7 +2139,7 @@ async fn control_job(
     let (elapsed_seconds, rate_per_second, eta_seconds) = live_job_metrics(job);
     let response = JobStatusResponse {
         id: id.clone(),
-        status: job.status.clone(),
+        status: job.status,
         algorithm: job.algorithm.clone(),
         next_index: job.next_index,
         total_candidates: job.candidates.len(),
@@ -3474,7 +3475,7 @@ struct V1WordlistsResponse {
 }
 
 fn wordlist_entries(content: &str) -> Result<usize, String> {
-    if content.as_bytes().len() > WORDLIST_MAX_BYTES {
+    if content.len() > WORDLIST_MAX_BYTES {
         return Err("wordlist exceeds the 10 MiB size limit".into());
     }
     if content.contains('\0') {
@@ -3492,7 +3493,7 @@ fn wordlist_entries(content: &str) -> Result<usize, String> {
     }
     if entries
         .iter()
-        .any(|entry| entry.as_bytes().len() > WORDLIST_MAX_ENTRY_BYTES)
+        .any(|entry| entry.len() > WORDLIST_MAX_ENTRY_BYTES)
     {
         return Err("each wordlist entry must be 4 KiB or smaller".into());
     }
@@ -3576,7 +3577,7 @@ fn store_wordlist(
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let entries = wordlist_entries(content).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
     let safe_name = safe_wordlist_name(name);
-    let bytes = content.as_bytes().len() as u64;
+    let bytes = content.len() as u64;
     let mut total = 0u64;
     let mut count = 0usize;
     let existing = fs::read_dir(root).map_err(|_| {
@@ -3634,7 +3635,7 @@ fn store_wordlist(
             "wordlist could not be stored".into(),
         )
     })?;
-    if let Err(_) = file.write_all(content.as_bytes()) {
+    if file.write_all(content.as_bytes()).is_err() {
         let _ = fs::remove_file(&path);
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
@@ -3724,7 +3725,7 @@ fn list_wordlists(root: &FsPath) -> Result<Vec<V1WordlistRecord>, String> {
             entries: count,
         });
     }
-    records.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    records.sort_by_key(|a| a.name.to_lowercase());
     Ok(records)
 }
 
@@ -3988,6 +3989,7 @@ fn router_with_auth(token: Option<String>) -> Router {
 }
 
 #[cfg(test)]
+#[allow(clippy::await_holding_lock)]
 mod tests {
     use super::*;
     use axum::{
@@ -5762,7 +5764,7 @@ mod tests {
             let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
             let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(value["api_version"], 1);
-            assert!(value["error"].as_str().unwrap_or_default().len() > 0);
+            assert!(!value["error"].as_str().unwrap_or_default().is_empty());
         }
     }
 
@@ -5790,7 +5792,7 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["api_version"], 1);
-        assert!(value["error"].as_str().unwrap_or_default().len() > 0);
+        assert!(!value["error"].as_str().unwrap_or_default().is_empty());
     }
 
     #[test]

@@ -215,8 +215,8 @@ fn print_formats() {
 
 fn print_history(rows: &[db::AuditRow], include_plaintext: bool) {
     println!(
-        "{:<6} {:<23} {:<12} {:<9} {:>10}  {}",
-        "ID", "UTC", "ALGORITHM", "RESULT", "ATTEMPTS", "TARGET"
+        "{:<6} {:<23} {:<12} {:<9} {:>10}  TARGET",
+        "ID", "UTC", "ALGORITHM", "RESULT", "ATTEMPTS"
     );
     for row in rows {
         println!(
@@ -1093,6 +1093,15 @@ async fn run() -> Result<()> {
     Ok(())
 }
 
+#[tokio::main]
+async fn main() -> Result<()> {
+    if let Err(error) = run().await {
+        eprintln!("hashcrypt-rs: {error:#}");
+        std::process::exit(2);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1154,13 +1163,4 @@ mod tests {
             assert!(validate_loopback_bind(bind).is_ok(), "rejected {address}");
         }
     }
-}
-
-#[tokio::main]
-async fn main() -> Result<()> {
-    if let Err(error) = run().await {
-        eprintln!("hashcrypt-rs: {error:#}");
-        std::process::exit(2);
-    }
-    Ok(())
 }

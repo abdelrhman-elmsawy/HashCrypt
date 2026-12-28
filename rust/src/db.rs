@@ -73,6 +73,7 @@ pub struct JobHistoryRow {
     pub updated_at: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn save_job_snapshot(
     connection: &Connection,
     id: &str,
@@ -124,6 +125,7 @@ pub fn save_job_snapshot(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn save_job_snapshot_with_audit(
     connection: &Connection,
     id: &str,
@@ -386,6 +388,7 @@ pub fn log_wordlist(connection: &Connection, path: &str, entries: usize, bytes: 
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn log_audit(
     connection: &Connection,
     algorithm: &str,
