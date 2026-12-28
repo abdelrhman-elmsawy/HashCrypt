@@ -1325,7 +1325,13 @@ mod tests {
         use rand::RngExt;
         let mut rng = rand::rng();
         (0..2)
-            .map(|_| if rng.random_range(0..2) == 0 { 'a' } else { 'b' })
+            .map(|_| {
+                if rng.random_range(0..2) == 0 {
+                    'a'
+                } else {
+                    'b'
+                }
+            })
             .collect()
     }
 
