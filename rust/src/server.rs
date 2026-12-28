@@ -4006,6 +4006,36 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    struct ScopedDataDir {
+        _env_guard: std::sync::MutexGuard<'static, ()>,
+        _directory: tempfile::TempDir,
+        previous: Option<std::ffi::OsString>,
+    }
+
+    impl ScopedDataDir {
+        fn new() -> Self {
+            let env_guard = lock_env();
+            let directory = tempfile::tempdir().unwrap();
+            let previous = std::env::var_os("HASHCRYPT_DATA_DIR");
+            std::env::set_var("HASHCRYPT_DATA_DIR", directory.path());
+            Self {
+                _env_guard: env_guard,
+                _directory: directory,
+                previous,
+            }
+        }
+    }
+
+    impl Drop for ScopedDataDir {
+        fn drop(&mut self) {
+            if let Some(value) = self.previous.take() {
+                std::env::set_var("HASHCRYPT_DATA_DIR", value);
+            } else {
+                std::env::remove_var("HASHCRYPT_DATA_DIR");
+            }
+        }
+    }
+
     async fn lock_idle_job_lifecycle() -> tokio::sync::MutexGuard<'static, ()> {
         let guard = job_lifecycle_lock().lock().await;
         // Earlier lifecycle tests leave process-local job records behind; start
@@ -5675,6 +5705,7 @@ mod tests {
 
     #[tokio::test]
     async fn v1_async_jobs_expand_mutations_before_checkpointing() {
+        let _data_dir = ScopedDataDir::new();
         let target = hashcrypt_rs::digest_hex("sha256", b"never-match").unwrap();
         let response = router()
             .oneshot(
@@ -6520,6 +6551,7 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_pause_requests_are_serialized_and_persist_one_state() {
+        let _data_dir = ScopedDataDir::new();
         let target = bcrypt::hash("password", 12).unwrap();
         let candidates = vec!["wrong".to_string(); 128];
         let response = router()
@@ -6609,6 +6641,7 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_resume_requests_leave_one_serialized_transition() {
+        let _data_dir = ScopedDataDir::new();
         let target = bcrypt::hash("password", 12).unwrap();
         let candidates = vec!["wrong".to_string(); 128];
         let response = router()
@@ -6733,6 +6766,7 @@ mod tests {
 
     #[tokio::test]
     async fn job_lifecycle_supports_pause_resume_cancel_and_checkpoints() {
+        let _data_dir = ScopedDataDir::new();
         let target = bcrypt::hash("password", 12).unwrap();
         let candidates = vec!["wrong".to_string(); 128];
         let response = router()
@@ -6826,6 +6860,7 @@ mod tests {
 
     #[tokio::test]
     async fn job_resume_continues_from_a_candidate_bound_checkpoint() {
+        let _data_dir = ScopedDataDir::new();
         let target = hashcrypt_rs::digest_hex("sha256", b"password").unwrap();
         let candidates = vec!["wrong".to_string(), "password".to_string()];
         let checkpoint = JobCheckpoint {

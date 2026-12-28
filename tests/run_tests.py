@@ -6075,6 +6075,141 @@ def t_shared_digest_parity_vectors():
         check("shared digest fixture loads and validates", False, repr(exc))
 
 
+def t_cli_gen_privacy_and_local_csrf():
+    print("- Phase 15: CLI gen fallbacks, env-passphrase privacy, and local CSRF")
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from hashcrypt import cli, webapp
+
+    # 1. cmd_gen must work with MD4, RIPEMD-160, NTLM, and salted formats without OpenSSL crashes
+    out = StringIO()
+    with redirect_stdout(out):
+        code = cli.cmd_gen(SimpleNamespace(
+            word="dragon", algorithms=["md5", "md4", "ntlm", "ripemd160", "sha256"], salt=None))
+    check("cmd_gen supports md4, ripemd160, ntlm, md5, sha256 via portable fallbacks",
+          code == 0
+          and cracker.compute_digest("dragon", "md4") in out.getvalue()
+          and cracker.compute_digest("dragon", "ripemd160") in out.getvalue()
+          and cracker.compute_digest("dragon", "ntlm") in out.getvalue(),
+          out.getvalue())
+
+    out_salted = StringIO()
+    with redirect_stdout(out_salted):
+        code_salted = cli.cmd_gen(SimpleNamespace(
+            word="dragon", algorithms=["sha256_pass_salt", "sha256_salt_pass"], salt="pepper"))
+    check("cmd_gen supports explicit salted formats with --salt",
+          code_salted == 0
+          and hashlib.sha256(b"dragonpepper").hexdigest() in out_salted.getvalue()
+          and hashlib.sha256(b"pepperdragon").hexdigest() in out_salted.getvalue(),
+          out_salted.getvalue())
+
+    out_missing_salt = StringIO()
+    with redirect_stdout(out_missing_salt):
+        code_missing = cli.cmd_gen(SimpleNamespace(
+            word="dragon", algorithms=["sha256_pass_salt"], salt=None))
+    check("cmd_gen rejects salted formats without --salt", code_missing == 2)
+
+    out_adaptive = StringIO()
+    with redirect_stdout(out_adaptive):
+        code_adaptive = cli.cmd_gen(SimpleNamespace(
+            word="dragon", algorithms=["bcrypt"], salt=None))
+    check("cmd_gen rejects adaptive formats cleanly without traceback", code_adaptive == 2)
+
+    # 2. Candidate-budget error must never print literal {RESET}
+    with tempfile.TemporaryDirectory() as d:
+        wl = os.path.join(d, "w.txt")
+        with open(wl, "w", encoding="utf-8") as fh:
+            fh.write("a\nb\nc\n")
+        out_budget = StringIO()
+        with redirect_stdout(out_budget):
+            code_budget = cli.cmd_crack(SimpleNamespace(
+                hash=hashlib.md5(b"a").hexdigest(), algo="md5", wordlist=wl,
+                brute=None, lengths=(1, 1), threads=1, processes=False,
+                salt=None, salt_pos="append", db=os.path.join(d, "b.db"),
+                no_log=True, store_plaintext=False, encrypt_plaintext=False,
+                max_candidates=1, note=None, rules=None))
+        check("candidate-budget error formats cleanly without literal {RESET}",
+              code_budget == 2 and "{RESET}" not in out_budget.getvalue(),
+              out_budget.getvalue())
+
+    # 3. CLI history/export/crack must NOT silently decrypt or encrypt from env passphrase without opt-in flags
+    old_pass = os.environ.get("HASHCRYPT_ENCRYPTION_PASSPHRASE")
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            db_path = os.path.join(d, "privacy.db")
+            wl = os.path.join(d, "words.txt")
+            with open(wl, "w", encoding="utf-8") as fh:
+                fh.write("topsecret-value\n")
+            target = hashlib.sha256(b"topsecret-value").hexdigest()
+            os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"] = "env-passphrase-should-not-auto-apply"
+
+            # Without --encrypt-plaintext, crack must not store encrypted plaintext from env
+            out_crack = StringIO()
+            with redirect_stdout(out_crack):
+                code_c = cli.cmd_crack(SimpleNamespace(
+                    hash=target, algo="sha256", wordlist=wl, brute=None,
+                    lengths=(1, 1), threads=1, processes=False, salt=None,
+                    salt_pos="append", db=db_path, no_log=False,
+                    store_plaintext=False, encrypt_plaintext=False,
+                    note=None, rules=None))
+            db = storage.AuditDB(db_path, use_env_passphrase=False)
+            rows = db.history(limit=10)
+            db.close()
+            check("CLI crack without --encrypt-plaintext does not retain plaintext from env passphrase",
+                  code_c == 0 and len(rows) == 1
+                  and rows[0]["plaintext"] is None
+                  and rows[0]["plaintext_encrypted"] is False)
+
+            # Store one encrypted row explicitly, then verify history without --decrypt-plaintext stays redacted
+            db_enc = storage.AuditDB(
+                db_path, encryption_passphrase=os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"],
+                use_env_passphrase=False)
+            db_enc.log_session(storage.AuditRecord(
+                algorithm="sha256", target_hash=target, method="dictionary",
+                found=True, plaintext="topsecret-value", attempts=1,
+                total_candidates=1, elapsed_sec=0.01, rate_hps=100.0,
+                workers=1, engine="sequential"))
+            db_enc.close()
+
+            out_hist = StringIO()
+            with redirect_stdout(out_hist):
+                code_h = cli.cmd_history(SimpleNamespace(
+                    db=db_path, limit=10, found_only=False, algo=None,
+                    decrypt_plaintext=False))
+            check("CLI history without --decrypt-plaintext stays redacted even when env passphrase is set",
+                  code_h == 0 and "topsecret-value" not in out_hist.getvalue()
+                  and "[encrypted]" in out_hist.getvalue(),
+                  out_hist.getvalue())
+
+            export_file = os.path.join(d, "exp.json")
+            os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"] = "wrong-env-passphrase-must-be-ignored"
+            code_e = cli.cmd_export(SimpleNamespace(
+                db=db_path, format="json", output=export_file, algo=None,
+                status="all", query=None, date_from=None, date_to=None,
+                include_plaintext=False, decrypt_plaintext=False))
+            check("CLI export without --decrypt-plaintext ignores unrelated env passphrase",
+                  code_e == 0 and "topsecret-value" not in open(export_file, encoding="utf-8").read())
+    finally:
+        if old_pass is None:
+            os.environ.pop("HASHCRYPT_ENCRYPTION_PASSPHRASE", None)
+        else:
+            os.environ["HASHCRYPT_ENCRYPTION_PASSPHRASE"] = old_pass
+
+    # 4. Local Flask mode must block cross-origin DELETE and emit security headers
+    if webapp.Flask is not None:
+        client = webapp.app.test_client()
+        with client.delete(
+            "/api/v1/wordlists/" + "a" * 32,
+            headers={"Origin": "https://evil.example"},
+        ) as resp:
+            check("local Flask mode rejects cross-origin DELETE requests with 403",
+                  resp.status_code == 403)
+        with client.get("/healthz") as resp:
+            check("Flask emits Permissions-Policy and frame-ancestors CSP headers",
+                  "camera=()" in resp.headers.get("Permissions-Policy", "")
+                  and "frame-ancestors 'none'" in resp.headers.get("Content-Security-Policy", ""))
+
+
 if __name__ == "__main__":
     print("HashCrypt self-tests")
 
@@ -6113,6 +6248,7 @@ if __name__ == "__main__":
     t_dashboard_checkpoint_restart_resume()
     t_dashboard_hashlist_checkpoint_resume()
     t_dashboard_bruteforce_checkpoint_resume()
+    t_cli_gen_privacy_and_local_csrf()
 
     print(f"\n{PASS} passed, {FAIL} failed")
 

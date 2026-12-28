@@ -517,7 +517,7 @@ else:
 
         if not _request_host_is_loopback():
             return jsonify(error="dashboard requests must use a loopback Host"), 403
-        if request.method == "POST" and not _same_origin_request():
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and not _same_origin_request():
             return jsonify(error="cross-origin requests are not allowed"), 403
         return None
 
@@ -526,6 +526,11 @@ else:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
+        )
         if _public_access_enabled():
             # Audit results and exports must not be cached by shared proxies.
             response.headers["Cache-Control"] = "private, no-store"

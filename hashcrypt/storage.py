@@ -476,11 +476,16 @@ def fmt_session_row(row: dict) -> str:
 
 def print_history(path: str = DEFAULT_DB, limit: int = 25,
                   only_found: bool = False, algo: str | None = None,
-                  encryption_passphrase: str | None = None) -> None:
+                  encryption_passphrase: str | None = None,
+                  use_env_passphrase: bool = True) -> None:
     if not os.path.exists(path):
         print(f"No audit database yet at {path}")
         return
-    db = AuditDB(path, encryption_passphrase=encryption_passphrase)
+    db = AuditDB(
+        path,
+        encryption_passphrase=encryption_passphrase,
+        use_env_passphrase=use_env_passphrase,
+    )
     try:
         rows = db.history(limit=limit, only_found=only_found, algo=algo)
         if not rows:

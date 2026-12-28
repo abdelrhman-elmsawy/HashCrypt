@@ -9,10 +9,15 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Push-Location $Root
 try {
     if ($Backend -in @("python", "both")) {
+        $UsePyLauncher = $false
         $PythonCommand = Get-Command py.exe -ErrorAction SilentlyContinue
         if ($PythonCommand) {
-            & py.exe -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,9) else 1)"
-            if ($LASTEXITCODE -ne 0) { throw "Python 3.9 or newer is required." }
+            & py.exe -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,9) else 1)" 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                $UsePyLauncher = $true
+            }
+        }
+        if ($UsePyLauncher) {
             & py.exe -3 -m venv .venv
         } else {
             if (-not (Get-Command python.exe -ErrorAction SilentlyContinue)) {
