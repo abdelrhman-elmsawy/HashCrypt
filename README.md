@@ -4,7 +4,7 @@
 
 HashCrypt is designed for coursework, controlled labs, and security assessments that you own or are explicitly authorized to perform. It does not decrypt hashes: it hashes candidate values and compares the resulting digests with the supplied targets.
 
-**Current version: 2.5.9** · Supports Python 3.9–3.13.
+**Current version: 2.6.0** · Supports Python 3.9–3.13.
 
 [![CI](https://github.com/abdelrhman-elmsawy/HashCrypt/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abdelrhman-elmsawy/HashCrypt/actions)
 
@@ -73,7 +73,7 @@ HashCrypt does not decrypt hashes. It hashes candidate values and compares the r
 - Astro + React dashboard served locally by Flask, with the legacy Flask-rendered page retained only as a build-less source fallback.
 - Bounded candidate verification for all 18 reference-table formats across Python and Rust, including Kerberos etype-23 and WPA PMKID/EAPOL capture formats; encoded/adaptive work remains explicitly capped.
 - Rust asynchronous jobs support salted/adaptive hashlist and brute-force workflows, server-side mutation expansion, durable same-backend checkpoints, and exact ordered-candidate resume.
-- Astro + React provides the production dashboard workspaces for Python sessions, Rust jobs, wordlists, mutation, audit history, analytics, and benchmarks, with keyboard, screen-reader, and narrow-screen regression coverage.
+- Astro + React provides the production dashboard workspaces for Python sessions, Rust jobs, wordlists, mutation, audit history, analytics, and benchmarks, with accessible inline confirmation dialogs (`role="alertdialog"`), keyboard, screen-reader, and narrow-screen regression coverage.
 - Python and Rust share audit-history unlock/lock contracts and HCPT v1 encrypted-plaintext interoperability; plaintext remains opt-in and hidden by default.
 - Rust job-creation endpoints return explicit API-version and backend identity fields; the frontend adapter rejects unsupported or mismatched response envelopes.
 - Optional password-protected, single-operator Flask dashboard mode for self-managed hosting. The experimental Rust API remains loopback-only and is not approved for remote deployment.
@@ -133,7 +133,7 @@ Download the latest portable Windows and Linux builds from the [GitHub Releases 
 
 - **Windows x64:** download and extract the `hashcrypt-*-windows-x64.zip` archive. Double-click `Start-HashCrypt.bat` to start the local dashboard and open your browser automatically, or run `hashcrypt.exe` from PowerShell.
 - **Linux x86_64:** download and extract the `hashcrypt-*-linux-x86_64.tar.gz` archive, then run `./hashcrypt` from a terminal. The Linux executable is built on Ubuntu 22.04.
-- Both portable builds include the CLI, Flask dashboard, bundled demo wordlist, encrypted-audit support, and adaptive hash verification. Python does not need to be installed separately.
+- Both portable builds include the CLI, Flask dashboard, bundled demo wordlist, encrypted-audit support, and adaptive hash verification, and ship with `SHA256SUMS.txt`, `BUILD-PROVENANCE.txt`, and GitHub build-provenance attestations. Python does not need to be installed separately.
 - On Windows, `Start-HashCrypt.bat` opens the Dashboard automatically. On Linux, run `./hashcrypt web`, then open `http://127.0.0.1:5000`. The dashboard runs locally; GitHub Pages hosts only the static product and download website.
 
 These are console applications with a browser-based local dashboard, not native desktop GUI installers. The Windows executable is not code-signed, so Windows SmartScreen may show its standard unknown-publisher warning. Linux support targets x86_64 systems with a compatible glibc.

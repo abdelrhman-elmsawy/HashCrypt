@@ -1,6 +1,6 @@
-# HashCrypt 2.5.9 — Portable Builds
+# HashCrypt 2.6.0 — Portable Builds
 
-HashCrypt 2.5.9 is a maintenance release for Windows x64 and Linux x86_64. It improves Python Jobs API cancellation consistency and live Hashlist checkpoint handling. Python remains the default feature-complete backend; Rust remains experimental and loopback-only.
+HashCrypt 2.6.0 is a security, dependency, and reliability release for Windows x64 and Linux x86_64. It hardens CI and release supply-chain integrity, upgrades the Rust and Astro dependency stacks, replaces browser `window.confirm()` prompts with accessible inline confirmation controls, and stabilizes Rust and live browser tests. Python remains the default feature-complete backend; Rust remains experimental and loopback-only.
 
 ## Windows x64
 
@@ -25,7 +25,15 @@ chmod +x ./hashcrypt
 
 Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop the dashboard. The Linux binary is built on Ubuntu 22.04 and targets x86_64 systems with a compatible glibc.
 
-## What's updated in 2.5.9
+## What's updated in 2.6.0
+
+- Pinned all GitHub Actions workflows to immutable commit SHAs, added GitHub build-provenance attestations (`actions/attest-build-provenance`), required same-commit green CI before release publication, added an advisory Python & Rust dependency audit job, and enabled Dependabot monitoring for Cargo.
+- Upgraded the Rust dependency stack (RustCrypto crates, `axum 0.8`, `rusqlite 0.44`, `base64 0.23`, `rpassword 8.0`, and `rand 0.10` with `SysRng`), resolved all CodeQL findings (0 open alerts), and cleared all `cargo clippy --all-targets -- -D warnings` diagnostics.
+- Upgraded Astro (`7.5.3`), `@astrojs/react`, `lucide-react`, `@playwright/test`, and resolved `npm audit` findings via a `domutils` override.
+- Replaced native `window.confirm()` calls across the dashboard with an accessible `InlineConfirm` (`role="alertdialog"`) component, fixed light-mode footer contrast, and removed duplicate sidebar icons.
+- Stabilized parallel Rust server tests and live browser history-refresh polling.
+
+## Previous 2.5.9 maintenance
 
 - Made repeated cancellation requests for the same Python job idempotent during cancellation and after the job reaches `cancelled`.
 - Kept HTTP 409 for other unsupported state transitions and HTTP 404 for unknown job IDs.

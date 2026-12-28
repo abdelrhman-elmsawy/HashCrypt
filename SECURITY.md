@@ -10,8 +10,8 @@ Security fixes are provided for the latest stable release line only. Users shoul
 
 | Version | Security Support |
 |---|---|
-| 2.5.x (latest stable release line; current release: 2.5.9) | Supported |
-| 2.4.x and earlier | Not supported |
+| 2.6.x (latest stable release line; current release: 2.6.0) | Supported |
+| 2.5.x and earlier | Not supported |
 
 Older releases may contain known issues that have since been corrected. Reports against unsupported versions may be assessed against the latest supported release, but fixes are not promised for older lines.
 
@@ -109,11 +109,11 @@ Only test hashes, systems, and data that you own or have explicit permission to 
 
 ## Security Updates
 
-Security-related fixes and material announcements are documented in the official [release notes](RELEASE-NOTES.md) and [changelog](CHANGELOG.md). The latest stable release and its verified distribution assets are available from [GitHub Releases](https://github.com/abdelrhman-elmsawy/HashCrypt/releases).
+Security-related fixes and material announcements are documented in the official [release notes](RELEASE-NOTES.md) and [changelog](CHANGELOG.md). The latest stable release and its verified distribution assets (including `SHA256SUMS.txt`, `BUILD-PROVENANCE.txt`, and GitHub build-provenance attestations) are available from [GitHub Releases](https://github.com/abdelrhman-elmsawy/HashCrypt/releases).
 
 ---
 
 **Maintained by:** Abdelrhman Elmsawy  
 **Project:** HashCrypt  
-**Current stable release:** 2.5.9  
+**Current stable release:** 2.6.0  
 **License:** MIT

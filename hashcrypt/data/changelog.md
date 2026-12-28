@@ -2,6 +2,147 @@
 
 All notable HashCrypt changes are documented here.
 
+## Unreleased
+
+## 2.6.0 — 2026-12-28
+
+### Security & Supply Chain
+- Pinned all GitHub Actions workflows to immutable commit SHAs and added GitHub build-provenance attestations (`actions/attest-build-provenance`) to release artifacts.
+- Required same-commit green CI verification before release publication, added an advisory Python & Rust dependency audit job, and masked ephemeral randomly generated test passphrases in CI.
+- Extended `packaging/check_release_metadata.py` to enforce `SECURITY.md` version synchronization and enabled Dependabot monitoring for Cargo.
+- Eliminated zero-initialized WPA PMK buffers in `rust/src/encoded.rs` using `pbkdf2::pbkdf2_hmac_array`, bringing open CodeQL Code Scanning alerts to `0`.
+
+### Rust Backend
+- Upgraded Rust dependencies across RustCrypto crates, `axum 0.8`, `rusqlite 0.44`, `base64 0.23`, `rpassword 8.0`, and migrated `rand` from `0.8` to `0.10` (`SysRng`, `TryRng`, `RngExt`, `SampleString`).
+- Resolved all Rust compiler warnings on Windows and all `cargo clippy --all-targets -- -D warnings` diagnostics across `lib`, `bin`, and test targets.
+
+### Dashboard & Frontend
+- Replaced all browser `window.confirm()` calls (`AuditHistory.jsx`, `AuditJobs.jsx`, `PythonSession.jsx`, `Wordlists.jsx`) with an accessible `InlineConfirm.jsx` (`role="alertdialog"`) component and updated desktop/mobile/live Playwright tests.
+- Fixed light-mode footer contrast, removed duplicate sidebar icons, upgraded Astro (`7.5.3`), `@astrojs/react` (`7.1.11`), `lucide-react` (`1.96.0`), and `@playwright/test` (`1.66.1`), and resolved `npm audit` highs via a `domutils` override.
+- Updated the GitHub Pages website (`docs/site/index.html`, `docs/site/docs.html`) to `v2.6.0` and documented build-provenance attestations.
+
+### Testing & Reliability
+- Stabilized parallel Rust server tests (`lock_env`, `lock_idle_job_lifecycle`, concurrent audit-row assertions, and debug bcrypt completion deadlines) so all 128 Rust tests pass in parallel.
+- Updated `verifyEncryptedHistory` in `frontend/tests/live/live-backend.spec.ts` to poll `Refresh history` until asynchronous Rust SQLite audit rows commit, and read `HASHCRYPT_ENCRYPTION_PASSPHRASE` from the environment.
+
+## 2.5.9 — 2026-12-21
+
+### Python Jobs API
+- Made repeated cancellation requests for the same Python job idempotent while cancellation is in progress and after the job reaches `cancelled`, returning the current job snapshot.
+- Clarified the distinction between idempotent cancellation and other unsupported state transitions in the API contract and Python Jobs API documentation.
+
+### Checkpoint reliability
+- Hardened the live Hashlist checkpoint-discard browser workflow so it synchronizes with the newly started job ID and verifies that the checkpoint belongs to that job before discard.
+- Aligned live backend regression coverage with the documented cancellation behavior and guarded against stale polling state.
+
+## 2.5.8 — 2026-12-21
+
+### Frontend dependencies
+- Updated Astro from 7.5.0 to 7.5.2 and Lucide React from 1.89.0 to 1.94.0.
+- Reconciled the frontend lockfile with the updated dependency tree.
+- Preserved the explicit `css-what` override in both `frontend/package.json` and `frontend/package-lock.json`.
+
+### Release validation
+- Re-ran CI, Python compatibility tests, Rust formatting/Clippy/crate tests on Windows and Ubuntu, Astro desktop/mobile browser tests, live Python/Rust integration, and Python source/wheel distribution checks.
+- Built Windows x64 and Linux x86_64 portable archives and verified both extracted archives on clean runners.
+- The release workflow generates SHA-256 checksums and build provenance before publication.
+
+## 2.5.7 — 2026-12-15
+
+### Python Jobs API
+- Exposed Python single-worker create, list, per-job detail, pause, resume, cancel, checkpoint inspect, and checkpoint discard through the versioned Jobs API with stable opaque job IDs.
+- Bound every Python control and checkpoint operation to the requested job ID; kept checkpoint inputs server-owned, excluded candidate lists and recovered plaintext from API snapshots, and preserved the one-worker-per-process execution model.
+- Routed the Astro Python Live Session through the Jobs API and separated lightweight status polling from checkpoint validation; older list-only Python APIs retain a compatibility bridge to the previous session endpoints.
+- Displayed checkpoint validation failures in the Python Live Session panel and added an explicit discard action for unavailable checkpoints when their job is inactive.
+- Added Python backend, adapter, desktop/mobile browser, and live Python/Rust integration coverage for all eight lifecycle operations, stale/unknown IDs, active checkpoint guards, and recovery after invalid checkpoint metadata.
+
+## Unreleased
+
+## 2.5.6 — 2026-12-15
+
+### Dashboard clarity
+- Renamed the Overview integration panel to **Job API capabilities** so its scope is explicit.
+- Changed unavailable operation labels from `Not supported` to `Not exposed by this API`, distinguishing an endpoint boundary from an application-wide feature limitation.
+- Added backend-specific guidance: Python's versioned Jobs API is read-only while Python Live Session controls remain available separately; Rust lifecycle capabilities are exposed through its versioned Jobs API and managed in Audit Jobs.
+- Added browser regression coverage for both Rust capability reporting and Python's separate live-session controls. No hash engine, job lifecycle, or authorization behavior was changed by this UI clarification.
+
+### Verification
+- Python self-tests: 841 passed / 0 failed on each supported version, Python 3.9–3.13.
+- Rust crate tests: 84 passed / 0 failed on Ubuntu and 83 passed / 0 failed on Windows.
+- Astro Chromium desktop/mobile suite: 160 passed.
+- Live Python/Rust browser integration: 43 passed.
+- CodeQL passed for Python, Rust, JavaScript/TypeScript, and GitHub Actions.
+- Windows/Linux portable builds and clean-runner verification passed.
+- Release distributions and release metadata validation passed.
+
+## 2.5.5 — 2026-12-15
+
+### Fixed and reliability
+- Serialized Python dashboard checkpoint reads, writes, and deletion within the running process to prevent in-process read/write races.
+- Added bounded exponential retry for transient Windows file-sharing violations during atomic checkpoint replacement.
+- Preserved the last valid checkpoint if all replacement attempts fail and removed incomplete temporary files.
+- Kept checkpoint payload size/schema validation and recovered-plaintext exclusion unchanged.
+
+### Verification
+- Python self-tests: 841 passed / 0 failed on each supported version, Python 3.9–3.13.
+- Rust crate tests: 84 passed / 0 failed on Ubuntu and 83 passed / 0 failed on Windows.
+- Astro Chromium desktop/mobile suite: 158 passed.
+- Live Python/Rust browser integration: 43 passed, including Rust process-restart checkpoint recovery.
+- CodeQL passed for Python, Rust, JavaScript/TypeScript, and GitHub Actions.
+- Windows/Linux portable builds and clean-runner verification passed.
+
+## 2.5.4 — 2026-12-15
+
+### Dashboard and API
+- Completed behavior-level Astro migration verification for all 30 in-scope operational dashboard workflows: **30 Verified / 0 Partial / 1 no-migration-required**. This does not claim pixel-identical rendering or identical Python/Rust capabilities.
+- Added a dedicated Astro hashlist import flow with duplicate-aware preview, UTF-8 and structure validation, saved-input handoff, and backend-authoritative target and candidate limits.
+- Improved shared wordlist save, refresh, replacement, deletion, and selected-ID synchronization across Python sessions and Rust Audit Jobs, including stale-response and failed-refresh handling.
+- Expanded live Python session and Rust asynchronous-job coverage for lifecycle controls, salted/adaptive searches, mixed hashlists, capability gates, malformed inputs, and resource boundaries.
+- Improved structured hash identification in Python and made backend-specific identification capabilities explicit; Rust remains raw-hex-only for identification.
+
+### Audit history and recovery
+- Added cross-backend History pagination and deeper filter coverage while retaining the bounded latest-1,000-row CSV/JSON export contract.
+- Hardened History clearing against concurrent audit-job starts and duplicate lifecycle requests; Python and Rust storage/query failures return sanitized API responses.
+- Strengthened Python and Rust checkpoint validation, durability, process-restart resume, concurrent snapshot semantics, and discard safety. Rust checkpoint discard remains idempotent and does not delete its separate Audit History record.
+- Improved empty CSV/JSON exports, stale History response handling, and unlock/lock and redaction regression coverage.
+
+### Verification and maintenance
+- Expanded live Python Flask and Rust Axum integration tests for raw and salted formats, mixed hashlists, adaptive candidate caps, malformed-target handling, lifecycle transitions, History filters/exports, and checkpoint recovery.
+- Expanded Astro desktop/tablet/mobile browser coverage for navigation, accessibility, workspace validation, backend retry and failure states.
+- Extended portable smoke verification for packaged-dashboard availability, user-data continuity, and Python checkpoint recovery after process restart.
+- Kept release metadata validation aligned across the Python package, Python module, README, portable release guide, release notes, and CHANGELOG; Rust and frontend versions remain independently versioned.
+
+## 2.5.3 — 2026-12-10
+
+### Security and reliability
+- Added explicit CodeQL suppression annotations at the exact legacy algorithm call sites, documenting the compatibility requirements for existing records.
+- Kept DES/ECB restricted to offline verification of existing NetNTLMv1 challenge-response records; no new encryption or credential-storage use was introduced.
+- Kept Drupal 7 iterative SHA-512 and Joomla salted-MD5 procedures solely for verification of existing legacy records.
+- Retained the 2.5.2 hardening for Rust checkpoint validation, benchmark allocation, and Astro static asset path protections.
+
+### Verification and distribution
+- Published official stable portable builds for Windows x64 and Linux x86_64.
+- CI, portable build and clean-runner verification, and CodeQL analysis passed for the release source commit.
+- Release assets include platform archives, SHA-256 checksums, and build provenance.
+
+## 2.5.2 — 2026-12-10
+
+### Security
+- Hardened Astro asset serving against path traversal and added a regression test with a real outside-root file.
+- Added strict checkpoint metadata and candidate-list bounds; hashlist checkpoint validation and resume now reuse one parsed DTO.
+- Removed request-sized preallocation from the Rust benchmark endpoint.
+
+### Tests and compatibility
+- Moved Rust known-answer protocol data into fixtures.
+- Removed test-only DES response generation and replaced Joomla MD5 and NetNTLMv2 HMAC-MD5 test generation with precomputed vectors.
+- Retained legacy verification algorithms only for compatibility with existing Joomla, Drupal 7, NetNTLMv1, and NetNTLMv2 records.
+
+### Verification
+- CI passed across Python 3.9–3.13, Windows compatibility, Rust on Windows and Ubuntu, Astro browser tests, and distribution builds.
+- Portable Windows/Linux builds and clean-runner smoke verification passed.
+- CodeQL analysis completed for Python, JavaScript/TypeScript, Rust, and GitHub Actions.
+
+
 ## 2.5.1 — 2026-12-10
 
 ### Fixed

@@ -4,6 +4,27 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
+## 2.6.0 — 2026-12-28
+
+### Security & Supply Chain
+- Pinned all GitHub Actions workflows to immutable commit SHAs and added GitHub build-provenance attestations (`actions/attest-build-provenance`) to release artifacts.
+- Required same-commit green CI verification before release publication, added an advisory Python & Rust dependency audit job, and masked ephemeral randomly generated test passphrases in CI.
+- Extended `packaging/check_release_metadata.py` to enforce `SECURITY.md` version synchronization and enabled Dependabot monitoring for Cargo.
+- Eliminated zero-initialized WPA PMK buffers in `rust/src/encoded.rs` using `pbkdf2::pbkdf2_hmac_array`, bringing open CodeQL Code Scanning alerts to `0`.
+
+### Rust Backend
+- Upgraded Rust dependencies across RustCrypto crates, `axum 0.8`, `rusqlite 0.44`, `base64 0.23`, `rpassword 8.0`, and migrated `rand` from `0.8` to `0.10` (`SysRng`, `TryRng`, `RngExt`, `SampleString`).
+- Resolved all Rust compiler warnings on Windows and all `cargo clippy --all-targets -- -D warnings` diagnostics across `lib`, `bin`, and test targets.
+
+### Dashboard & Frontend
+- Replaced all browser `window.confirm()` calls (`AuditHistory.jsx`, `AuditJobs.jsx`, `PythonSession.jsx`, `Wordlists.jsx`) with an accessible `InlineConfirm.jsx` (`role="alertdialog"`) component and updated desktop/mobile/live Playwright tests.
+- Fixed light-mode footer contrast, removed duplicate sidebar icons, upgraded Astro (`7.5.3`), `@astrojs/react` (`7.1.11`), `lucide-react` (`1.96.0`), and `@playwright/test` (`1.66.1`), and resolved `npm audit` highs via a `domutils` override.
+- Updated the GitHub Pages website (`docs/site/index.html`, `docs/site/docs.html`) to `v2.6.0` and documented build-provenance attestations.
+
+### Testing & Reliability
+- Stabilized parallel Rust server tests (`lock_env`, `lock_idle_job_lifecycle`, concurrent audit-row assertions, and debug bcrypt completion deadlines) so all 128 Rust tests pass in parallel.
+- Updated `verifyEncryptedHistory` in `frontend/tests/live/live-backend.spec.ts` to poll `Refresh history` until asynchronous Rust SQLite audit rows commit, and read `HASHCRYPT_ENCRYPTION_PASSPHRASE` from the environment.
+
 ## 2.5.9 — 2026-12-21
 
 ### Python Jobs API

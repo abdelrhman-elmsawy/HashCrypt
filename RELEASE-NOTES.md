@@ -1,26 +1,26 @@
-# HashCrypt 2.5.9
+# HashCrypt 2.6.0
 
-HashCrypt 2.5.9 is a maintenance release focused on Python Jobs API cancellation consistency and live Hashlist checkpoint reliability for Windows x64 and Linux x86_64 portable builds.
+HashCrypt 2.6.0 is a security, dependency-modernization, and reliability release for Windows x64 and Linux x86_64 portable builds.
 
 ## Downloads
 
-- Windows x64: hashcrypt-2.5.9-windows-x64.zip
-- Linux x86_64: hashcrypt-2.5.9-linux-x86_64.tar.gz
+- Windows x64: hashcrypt-2.6.0-windows-x64.zip
+- Linux x86_64: hashcrypt-2.6.0-linux-x86_64.tar.gz
 - SHA-256: SHA256SUMS.txt
-- Build provenance: BUILD-PROVENANCE.txt
+- Build provenance: BUILD-PROVENANCE.txt (plus GitHub build-provenance attestations)
 
 ## Highlights
 
-- Made repeated cancellation requests for the same Python job idempotent while cancellation is in progress or after the job reaches `cancelled`, returning HTTP 200 with the current job snapshot.
-- Kept other unsupported state transitions distinct: they continue to return HTTP 409, while unknown job IDs return HTTP 404.
-- Improved the live Hashlist checkpoint-discard regression workflow by waiting for the UI to synchronize with the newly started job ID and confirming that the available checkpoint belongs to that job.
-- Updated the API contract, Python Jobs API documentation, and live backend tests to match the implemented behavior.
+- **Supply-chain & CI hardening:** Pinned all GitHub Actions workflows to immutable commit SHAs, added GitHub artifact build-provenance attestations (`actions/attest-build-provenance`), required same-commit green CI before release publishing, generated ephemeral masked test passphrases in CI, added an advisory Python & Rust dependency audit job, synced `SECURITY.md` version validation in `check_release_metadata.py`, and enabled Cargo Dependabot monitoring.
+- **Rust backend modernization:** Upgraded the RustCrypto family, `axum 0.8`, `rusqlite 0.44`, `base64 0.23`, `rpassword 8.0`, and migrated `rand` from `0.8` to `0.10` (`SysRng`, `TryRng`, `RngExt`, `SampleString`). Derived WPA PMK via `pbkdf2::pbkdf2_hmac_array` to eliminate zero-buffer CodeQL alerts (0 open alerts) and resolved all `cargo clippy --all-targets -- -D warnings` diagnostics.
+- **Dashboard accessibility & frontend updates:** Replaced native `window.confirm()` dialogs across Audit History, Audit Jobs, Python Live Session, and Wordlists with an accessible `InlineConfirm` (`role="alertdialog"`) component, fixed light-mode footer contrast, removed duplicate sidebar icons, upgraded Astro (`7.5.3`), `@astrojs/react`, `lucide-react`, `@playwright/test`, and resolved `npm audit` findings with a `domutils` override.
+- **Test reliability:** Stabilized parallel Rust server tests (`lock_env`, `lock_idle_job_lifecycle`, debug bcrypt completion deadlines) and updated live browser history verification to poll until asynchronous Rust SQLite audit rows commit.
 
 ## Reliability and validation
 
 - The release workflow builds the Windows x64 and Linux x86_64 portable archives.
 - Each extracted archive is verified on a clean runner before publication.
-- The release workflow generates SHA-256 checksums and build provenance, and publishes only after the required build and verification jobs succeed.
+- The release workflow generates SHA-256 checksums, `BUILD-PROVENANCE.txt`, and GitHub build-provenance attestations, and publishes only after the required build and verification jobs succeed.
 - CI validation for this release is tied to the exact release source commit.
 
 ## Compatibility and security notes
