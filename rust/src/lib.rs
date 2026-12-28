@@ -76,11 +76,7 @@ pub const ENCODED_FORMATS: &[&str] = &[
 
 pub fn normalize_algorithm(input: &str) -> Result<&'static str> {
     let normalized = input.trim().to_ascii_lowercase();
-    let compact = normalized
-        .replace('-', "")
-        .replace('_', "")
-        .replace('/', "")
-        .replace(' ', "");
+    let compact = normalized.replace(['-', '_', '/', ' '], "");
     let canonical = match compact.as_str() {
         "md4" => "md4",
         "md5" => "md5",
@@ -809,7 +805,7 @@ pub fn validate_md5crypt_target(target: &str) -> Result<()> {
         ));
     }
     let fields: Vec<&str> = target.split('$').collect();
-    if fields.len() != 4 || fields[0] != "" || fields[1] != "1" {
+    if fields.len() != 4 || !fields[0].is_empty() || fields[1] != "1" {
         return Err(anyhow!(
             "md5crypt target must use the $1$salt$checksum format"
         ));
@@ -975,7 +971,7 @@ pub fn validate_sha256crypt_target(target: &str) -> Result<u32> {
     if fields.len() != 4 && fields.len() != 5 {
         return Err(anyhow!("malformed sha256crypt target"));
     }
-    if fields[0] != "" || fields[1] != "5" {
+    if !fields[0].is_empty() || fields[1] != "5" {
         return Err(anyhow!(
             "sha256crypt target must use algorithm identifier 5"
         ));
@@ -1038,7 +1034,7 @@ pub fn validate_sha512crypt_target(target: &str) -> Result<u32> {
     if fields.len() != 4 && fields.len() != 5 {
         return Err(anyhow!("malformed sha512crypt target"));
     }
-    if fields[0] != "" || fields[1] != "6" {
+    if !fields[0].is_empty() || fields[1] != "6" {
         return Err(anyhow!(
             "sha512crypt target must use algorithm identifier 6"
         ));
@@ -2060,7 +2056,7 @@ mod tests {
         }
 
         let challenge = hex::decode("0123456789abcdef").unwrap();
-        let nt_hash = hex::decode(&digest_hex("ntlm", b"a").unwrap()).unwrap();
+        let nt_hash = hex::decode(digest_hex("ntlm", b"a").unwrap()).unwrap();
         let response = legacy_hash_compat::netntlmv1_response(&nt_hash, &challenge).unwrap();
         let target = format!("user::domain:0123456789abcdef:{}", hex::encode(response),);
         let result = search_bruteforce("netntlmv1", &target, "ab", 1, 1, 2).unwrap();

@@ -257,9 +257,9 @@ fn argon2_parameters(
     Ok((parsed, algorithm, version, params))
 }
 
-fn wpa_eapol_parameters(
-    target: &str,
-) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, u8)> {
+type WpaEapolParams = (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, u8);
+
+fn wpa_eapol_parameters(target: &str) -> Result<WpaEapolParams> {
     if !target.is_ascii() || target.len() > 16_384 {
         return Err(anyhow!("WPA EAPOL target exceeds the 16 KiB input limit"));
     }
