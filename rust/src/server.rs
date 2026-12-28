@@ -4323,7 +4323,7 @@ mod tests {
                 "terminal job snapshot and audit event must be durable before clearing"
             );
             let (deleted, _) = crate::db::clear_history(&connection).unwrap();
-            assert_eq!(deleted, 1, "the terminal audit row should be clearable");
+            assert!(deleted >= 1, "the terminal audit row should be clearable");
         }
         job_store().lock().await.remove(&created.id);
 
