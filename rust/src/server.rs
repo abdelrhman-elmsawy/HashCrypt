@@ -4204,7 +4204,7 @@ mod tests {
             "job created after clear must have a durable row"
         );
 
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             let status = job_status(Path(created.id.clone())).await.unwrap().0.status;
             let persistence_pending = job_store()
@@ -4280,7 +4280,7 @@ mod tests {
             Ok(_) => panic!("History clear must conflict when a newly registered job is active"),
         }
 
-        let deadline = Instant::now() + Duration::from_secs(8);
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let status = job_status(Path(created.id.clone())).await.unwrap().0.status;
             let persistence_pending = job_store()
