@@ -41,6 +41,12 @@ test("public website keeps navigation and release links usable", async ({ page }
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 
+  // Verify the source-install Copy button stays pinned inside the viewport (never scrolled offscreen).
+  const copyRect = await page.locator(".source-install-strip .copy-btn").boundingBox();
+  const viewportWidth = page.viewportSize()?.width ?? 1280;
+  expect(copyRect).not.toBeNull();
+  expect((copyRect?.x ?? 0) + (copyRect?.width ?? 0)).toBeLessThanOrEqual(viewportWidth);
+
   const mobileNav = page.locator("#mobile-nav");
   const toggle = page.locator(".menu-toggle");
   const width = page.viewportSize()?.width ?? 1280;

@@ -926,14 +926,19 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 10px 12px 10px 14px;
   border: 1px solid #24383d;
   border-radius: 9px;
   background: #080f14;
-  overflow-x: auto;
+  min-width: 0;
 }
 
 .source-install-code code {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  padding-block: 2px;
   font: 400 13px/1.6 "DM Mono", ui-monospace, monospace;
   color: #d6ebe0;
   white-space: nowrap;
@@ -1126,6 +1131,8 @@ a {
 }
 
 .search-box input {
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
   border: 0;
   outline: 0;
@@ -1139,11 +1146,16 @@ a {
 }
 
 .search-box kbd {
+  flex-shrink: 0;
   font: 500 11px/1 "DM Mono", ui-monospace, monospace;
   border: 1px solid #3c514f;
   border-radius: 4px;
   padding: 3px 6px;
   color: var(--muted);
+}
+
+.search-box:focus-within kbd {
+  display: none;
 }
 
 .docs-nav {
@@ -1368,23 +1380,30 @@ a {
 }
 
 .code-block {
-  position: relative;
   margin: 14px 0 18px;
+  border: 1px solid #2c4344;
+  border-radius: 10px;
+  background: #080f14;
+  overflow: hidden;
 }
 
-.code-block .copy-btn {
-  position: absolute;
-  top: 10px;
-  right: 10px;
+.code-block-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid #1d2f34;
+  background: #0c161d;
+  font: 500 12px/1 "DM Mono", ui-monospace, monospace;
+  color: var(--soft);
 }
 
 .doc-section pre {
   margin: 0;
   overflow: auto;
-  padding: 18px 84px 18px 18px;
-  border: 1px solid #2c4344;
-  border-radius: 10px;
-  background: #080f14;
+  padding: 16px 18px;
+  background: transparent;
   color: #d7e8df;
   font: 400 13px/1.8 "DM Mono", ui-monospace, monospace;
 }
