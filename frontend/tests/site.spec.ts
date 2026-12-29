@@ -2,22 +2,33 @@ import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 
 const siteRoot = new URL("../../docs/site/", import.meta.url);
+const siteOrigin = "https://hashcrypt-site.local";
 const releasesUrl = "https://github.com/abdelrhman-elmsawy/HashCrypt/releases/latest";
 
 async function loadSitePage(page, filename) {
-  const [sourceHtml, css, js] = await Promise.all([
+  const [html, css, js] = await Promise.all([
     readFile(new URL(filename, siteRoot), "utf8"),
     readFile(new URL("site.css", siteRoot), "utf8"),
     readFile(new URL("site.js", siteRoot), "utf8"),
   ]);
 
-  const html = sourceHtml
-    .replace(/<link[^>]*href="\.\/site\.css[^"]*"[^>]*>\s*/g, "")
-    .replace(/<script[^>]*src="\.\/site\.js[^"]*"[^>]*><\/script>\s*/g, "");
+  await page.route(`${siteOrigin}/**`, (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === `/${filename}`) {
+      return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: html });
+    }
+    if (pathname === "/site.css") {
+      return route.fulfill({ status: 200, contentType: "text/css; charset=utf-8", body: css });
+    }
+    if (pathname === "/site.js") {
+      return route.fulfill({ status: 200, contentType: "application/javascript; charset=utf-8", body: js });
+    }
+    return route.abort();
+  });
+  await page.route("https://fonts.googleapis.com/**", (route) => route.abort());
+  await page.route("https://fonts.gstatic.com/**", (route) => route.abort());
 
-  await page.setContent(html);
-  await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: js });
+  await page.goto(`${siteOrigin}/${filename}`, { waitUntil: "load" });
 }
 
 test("public website keeps navigation and release links usable", async ({ page }) => {

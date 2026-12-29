@@ -159,6 +159,20 @@
         link.classList.toggle("search-hidden", !visible);
       });
 
+      const navGroupLabels = [...document.querySelectorAll(".docs-nav > span")];
+      navGroupLabels.forEach((label) => {
+        let next = label.nextElementSibling;
+        let hasVisibleLink = false;
+        while (next && next.tagName === "A") {
+          if (!next.classList.contains("search-hidden")) {
+            hasVisibleLink = true;
+            break;
+          }
+          next = next.nextElementSibling;
+        }
+        label.classList.toggle("search-hidden", Boolean(q && !hasVisibleLink));
+      });
+
       sections.forEach((section) => {
         const hidden = Boolean(q && !section.textContent.toLowerCase().includes(q));
         section.classList.toggle("search-hidden", hidden);
