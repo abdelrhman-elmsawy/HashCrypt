@@ -1,5 +1,5 @@
+use crate::utc_time;
 use anyhow::{Context, Result};
-use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::env;
@@ -87,7 +87,7 @@ pub fn save_job_snapshot(
     checkpoint_json: &str,
     error: Option<&str>,
 ) -> Result<()> {
-    let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+    let now = utc_time::now_utc_sql();
     connection.execute(
         r#"INSERT INTO async_jobs
            (id, status, algorithm, target, total_candidates, next_index, attempts,
@@ -125,6 +125,7 @@ pub fn save_job_snapshot(
     Ok(())
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn save_job_snapshot_with_audit(
     connection: &Connection,
@@ -139,6 +140,39 @@ pub fn save_job_snapshot_with_audit(
     checkpoint_json: &str,
     error: Option<&str>,
     elapsed_sec: f64,
+) -> Result<()> {
+    save_job_snapshot_with_audit_and_salt(
+        connection,
+        id,
+        status,
+        algorithm,
+        target,
+        total_candidates,
+        next_index,
+        attempts,
+        matched,
+        checkpoint_json,
+        error,
+        elapsed_sec,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn save_job_snapshot_with_audit_and_salt(
+    connection: &Connection,
+    id: &str,
+    status: &str,
+    algorithm: &str,
+    target: &str,
+    total_candidates: usize,
+    next_index: usize,
+    attempts: usize,
+    matched: bool,
+    checkpoint_json: &str,
+    error: Option<&str>,
+    elapsed_sec: f64,
+    salt_used: Option<&str>,
 ) -> Result<()> {
     let transaction = connection.unchecked_transaction()?;
     save_job_snapshot(
@@ -158,7 +192,7 @@ pub fn save_job_snapshot_with_audit(
     if matches!(status, "completed" | "cancelled" | "failed") {
         // The event key and audit row are committed atomically with the final
         // snapshot. Repeated terminal writes cannot duplicate audit history.
-        let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+        let now = utc_time::now_utc_sql();
         let inserted = transaction.execute(
             "INSERT OR IGNORE INTO async_job_audit_events(job_id, created_at) VALUES (?1, ?2)",
             params![id, now],
@@ -186,7 +220,7 @@ pub fn save_job_snapshot_with_audit(
                     total_candidates as i64,
                     elapsed_sec.max(0.0),
                     rate,
-                    None::<String>,
+                    salt_used,
                     error,
                 ],
             )?;
@@ -373,11 +407,26 @@ pub fn open(path: Option<&Path>) -> Result<Connection> {
             [],
         )?;
     }
+    // Upgrade legacy Python audit databases created before encrypted plaintext support.
+    let has_encrypted_column = {
+        let mut statement = connection.prepare("PRAGMA table_info(crack_sessions)")?;
+        let names = statement.query_map([], |row| row.get::<_, String>(1))?;
+        names
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|name| name == "plaintext_encrypted")
+    };
+    if !has_encrypted_column {
+        connection.execute(
+            "ALTER TABLE crack_sessions ADD COLUMN plaintext_encrypted BLOB",
+            [],
+        )?;
+    }
     Ok(connection)
 }
 
 pub fn log_wordlist(connection: &Connection, path: &str, entries: usize, bytes: u64) -> Result<()> {
-    let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+    let now = utc_time::now_utc_sql();
     connection.execute(
         r#"INSERT INTO wordlist_stats(path, entries, bytes, last_used)
            VALUES (?1, ?2, ?3, ?4)
@@ -404,7 +453,7 @@ pub fn log_audit(
     encryption_passphrase: Option<&str>,
     salt_used: Option<&str>,
 ) -> Result<()> {
-    let now = Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+    let now = utc_time::now_utc_sql();
     // Rust never stores cleartext. When explicitly requested, it writes the
     // same HCPT v1 AES-GCM envelope as the Python backend.
     let encrypted_plaintext = match (plaintext, encryption_passphrase) {
@@ -474,24 +523,19 @@ pub fn history_filtered(
     limit: Option<usize>,
     filters: HistoryFilters<'_>,
 ) -> Result<Vec<AuditRow>> {
-    use chrono::NaiveDate;
-
     if let Some(value) = filters.status {
         if !matches!(value, "all" | "recovered" | "failed") {
             return Err(anyhow::anyhow!("status must be all, recovered, or failed"));
         }
     }
     if let Some(value) = filters.date_from {
-        NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        utc_time::parse_ymd_to_days(value)
             .map_err(|_| anyhow::anyhow!("from-date must use YYYY-MM-DD"))?;
     }
     let exclusive_to = if let Some(value) = filters.date_to {
-        let parsed = NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        let next = utc_time::next_ymd(value)
             .map_err(|_| anyhow::anyhow!("to-date must use YYYY-MM-DD"))?;
-        let next = parsed
-            .succ_opt()
-            .ok_or_else(|| anyhow::anyhow!("to-date is outside the supported range"))?;
-        Some(next.format("%Y-%m-%d").to_string())
+        Some(next)
     } else {
         None
     };
@@ -630,12 +674,11 @@ pub struct AuditReport {
 }
 
 pub fn reports(connection: &Connection, days: usize) -> Result<AuditReport> {
-    use chrono::Duration;
     if !matches!(days, 7 | 30 | 90) {
         anyhow::bail!("report period must be 7, 30, or 90 days");
     }
-    let today = Utc::now().date_naive();
-    let start = today - Duration::days(days as i64 - 1);
+    let today_days = utc_time::today_utc_days();
+    let start_days = today_days - (days as i64 - 1);
     let mut statement = connection.prepare(
         "SELECT hash_algo, COUNT(*), COALESCE(SUM(found),0), COALESCE(SUM(attempts),0),
                 COALESCE(AVG(elapsed_sec),0), COALESCE(AVG(rate_hps),0), COALESCE(MAX(rate_hps),0)
@@ -663,8 +706,9 @@ pub fn reports(connection: &Connection, days: usize) -> Result<AuditReport> {
     })?;
     let algorithms = rows.collect::<rusqlite::Result<Vec<_>>>()?;
 
-    let start_text = start.format("%Y-%m-%d").to_string();
-    let end_text = today.format("%Y-%m-%d").to_string();
+    let start_text = utc_time::format_days_ymd(start_days);
+    let end_text = utc_time::format_days_ymd(today_days);
+    let next_day_text = utc_time::format_days_ymd(today_days + 1);
     let mut daily_statement = connection.prepare(
         "SELECT substr(ts_utc,1,10), COUNT(*), COALESCE(SUM(found),0), COALESCE(SUM(attempts),0)
          FROM crack_sessions WHERE ts_utc >= ?1 AND ts_utc < ?2
@@ -674,13 +718,7 @@ pub fn reports(connection: &Connection, days: usize) -> Result<AuditReport> {
         .query_map(
             params![
                 format!("{start_text} 00:00:00 UTC"),
-                format!(
-                    "{} 00:00:00 UTC",
-                    today
-                        .succ_opt()
-                        .context("date range overflow")?
-                        .format("%Y-%m-%d")
-                )
+                format!("{next_day_text} 00:00:00 UTC"),
             ],
             |row| {
                 Ok((
@@ -698,9 +736,7 @@ pub fn reports(connection: &Connection, days: usize) -> Result<AuditReport> {
         .collect();
     let daily = (0..days)
         .map(|offset| {
-            let day = (start + Duration::days(offset as i64))
-                .format("%Y-%m-%d")
-                .to_string();
+            let day = utc_time::format_days_ymd(start_days + offset as i64);
             let (passes, recovered, attempts) =
                 daily_by_date.get(&day).copied().unwrap_or((0, 0, 0));
             ReportDay {

@@ -234,35 +234,26 @@ pub fn expected_hex_len(algorithm: &str) -> Result<usize> {
         | "sha256_salt_pass" => 64,
         "sha384" | "sha3_384" => 96,
         "sha512" | "sha3_512" | "blake2b" | "sha512_pass_salt" | "sha512_salt_pass" => 128,
-        "bcrypt" | "md5crypt" | "sha256crypt" | "sha512crypt" | "phpass" | "lm" => {
+        name if ADAPTIVE_FORMATS.contains(&name) => {
             return Err(anyhow!(
                 "{canonical} uses an encoded target, not a fixed-length digest"
             ))
         }
-        "joomla_md5"
-        | "django_sha1"
-        | "django_pbkdf2_sha256"
-        | "django_pbkdf2_sha1"
-        | "pbkdf2_sha1"
-        | "pbkdf2_sha256"
-        | "pbkdf2_sha512"
-        | "drupal7"
-        | "aspnet_identity_v3"
-        | "netntlmv1"
-        | "netntlmv2"
-        | "wpa_pmkid"
-        | "wpa_eapol"
-        | "scrypt"
-        | "argon2" => {
+        name if ENCODED_FORMATS.contains(&name) => {
             return Err(anyhow!(
                 "{canonical} uses a structured target, not a fixed-length digest"
             ))
         }
-        _ => unreachable!(),
+        _ => {
+            return Err(anyhow!(
+                "{canonical} does not have a fixed-length hexadecimal digest"
+            ))
+        }
     })
 }
 
 pub fn parse_hashlist(input: &str, default_algorithm: Option<&str>) -> Result<Vec<HashTarget>> {
+    let input = input.strip_prefix('\u{feff}').unwrap_or(input);
     let mut targets = Vec::new();
     let mut seen = HashSet::new();
     for (line_number, raw) in input.lines().enumerate() {

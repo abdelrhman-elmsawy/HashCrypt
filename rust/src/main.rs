@@ -1,5 +1,6 @@
 mod db;
 mod server;
+mod utc_time;
 
 use anyhow::{anyhow, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -175,6 +176,7 @@ fn read_wordlist(path: &Path) -> Result<Vec<String>> {
     }
     let raw = fs::read_to_string(path)
         .with_context(|| format!("wordlist must be valid UTF-8: {}", path.display()))?;
+    let raw = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
     let mut words = Vec::new();
     for line in raw.lines() {
         let value = line.trim();
@@ -836,22 +838,15 @@ async fn run() -> Result<()> {
             if max_candidates == 0 || max_candidates > MAX_CANDIDATE_BUDGET {
                 return Err(anyhow!("candidate budget must be between 1 and 10,000,000"));
             }
+            let normalized_algo = hashcrypt_rs::normalize_algorithm(&algo).ok();
             if !rules.is_empty() {
-                let normalized = hashcrypt_rs::normalize_algorithm(&algo).ok();
-                let salted = normalized
+                let salted = normalized_algo
                     .map(|name| name.ends_with("_pass_salt") || name.ends_with("_salt_pass"))
                     .unwrap_or(false);
-                let adaptive = [
-                    "bcrypt",
-                    "md5crypt",
-                    "sha256crypt",
-                    "sha512crypt",
-                    "phpass",
-                    "lm",
-                ]
-                .iter()
-                .any(|name| algo.eq_ignore_ascii_case(name));
-                let encoded = normalized
+                let adaptive = normalized_algo
+                    .map(|name| hashcrypt_rs::ADAPTIVE_FORMATS.contains(&name))
+                    .unwrap_or(false);
+                let encoded = normalized_algo
                     .map(|name| hashcrypt_rs::ENCODED_FORMATS.contains(&name))
                     .unwrap_or(false);
                 if brute.is_some() || salted || adaptive || encoded {
@@ -860,23 +855,13 @@ async fn run() -> Result<()> {
                     ));
                 }
             }
-            if algo.eq_ignore_ascii_case("bcrypt") && brute.is_none() {
-                if brute.is_some() {
-                    return Err(anyhow!(
-                        "bcrypt currently supports bounded dictionary search only"
-                    ));
-                }
+            if normalized_algo == Some("bcrypt") && brute.is_none() {
                 if salt.is_some() {
                     return Err(anyhow!("--salt is not valid for bcrypt"));
                 }
                 let wordlist = wordlist.ok_or_else(|| anyhow!("bcrypt requires --wordlist"))?;
                 execute_bcrypt_search(&target, &wordlist, db_path.as_deref(), encrypt_plaintext)?;
-            } else if algo.eq_ignore_ascii_case("sha512crypt") && brute.is_none() {
-                if brute.is_some() {
-                    return Err(anyhow!(
-                        "sha512crypt currently supports bounded dictionary search only"
-                    ));
-                }
+            } else if normalized_algo == Some("sha512crypt") && brute.is_none() {
                 if salt.is_some() {
                     return Err(anyhow!("--salt is not valid for sha512crypt"));
                 }
@@ -888,23 +873,13 @@ async fn run() -> Result<()> {
                     db_path.as_deref(),
                     encrypt_plaintext,
                 )?;
-            } else if algo.eq_ignore_ascii_case("phpass") && brute.is_none() {
-                if brute.is_some() {
-                    return Err(anyhow!(
-                        "phpass currently supports bounded dictionary search only"
-                    ));
-                }
+            } else if normalized_algo == Some("phpass") && brute.is_none() {
                 if salt.is_some() {
                     return Err(anyhow!("--salt is not valid for phpass"));
                 }
                 let wordlist = wordlist.ok_or_else(|| anyhow!("phpass requires --wordlist"))?;
                 execute_phpass_search(&target, &wordlist, db_path.as_deref(), encrypt_plaintext)?;
-            } else if algo.eq_ignore_ascii_case("lm") && brute.is_none() {
-                if brute.is_some() {
-                    return Err(anyhow!(
-                        "LM currently supports bounded dictionary search only"
-                    ));
-                }
+            } else if normalized_algo == Some("lm") && brute.is_none() {
                 if salt.is_some() {
                     return Err(anyhow!("--salt is not valid for LM"));
                 }

@@ -1,8 +1,10 @@
+use crate::utc_time;
 use axum::{
     extract::{DefaultBodyLimit, Json, Path, Query, Request, State},
+    handler::Handler,
     http::{
         header::{AUTHORIZATION, CACHE_CONTROL, HOST, ORIGIN},
-        HeaderMap, Method, StatusCode,
+        HeaderMap, HeaderValue, Method, StatusCode,
     },
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -11,6 +13,7 @@ use axum::{
 };
 use rand::{rngs::SysRng, TryRng};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
@@ -224,8 +227,12 @@ fn format_label(name: &str) -> &'static str {
         "django_sha1" => "Django SHA-1",
         "django_pbkdf2_sha256" => "Django PBKDF2-SHA256",
         "django_pbkdf2_sha1" => "Django PBKDF2-SHA1",
+        "pbkdf2_sha1" => "PBKDF2-SHA1",
+        "pbkdf2_sha256" => "PBKDF2-SHA256",
+        "pbkdf2_sha512" => "PBKDF2-SHA512",
         "drupal7" => "Drupal 7",
         "aspnet_identity_v3" => "ASP.NET Identity V3",
+        "netntlmv1" => "NetNTLMv1",
         "netntlmv2" => "NetNTLMv2",
         "wpa_pmkid" => "WPA/WPA2 PMKID (22000)",
         "wpa_eapol" => "WPA EAPOL handshake (22000)",
@@ -254,14 +261,19 @@ fn format_family(name: &str) -> &'static str {
         "sha3_224" | "sha3_256" | "sha3_384" | "sha3_512" => "sha3",
         "ripemd160" => "ripemd",
         "blake2b" | "blake2s" => "blake2",
+        "bcrypt" => "bcrypt",
         "md5crypt" => "md5crypt",
         "sha256crypt" => "sha256crypt",
         "sha512crypt" => "sha512crypt",
         "phpass" => "phpass",
-        "lm" | "netntlmv2" => "windows",
+        "lm" | "netntlmv1" | "netntlmv2" => "windows",
         "joomla_md5" => "md",
         "django_sha1" => "sha1",
-        "django_pbkdf2_sha256" | "django_pbkdf2_sha1" => "pbkdf2",
+        "django_pbkdf2_sha256"
+        | "django_pbkdf2_sha1"
+        | "pbkdf2_sha1"
+        | "pbkdf2_sha256"
+        | "pbkdf2_sha512" => "pbkdf2",
         "drupal7" => "drupal",
         "aspnet_identity_v3" => "aspnet",
         "wpa_pmkid" | "wpa_eapol" => "wpa",
@@ -380,6 +392,7 @@ struct JobRecord {
     target: String,
     salt: Option<String>,
     candidates: Vec<String>,
+    candidate_fingerprint: String,
     next_index: usize,
     attempts: usize,
     elapsed_sec: f64,
@@ -433,10 +446,20 @@ fn persisted_job_status(status: &str) -> &str {
 }
 
 fn live_job_metrics(job: &JobRecord) -> (f64, Option<f64>, Option<u64>) {
-    let elapsed = job.started_at.elapsed().as_secs_f64();
+    let elapsed = if matches!(job.status, JobStatus::Queued | JobStatus::Running) {
+        job.started_at.elapsed().as_secs_f64()
+    } else {
+        job.elapsed_sec
+    };
     let attempts_since_start = job.attempts.saturating_sub(job.attempts_at_start);
     let rate = if elapsed.is_finite() && elapsed > 0.0 && attempts_since_start > 0 {
         Some(attempts_since_start as f64 / elapsed)
+    } else if !matches!(job.status, JobStatus::Queued | JobStatus::Running)
+        && elapsed.is_finite()
+        && elapsed > 0.0
+        && job.attempts > 0
+    {
+        Some(job.attempts as f64 / elapsed)
     } else {
         None
     };
@@ -519,6 +542,14 @@ struct V1JobCreatedResponse {
     backend: &'static str,
     #[serde(flatten)]
     job: JobCreatedResponse,
+}
+
+#[derive(Debug, Serialize)]
+struct V1JobStatusResponse {
+    api_version: u8,
+    backend: &'static str,
+    #[serde(flatten)]
+    job: JobStatusResponse,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -646,12 +677,15 @@ fn history_unlock_sessions() -> &'static Mutex<HashMap<String, HistoryUnlockSess
     HISTORY_UNLOCK_SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn new_history_unlock_token() -> String {
+fn new_history_unlock_token() -> Result<String, (StatusCode, String)> {
     let mut bytes = [0u8; 32];
-    SysRng
-        .try_fill_bytes(&mut bytes)
-        .expect("OS randomness must be available for unlock tokens");
-    hex::encode(bytes)
+    SysRng.try_fill_bytes(&mut bytes).map_err(|_| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "operating system randomness is unavailable".to_string(),
+        )
+    })?;
+    Ok(hex::encode(bytes))
 }
 
 fn purge_expired_history_unlock_sessions(
@@ -672,14 +706,20 @@ async fn create_history_unlock_session(passphrase: String) -> Result<String, (St
     let now = Instant::now();
     let mut sessions = history_unlock_sessions().lock().await;
     purge_expired_history_unlock_sessions(&mut sessions, now);
-    if sessions.len() >= HISTORY_UNLOCK_MAX_SESSIONS {
-        return Err((
-            StatusCode::TOO_MANY_REQUESTS,
-            "too many active history unlock sessions; lock an existing session or wait for expiry"
-                .to_string(),
-        ));
+    while sessions.len() >= HISTORY_UNLOCK_MAX_SESSIONS {
+        let oldest = sessions
+            .iter()
+            .min_by_key(|(_, session)| session.expires_at)
+            .map(|(key, _)| key.clone());
+        if let Some(oldest_key) = oldest {
+            if let Some(mut evicted) = sessions.remove(&oldest_key) {
+                evicted.passphrase.fill(0);
+            }
+        } else {
+            break;
+        }
     }
-    let token = new_history_unlock_token();
+    let token = new_history_unlock_token()?;
     sessions.insert(
         token.clone(),
         HistoryUnlockSession {
@@ -697,7 +737,11 @@ async fn get_history_unlock_passphrase(token: &str) -> Option<String> {
     let now = Instant::now();
     let mut sessions = history_unlock_sessions().lock().await;
     purge_expired_history_unlock_sessions(&mut sessions, now);
-    let session = sessions.get_mut(token)?;
+    let matched_key = sessions
+        .keys()
+        .find(|stored| constant_time_token_eq(token, stored))
+        .cloned()?;
+    let session = sessions.get_mut(&matched_key)?;
     session.expires_at = now + HISTORY_UNLOCK_TTL;
     String::from_utf8(session.passphrase.clone()).ok()
 }
@@ -707,12 +751,17 @@ async fn revoke_history_unlock_session(token: &str) -> bool {
         return false;
     }
     let mut sessions = history_unlock_sessions().lock().await;
-    if let Some(mut session) = sessions.remove(token) {
-        session.passphrase.fill(0);
-        true
-    } else {
-        false
+    let matched_key = sessions
+        .keys()
+        .find(|stored| constant_time_token_eq(token, stored))
+        .cloned();
+    if let Some(key) = matched_key {
+        if let Some(mut session) = sessions.remove(&key) {
+            session.passphrase.fill(0);
+            return true;
+        }
     }
+    false
 }
 
 async fn history_passphrase_for_request(
@@ -833,13 +882,17 @@ fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
                 })
                 .collect(),
         };
-        let serialized = serde_json::to_string(&data).map_err(|error| error.to_string())?;
         (
-            serialized,
+            "hashlist".to_string(),
             Some(data),
             job.matches.len() == job.targets.len(),
             None,
         )
+    };
+    let fingerprint = if job.candidate_fingerprint.is_empty() {
+        candidate_fingerprint(&job.candidates)?
+    } else {
+        job.candidate_fingerprint.clone()
     };
     Ok(JobCheckpoint {
         version: JOB_CHECKPOINT_VERSION,
@@ -850,7 +903,7 @@ fn checkpoint_for_job(job: &JobRecord) -> Result<JobCheckpoint, String> {
         next_index: job.next_index,
         total_candidates: job.candidates.len(),
         attempts: job.attempts,
-        candidate_fingerprint: candidate_fingerprint(&job.candidates)?,
+        candidate_fingerprint: fingerprint,
         found,
         matched,
     })
@@ -888,7 +941,7 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
     let persist_id = id.clone();
     tokio::task::spawn_blocking(move || {
         let connection = crate::db::open(None).map_err(|error| error.to_string())?;
-        crate::db::save_job_snapshot_with_audit(
+        crate::db::save_job_snapshot_with_audit_and_salt(
             &connection,
             &persist_id,
             status,
@@ -901,6 +954,7 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
             &checkpoint_json,
             job.error.as_deref(),
             job.elapsed_sec,
+            job.salt.as_deref(),
         )
         .map_err(|error| error.to_string())
     })
@@ -922,12 +976,22 @@ async fn persist_job_snapshot(id: String, job: JobRecord) -> Result<(), String> 
 
 async fn list_persisted_jobs_v1() -> Result<Json<V1JobsResponse>, (StatusCode, String)> {
     let mut rows = tokio::task::spawn_blocking(|| {
-        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
-        crate::db::list_job_history(&connection, 100).map_err(|error| error.to_string())
+        let connection = crate::db::open(None).map_err(|_| ())?;
+        crate::db::list_job_history(&connection, 100).map_err(|_| ())
     })
     .await
-    .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-    .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "job history is temporarily unavailable".to_string(),
+        )
+    })?
+    .map_err(|_| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "job history is temporarily unavailable".to_string(),
+        )
+    })?;
     let live_store = job_store().lock().await;
     let jobs = rows
         .drain(..)
@@ -1048,13 +1112,47 @@ fn constant_time_token_eq(provided: &str, expected: &str) -> bool {
 }
 
 fn local_host_is_allowed(host: &str) -> bool {
-    let host = host.trim().to_ascii_lowercase();
-    let hostname = if let Some(rest) = host.strip_prefix('[') {
-        rest.split(']').next().unwrap_or("")
+    let trimmed = host.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('@')
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.bytes().any(|b| b.is_ascii_whitespace())
+    {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let (hostname, port_opt) = if let Some(rest) = lower.strip_prefix('[') {
+        let Some((addr, after)) = rest.split_once(']') else {
+            return false;
+        };
+        if addr != "::1" {
+            return false;
+        }
+        if after.is_empty() {
+            ("::1", None)
+        } else if let Some(port) = after.strip_prefix(':') {
+            ("::1", Some(port))
+        } else {
+            return false;
+        }
+    } else if let Some((h, port)) = lower.split_once(':') {
+        (h, Some(port))
     } else {
-        host.split(':').next().unwrap_or("")
+        (lower.as_str(), None)
     };
-    matches!(hostname, "127.0.0.1" | "localhost" | "::1")
+    if !matches!(hostname, "127.0.0.1" | "localhost" | "::1") {
+        return false;
+    }
+    if let Some(port) = port_opt {
+        if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        if port.parse::<u16>().map(|p| p == 0).unwrap_or(true) {
+            return false;
+        }
+    }
+    true
 }
 
 fn request_origin_is_local_and_same_origin(
@@ -1062,20 +1160,24 @@ fn request_origin_is_local_and_same_origin(
     host: Option<&str>,
     origin: Option<&str>,
 ) -> bool {
-    if let Some(host) = host {
-        if !local_host_is_allowed(host) {
-            return false;
-        }
-        if matches!(
-            *method,
-            Method::POST | Method::PUT | Method::PATCH | Method::DELETE
-        ) {
-            if let Some(origin) = origin {
-                return origin.eq_ignore_ascii_case(&format!("http://{host}"));
+    match host {
+        Some(host) => {
+            if !local_host_is_allowed(host) {
+                return false;
             }
+            if matches!(
+                *method,
+                Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+            ) {
+                if let Some(origin) = origin {
+                    return origin.eq_ignore_ascii_case(&format!("http://{host}"));
+                }
+            }
+            true
         }
+        // Reject any browser-originated request that omitted Host (for example HTTP/1.0 CSRF).
+        None => origin.is_none(),
     }
-    true
 }
 
 async fn require_api_token(
@@ -1116,7 +1218,15 @@ async fn require_api_token(
                 .into_response();
         }
     }
-    next.run(request).await
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers
+        .entry(CACHE_CONTROL)
+        .or_insert_with(|| HeaderValue::from_static("no-store"));
+    headers
+        .entry("x-content-type-options")
+        .or_insert_with(|| HeaderValue::from_static("nosniff"));
+    response
 }
 
 type JobStore = Arc<Mutex<HashMap<String, JobRecord>>>;
@@ -1151,14 +1261,14 @@ fn canonical_job_algorithm(value: &str) -> Result<String, (StatusCode, String)> 
 }
 
 fn candidate_fingerprint(candidates: &[String]) -> Result<String, String> {
-    let mut framed = Vec::new();
+    let mut hasher = Sha256::new();
     for candidate in candidates {
         let length = u64::try_from(candidate.len())
             .map_err(|_| "candidate length cannot be represented".to_string())?;
-        framed.extend_from_slice(&length.to_le_bytes());
-        framed.extend_from_slice(candidate.as_bytes());
+        hasher.update(length.to_le_bytes());
+        hasher.update(candidate.as_bytes());
     }
-    hashcrypt_rs::digest_hex("sha256", &framed).map_err(|error| error.to_string())
+    Ok(hex::encode(hasher.finalize()))
 }
 
 const API_VERSION: u8 = 1;
@@ -1636,7 +1746,46 @@ fn load_saved_wordlist_content(root: &FsPath, id: &str) -> Result<String, (Statu
             "invalid saved wordlist identifier".to_string(),
         ));
     }
-    let prefix = format!("wordlist-{id}-");
+    let normalized = id.to_ascii_lowercase();
+    let read_validated = |path: &FsPath| -> Result<String, (StatusCode, String)> {
+        let metadata = fs::symlink_metadata(path).map_err(|_| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "wordlist could not be read".to_string(),
+            )
+        })?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err((
+                StatusCode::NOT_FOUND,
+                "saved wordlist was not found".to_string(),
+            ));
+        }
+        if metadata.len() > WORDLIST_MAX_BYTES as u64 {
+            return Err((
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "saved wordlist exceeds the 10 MiB size limit".to_string(),
+            ));
+        }
+        let raw = fs::read_to_string(path).map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "saved wordlist is not valid UTF-8".to_string(),
+            )
+        })?;
+        let content = raw.strip_prefix('\u{feff}').unwrap_or(&raw).to_string();
+        wordlist_entries(&content).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
+        Ok(content)
+    };
+
+    // Match the shared Python/Rust storage layout (`wordlist-{id}.txt` + `.json`) first.
+    let current_path = root.join(format!("wordlist-{normalized}.txt"));
+    if fs::symlink_metadata(&current_path).is_ok() {
+        if let Ok(Some(_)) = python_wordlist_metadata_name(root, &normalized) {
+            return read_validated(&current_path);
+        }
+    }
+
+    let prefix = format!("wordlist-{normalized}-");
     let entries = fs::read_dir(root).map_err(|_| {
         (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -1652,29 +1801,14 @@ fn load_saved_wordlist_content(root: &FsPath, id: &str) -> Result<String, (Statu
             continue;
         }
         let path = entry.path();
-        let metadata = fs::symlink_metadata(&path).map_err(|_| {
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "wordlist could not be read".to_string(),
-            )
-        })?;
-        if !metadata.is_file() || metadata.file_type().is_symlink() {
+        if let Ok(metadata) = fs::symlink_metadata(&path) {
+            if !metadata.is_file() || metadata.file_type().is_symlink() {
+                continue;
+            }
+        } else {
             continue;
         }
-        if metadata.len() > WORDLIST_MAX_BYTES as u64 {
-            return Err((
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "saved wordlist exceeds the 10 MiB size limit".to_string(),
-            ));
-        }
-        let content = fs::read_to_string(&path).map_err(|_| {
-            (
-                StatusCode::BAD_REQUEST,
-                "saved wordlist is not valid UTF-8".to_string(),
-            )
-        })?;
-        wordlist_entries(&content).map_err(|error| (StatusCode::BAD_REQUEST, error))?;
-        return Ok(content);
+        return read_validated(&path);
     }
     Err((
         StatusCode::NOT_FOUND,
@@ -1719,6 +1853,7 @@ fn verify_job_candidate(
 
 async fn run_job(id: String) {
     let started = Instant::now();
+    let mut last_persisted = Instant::now();
     loop {
         let next = {
             let mut store = job_store().lock().await;
@@ -1739,7 +1874,11 @@ async fn run_job(id: String) {
                         job.persistence_pending = true;
                         let snapshot = job.clone();
                         drop(store);
-                        let _ = persist_job_snapshot(id.clone(), snapshot).await;
+                        if persist_job_snapshot(id.clone(), snapshot).await.is_err() {
+                            if let Some(current) = job_store().lock().await.get_mut(&id) {
+                                current.persistence_pending = false;
+                            }
+                        }
                         return;
                     }
                     job.status = JobStatus::Running;
@@ -1839,13 +1978,14 @@ async fn run_job(id: String) {
                 }
                 let finished = matches!(job.status, JobStatus::Completed | JobStatus::Failed);
                 let snapshot = job.clone();
-                let should_persist =
-                    finished || snapshot.status == JobStatus::Paused || snapshot.attempts % 16 == 0;
+                let should_persist = finished
+                    || snapshot.status == JobStatus::Paused
+                    || last_persisted.elapsed() >= Duration::from_secs(2);
                 (snapshot, should_persist, finished)
             }
         };
         if should_persist {
-            if let Err(error) = persist_job_snapshot(id.clone(), snapshot).await {
+            if persist_job_snapshot(id.clone(), snapshot).await.is_err() {
                 let failed_snapshot = {
                     let mut store = job_store().lock().await;
                     let Some(job) = store.get_mut(&id) else {
@@ -1853,14 +1993,23 @@ async fn run_job(id: String) {
                     };
                     job.status = JobStatus::Failed;
                     job.persistence_pending = true;
-                    job.error = Some(format!("checkpoint persistence failed: {error}"));
+                    job.error = Some("checkpoint persistence failed".to_string());
                     job.clone()
                 };
                 // Retry once after exposing the persistence failure in the
-                // live job state; never continue work on an uncheckpointed job.
-                let _ = persist_job_snapshot(id.clone(), failed_snapshot).await;
+                // live job state; clear persistence_pending if retry also fails
+                // so History Clear is never permanently deadlocked.
+                if persist_job_snapshot(id.clone(), failed_snapshot)
+                    .await
+                    .is_err()
+                {
+                    if let Some(current) = job_store().lock().await.get_mut(&id) {
+                        current.persistence_pending = false;
+                    }
+                }
                 return;
             }
+            last_persisted = Instant::now();
         }
         if finished {
             return;
@@ -1876,7 +2025,7 @@ async fn run_job(id: String) {
                 job.persistence_pending = true;
                 job.clone()
             };
-            if let Err(error) = persist_job_snapshot(id.clone(), snapshot).await {
+            if persist_job_snapshot(id.clone(), snapshot).await.is_err() {
                 let failed_snapshot = {
                     let mut store = job_store().lock().await;
                     let Some(job) = store.get_mut(&id) else {
@@ -1884,10 +2033,17 @@ async fn run_job(id: String) {
                     };
                     job.status = JobStatus::Failed;
                     job.persistence_pending = true;
-                    job.error = Some(format!("checkpoint persistence failed: {error}"));
+                    job.error = Some("checkpoint persistence failed".to_string());
                     job.clone()
                 };
-                let _ = persist_job_snapshot(id.clone(), failed_snapshot).await;
+                if persist_job_snapshot(id.clone(), failed_snapshot)
+                    .await
+                    .is_err()
+                {
+                    if let Some(current) = job_store().lock().await.get_mut(&id) {
+                        current.persistence_pending = false;
+                    }
+                }
             }
             return;
         }
@@ -1944,11 +2100,18 @@ async fn insert_job(
             "job capacity reached; cancel or wait for existing jobs to finish".to_string(),
         ));
     }
+    let fingerprint = candidate_fingerprint(&candidates).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "could not fingerprint candidates".to_string(),
+        )
+    })?;
     let record = JobRecord {
         algorithm,
         target,
         salt,
         candidates,
+        candidate_fingerprint: fingerprint,
         next_index,
         attempts,
         elapsed_sec: 0.0,
@@ -1975,11 +2138,11 @@ async fn insert_job(
     };
     store.insert(id.clone(), record.clone());
     drop(store);
-    if let Err(error) = persist_job_snapshot(id.clone(), record).await {
+    if persist_job_snapshot(id.clone(), record).await.is_err() {
         job_store().lock().await.remove(&id);
         return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("could not persist job: {error}"),
+            StatusCode::SERVICE_UNAVAILABLE,
+            "could not persist job snapshot".to_string(),
         ));
     }
     if status == JobStatus::Queued {
@@ -2100,12 +2263,22 @@ async fn control_job(
     if !store.contains_key(&id) {
         drop(store);
         let persisted = tokio::task::spawn_blocking(move || {
-            let connection = crate::db::open(None).map_err(|error| error.to_string())?;
-            crate::db::get_job_history(&connection, &id).map_err(|error| error.to_string())
+            let connection = crate::db::open(None).map_err(|_| ())?;
+            crate::db::get_job_history(&connection, &id).map_err(|_| ())
         })
         .await
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "job storage is temporarily unavailable".to_string(),
+            )
+        })?
+        .map_err(|_| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "job storage is temporarily unavailable".to_string(),
+            )
+        })?;
         return if persisted.is_some() {
             Err((StatusCode::CONFLICT,
                 "job is not active in this server process; load its checkpoint and resume with the exact original ordered candidate list".to_string()))
@@ -2158,10 +2331,10 @@ async fn control_job(
         error: job.error.clone(),
     };
     drop(store);
-    persist_job_snapshot(id, snapshot).await.map_err(|error| {
+    persist_job_snapshot(id, snapshot).await.map_err(|_| {
         (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("could not persist job state: {error}"),
+            StatusCode::SERVICE_UNAVAILABLE,
+            "could not persist job state".to_string(),
         )
     })?;
     Ok(Json(response))
@@ -2194,23 +2367,37 @@ async fn job_checkpoint(
     if let Some(snapshot) = live_snapshot {
         persist_job_snapshot(id.clone(), snapshot)
             .await
-            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+            .map_err(|_| {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "could not persist job checkpoint".to_string(),
+                )
+            })?;
     }
     let row = tokio::task::spawn_blocking(move || {
-        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
-        crate::db::get_job_history(&connection, &id).map_err(|error| error.to_string())
+        let connection = crate::db::open(None).map_err(|_| ())?;
+        crate::db::get_job_history(&connection, &id).map_err(|_| ())
     })
     .await
-    .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-    .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "job checkpoint storage is temporarily unavailable".to_string(),
+        )
+    })?
+    .map_err(|_| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "job checkpoint storage is temporarily unavailable".to_string(),
+        )
+    })?
     .ok_or_else(|| (StatusCode::NOT_FOUND, "job not found".to_string()))?;
-    let checkpoint =
-        serde_json::from_str::<JobCheckpoint>(&row.checkpoint_json).map_err(|error| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("stored checkpoint is invalid: {error}"),
-            )
-        })?;
+    let checkpoint = serde_json::from_str::<JobCheckpoint>(&row.checkpoint_json).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "stored checkpoint is invalid: unreadable snapshot".to_string(),
+        )
+    })?;
     Ok(Json(checkpoint))
 }
 
@@ -2232,7 +2419,7 @@ async fn resume_job(
             .collect::<Vec<_>>();
         let response = insert_job(
             "hashlist".to_string(),
-            checkpoint.target,
+            "hashlist".to_string(),
             None,
             request.candidates,
             checkpoint.next_index,
@@ -2451,12 +2638,22 @@ async fn api_v1_reports(
         ));
     }
     let report = tokio::task::spawn_blocking(move || {
-        let connection = crate::db::open(None).map_err(|error| error.to_string())?;
-        crate::db::reports(&connection, days).map_err(|error| error.to_string())
+        let connection = crate::db::open(None).map_err(|_| ())?;
+        crate::db::reports(&connection, days).map_err(|_| ())
     })
     .await
-    .map_err(|error| api_v1_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-    .map_err(|error| api_v1_error(StatusCode::SERVICE_UNAVAILABLE, error))?;
+    .map_err(|_| {
+        api_v1_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "audit reports are temporarily unavailable",
+        )
+    })?
+    .map_err(|_| {
+        api_v1_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit reports are temporarily unavailable",
+        )
+    })?;
     Ok((
         no_store_headers(),
         Json(V1ReportsResponse {
@@ -2526,7 +2723,7 @@ fn normalize_v1_history_filters(
         let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
             return Ok(None);
         };
-        chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| {
+        utc_time::parse_ymd_to_days(value).map_err(|_| {
             api_v1_error(
                 StatusCode::BAD_REQUEST,
                 format!("{label} date must use YYYY-MM-DD"),
@@ -2737,7 +2934,7 @@ async fn api_v1_export_history(
         Json(V1HistoryExportResponse {
             api_version: API_VERSION,
             backend: "rust",
-            exported_at: chrono::Utc::now().to_rfc3339(),
+            exported_at: utc_time::now_utc_rfc3339(),
             count: history.len(),
             filters,
             history,
@@ -2827,16 +3024,27 @@ async fn api_v1_create_job(
 
 async fn api_v1_job_status(
     Path(id): Path<String>,
-) -> Result<Json<JobStatusResponse>, (StatusCode, Json<ApiV1Error>)> {
-    job_status(Path(id)).await.map_err(versioned_job_error)
+) -> Result<Json<V1JobStatusResponse>, (StatusCode, Json<ApiV1Error>)> {
+    let job = job_status(Path(id)).await.map_err(versioned_job_error)?.0;
+    Ok(Json(V1JobStatusResponse {
+        api_version: API_VERSION,
+        backend: "rust",
+        job,
+    }))
 }
 
 async fn api_v1_control_job(
     Path((id, action)): Path<(String, String)>,
-) -> Result<Json<JobStatusResponse>, (StatusCode, Json<ApiV1Error>)> {
-    control_job(Path((id, action)))
+) -> Result<Json<V1JobStatusResponse>, (StatusCode, Json<ApiV1Error>)> {
+    let job = control_job(Path((id, action)))
         .await
-        .map_err(versioned_job_error)
+        .map_err(versioned_job_error)?
+        .0;
+    Ok(Json(V1JobStatusResponse {
+        api_version: API_VERSION,
+        backend: "rust",
+        job,
+    }))
 }
 
 async fn api_v1_job_checkpoint(
@@ -3475,6 +3683,7 @@ struct V1WordlistsResponse {
 }
 
 fn wordlist_entries(content: &str) -> Result<usize, String> {
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     if content.len() > WORDLIST_MAX_BYTES {
         return Err("wordlist exceeds the 10 MiB size limit".into());
     }
@@ -3926,6 +4135,7 @@ pub fn router() -> Router {
 }
 
 fn router_with_auth(token: Option<String>) -> Router {
+    let job_body_limit = DefaultBodyLimit::max(72 * 1024 * 1024);
     Router::new()
         .route("/healthz", get(health))
         .route("/api/formats", get(formats))
@@ -3935,19 +4145,37 @@ fn router_with_auth(token: Option<String>) -> Router {
             post(api_v1_benchmark).layer(DefaultBodyLimit::max(8 * 1024)),
         )
         .route("/api/v1/hash", post(api_v1_hash))
-        .route("/api/v1/mutate", post(api_v1_mutate))
+        .route(
+            "/api/v1/mutate",
+            post(api_v1_mutate).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
         .route("/api/hash", post(hash))
-        .route("/api/crack/salted", post(salted_search))
-        .route("/api/crack/bcrypt", post(bcrypt_search))
-        .route("/api/crack/md5crypt", post(md5crypt_search))
-        .route("/api/crack/sha512crypt", post(sha512crypt_search))
-        .route("/api/crack/phpass", post(phpass_search))
-        .route("/api/crack/lm", post(lm_search))
+        .route(
+            "/api/crack/salted",
+            post(salted_search).layer(job_body_limit),
+        )
+        .route(
+            "/api/crack/bcrypt",
+            post(bcrypt_search).layer(job_body_limit),
+        )
+        .route(
+            "/api/crack/md5crypt",
+            post(md5crypt_search).layer(job_body_limit),
+        )
+        .route(
+            "/api/crack/sha512crypt",
+            post(sha512crypt_search).layer(job_body_limit),
+        )
+        .route(
+            "/api/crack/phpass",
+            post(phpass_search).layer(job_body_limit),
+        )
+        .route("/api/crack/lm", post(lm_search).layer(job_body_limit))
         .route("/api/identify", post(identify))
         .route("/api/v1/identify", post(api_v1_identify))
         .route(
             "/api/v1/jobs",
-            get(api_v1_list_jobs).post(api_v1_create_job),
+            get(api_v1_list_jobs).post(api_v1_create_job.layer(job_body_limit)),
         )
         .route("/api/v1/jobs/hashlist", post(api_v1_create_hashlist_job))
         .route("/api/v1/jobs/{id}", get(api_v1_job_status))
@@ -3957,7 +4185,10 @@ fn router_with_auth(token: Option<String>) -> Router {
             "/api/v1/jobs/{id}/checkpoint/discard",
             post(api_v1_discard_job_checkpoint),
         )
-        .route("/api/v1/jobs/resume", post(api_v1_resume_job))
+        .route(
+            "/api/v1/jobs/resume",
+            post(api_v1_resume_job).layer(job_body_limit),
+        )
         .route("/api/v1/reports", get(api_v1_reports))
         .route("/api/v1/history/clear", post(api_v1_clear_history))
         .route("/api/v1/history", get(api_v1_history))
@@ -3969,19 +4200,23 @@ fn router_with_auth(token: Option<String>) -> Router {
         .route("/api/v1/history/lock", post(api_v1_history_lock))
         .route(
             "/api/v1/wordlists",
-            get(api_v1_list_wordlists).post(api_v1_upload_wordlist),
+            get(api_v1_list_wordlists)
+                .post(api_v1_upload_wordlist.layer(DefaultBodyLimit::max(16 * 1024 * 1024))),
         )
         .route(
             "/api/v1/wordlists/{id}",
             get(api_v1_get_wordlist).delete(api_v1_delete_wordlist),
         )
         // Preserve the original unversioned routes for existing clients.
-        .route("/api/jobs", get(list_persisted_jobs).post(create_job))
+        .route(
+            "/api/jobs",
+            get(list_persisted_jobs).post(create_job.layer(job_body_limit)),
+        )
         .route("/api/jobs/{id}", get(job_status))
         .route("/api/jobs/{id}/{action}", post(control_job))
         .route("/api/jobs/{id}/checkpoint", get(job_checkpoint))
-        .route("/api/jobs/resume", post(resume_job))
-        .layer(DefaultBodyLimit::max(72 * 1024 * 1024))
+        .route("/api/jobs/resume", post(resume_job).layer(job_body_limit))
+        .layer(DefaultBodyLimit::max(256 * 1024))
         .route_layer(middleware::from_fn_with_state(
             ApiAuthConfig { token },
             require_api_token,
@@ -4067,6 +4302,7 @@ mod tests {
                 "second-secret".to_string(),
                 "third-secret".to_string(),
             ],
+            candidate_fingerprint: String::new(),
             next_index: 2,
             attempts: 2,
             elapsed_sec: 0.02,
@@ -4386,6 +4622,7 @@ mod tests {
             target: hashcrypt_rs::digest_hex("sha256", b"not-found").unwrap(),
             salt: None,
             candidates: vec!["different-candidate".to_string()],
+            candidate_fingerprint: String::new(),
             next_index: 1,
             attempts: 1,
             elapsed_sec: 0.01,
@@ -4684,14 +4921,15 @@ mod tests {
         assert_eq!(envelope["backend"], "rust");
         let checkpoint = &envelope["checkpoint"];
         assert_eq!(checkpoint["algorithm"], "hashlist");
+        assert_eq!(checkpoint["target"], "hashlist");
         assert_eq!(checkpoint["found"], true);
         assert!(checkpoint["matched"].is_null());
-        let target_data: serde_json::Value =
-            serde_json::from_str(checkpoint["target"].as_str().unwrap()).unwrap();
-        assert_eq!(target_data["targets"].as_array().unwrap().len(), 2);
-        assert_eq!(target_data["matches"].as_array().unwrap().len(), 2);
-        assert!(!checkpoint["target"].as_str().unwrap().contains("alpha"));
-        assert!(!checkpoint["target"].as_str().unwrap().contains("beta"));
+        let hashlist_data = &checkpoint["hashlist"];
+        assert_eq!(hashlist_data["targets"].as_array().unwrap().len(), 2);
+        assert_eq!(hashlist_data["matches"].as_array().unwrap().len(), 2);
+        let serialized_checkpoint = checkpoint.to_string();
+        assert!(!serialized_checkpoint.contains("alpha"));
+        assert!(!serialized_checkpoint.contains("beta"));
 
         let malformed_upload = router()
             .oneshot(
@@ -5862,6 +6100,9 @@ mod tests {
         assert!(local_host_is_allowed("localhost:5001"));
         assert!(local_host_is_allowed("[::1]:5001"));
         assert!(!local_host_is_allowed("hashcrypt.example:5001"));
+        assert!(!local_host_is_allowed("[::1]evil.example"));
+        assert!(!local_host_is_allowed("localhost:5001@evil.example"));
+        assert!(!local_host_is_allowed("[localhost]:5001"));
         assert!(request_origin_is_local_and_same_origin(
             &Method::POST,
             Some("127.0.0.1:5001"),
@@ -5870,6 +6111,11 @@ mod tests {
         assert!(!request_origin_is_local_and_same_origin(
             &Method::POST,
             Some("127.0.0.1:5001"),
+            Some("http://attacker.example")
+        ));
+        assert!(!request_origin_is_local_and_same_origin(
+            &Method::POST,
+            None,
             Some("http://attacker.example")
         ));
         assert!(!request_origin_is_local_and_same_origin(
@@ -5882,6 +6128,47 @@ mod tests {
             Some("127.0.0.1:5001"),
             None
         ));
+    }
+
+    #[test]
+    fn formats_catalog_has_no_unknown_labels_or_other_families() {
+        for name in FORMATS {
+            assert_ne!(
+                format_label(name),
+                "Unknown",
+                "format {name} is missing a friendly label"
+            );
+            assert_ne!(
+                format_family(name),
+                "other",
+                "format {name} is missing a family classification"
+            );
+        }
+        assert!(expected_hex_len("krb5tgs").is_err());
+        assert!(expected_hex_len("krb5asrep").is_err());
+        let bom_parsed =
+            hashcrypt_rs::parse_hashlist("\u{feff}md5:5f4dcc3b5aa765d61d8327deb882cf99\n", None)
+                .unwrap();
+        assert_eq!(bom_parsed.len(), 1);
+        assert_eq!(bom_parsed[0].algorithm, "md5");
+    }
+
+    #[test]
+    fn load_saved_wordlist_content_reads_python_layout_and_strips_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = "0123456789abcdef0123456789abcdef";
+        fs::write(
+            dir.path().join(format!("wordlist-{id}.txt")),
+            "\u{feff}alpha\nbeta\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join(format!("wordlist-{id}.json")),
+            r#"{"name":"shared.txt"}"#,
+        )
+        .unwrap();
+        let content = load_saved_wordlist_content(dir.path(), &id.to_uppercase()).unwrap();
+        assert_eq!(content, "alpha\nbeta\n");
     }
 
     #[test]
@@ -7667,6 +7954,7 @@ mod tests {
             target: "target-live".to_string(),
             salt: None,
             candidates: vec!["first".to_string(), "second".to_string()],
+            candidate_fingerprint: String::new(),
             next_index: 1,
             attempts: 1,
             elapsed_sec: 0.01,
