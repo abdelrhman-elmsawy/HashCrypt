@@ -91,18 +91,18 @@ test("public website renders dynamic GitHub release assets and checksums", async
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        tag_name: "v2.6.0",
-        published_at: "2026-12-28T01:17:24Z",
+        tag_name: "v2.6.1",
+        published_at: "2026-12-29T02:45:00Z",
         assets: [
           {
-            name: "hashcrypt-2.6.0-windows-x64.zip",
+            name: "hashcrypt-2.6.1-windows-x64.zip",
             size: 18 * 1048576,
-            browser_download_url: "https://example.invalid/hashcrypt-2.6.0-windows-x64.zip",
+            browser_download_url: "https://example.invalid/hashcrypt-2.6.1-windows-x64.zip",
           },
           {
-            name: "hashcrypt-2.6.0-linux-x86_64.tar.gz",
+            name: "hashcrypt-2.6.1-linux-x86_64.tar.gz",
             size: 17 * 1048576,
-            browser_download_url: "https://example.invalid/hashcrypt-2.6.0-linux-x86_64.tar.gz",
+            browser_download_url: "https://example.invalid/hashcrypt-2.6.1-linux-x86_64.tar.gz",
           },
           {
             name: "SHA256SUMS.txt",
@@ -120,14 +120,14 @@ test("public website renders dynamic GitHub release assets and checksums", async
   );
   await loadSitePage(page, "index.html");
 
-  await expect(page.locator("#release-meta")).toContainText("v2.6.0");
+  await expect(page.locator("#release-meta")).toContainText("v2.6.1");
   await expect(page.locator("#windows-download")).toHaveAttribute(
     "href",
-    "https://example.invalid/hashcrypt-2.6.0-windows-x64.zip",
+    "https://example.invalid/hashcrypt-2.6.1-windows-x64.zip",
   );
   await expect(page.locator("#linux-download")).toHaveAttribute(
     "href",
-    "https://example.invalid/hashcrypt-2.6.0-linux-x86_64.tar.gz",
+    "https://example.invalid/hashcrypt-2.6.1-linux-x86_64.tar.gz",
   );
   await expect(page.locator("#checksums-link")).toHaveAttribute(
     "href",

@@ -10,7 +10,7 @@ Security fixes are provided for the latest stable release line only. Users shoul
 
 | Version | Security Support |
 |---|---|
-| 2.6.x (latest stable release line; current release: 2.6.0) | Supported |
+| 2.6.x (latest stable release line; current release: 2.6.1) | Supported |
 | 2.5.x and earlier | Not supported |
 
 Older releases may contain known issues that have since been corrected. Reports against unsupported versions may be assessed against the latest supported release, but fixes are not promised for older lines.
@@ -115,5 +115,5 @@ Security-related fixes and material announcements are documented in the official
 
 **Maintained by:** Abdelrhman Elmsawy  
 **Project:** HashCrypt  
-**Current stable release:** 2.6.0  
+**Current stable release:** 2.6.1  
 **License:** MIT

@@ -4,6 +4,29 @@ All notable HashCrypt changes are documented here.
 
 ## Unreleased
 
+## 2.6.1 — 2026-12-29
+
+### Security & Dependencies
+- Replaced the unmaintained `chrono` crate in `rust/` with a zero-dependency UTC timestamp module (`rust/src/utc_time.rs`), resolving `RUSTSEC-2026-0543` (`0` advisories across `cargo audit`, `pip-audit`, `npm audit`, and CodeQL).
+- Hardened `Start-HashCrypt.bat` against `%~dp0` shell interpolation inside `cmd /k`, enabled UTF-8 console output (`chcp 65001`, `PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`), and added `-UseBasicParsing` to launcher health probes.
+- Tightened Flask checkpoint validation to require trusted wordlist roots while supporting Windows 8.3/alias path spellings, added `Cache-Control: no-store` to `/status` and `/history`, excluded internal paths from `/status`, stopped legacy endpoints from auto-decrypting via `HASHCRYPT_ENCRYPTION_PASSPHRASE`, and switched unlock session caps to LRU eviction.
+- Tightened Rust Axum `Host`/`Origin` parsing (rejecting malformed IPv6/userinfo/zero-port hosts), tightened router-wide `DefaultBodyLimit` with explicit per-route limits, added `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`, used constant-time token comparison for unlock lookup/revoke, and sanitized internal error messages.
+
+### Python Core, CLI & Packaging
+- Enabled Waitress production WSGI serving in `hashcrypt web` and bundled Waitress in Windows/Linux PyInstaller release builds (`--collect-all waitress`).
+- Stripped leading UTF-8 BOM (`utf-8-sig`) across wordlist and hashlist loaders, fixed `run_benchmark(None)` default raw-digest selection, fixed end-of-wordlist resume zero-step `ValueError`, preserved case and added structural/cost validation for adaptive hashes (`bcrypt`, `sha512crypt`), and restored unreachable `NTLM hash pair` identification.
+- Redacted stored plaintext in `hashcrypt stats`, fixed `HH:MM:SS` elapsed formatting and `--no-color`, enforced adaptive candidate caps after mutation/brute-force expansion, enabled SQLite `WAL` + `busy_timeout`, batched hashlist DB logging, fixed FD double-close and upload/benchmark locking in `webapp.py`, and fixed brute-force-only job starts via `POST /api/v1/jobs`.
+- Eliminated setuptools PEP 420 packaging warnings in `pyproject.toml` and `MANIFEST.in`, and hardened `setup.ps1` and `serve.ps1` for Windows PowerShell 5.1.
+
+### Rust Backend
+- Fixed `expected_hex_len()` panics on `krb5tgs`/`krb5asrep`, stripped UTF-8 BOM in Rust wordlist/hashlist readers, persisted `salt_used` for async jobs, and added `plaintext_encrypted` schema migration in `db::open()`.
+- Wrapped `GET/POST /api/v1/jobs/{id}` lifecycle responses in versioned v1 envelopes, cached streaming SHA-256 checkpoint candidate fingerprints (eliminating `O(N^2)` rehashing), throttled checkpoints to 2 seconds, added Python saved-wordlist layout compatibility, and completed format catalog labels/families.
+
+### Dashboard, Accessibility & Website
+- Eliminated mobile (`375x812`) horizontal overflow across dashboard panels and analytics containers, auto-focused Cancel in `InlineConfirm` so `Escape` dismisses immediately with focus restoration, and added keyboard-focusable table scroll regions and `<th scope="col">` headers.
+- Synchronized Python Live Session active-to-terminal state transitions with `DashboardShell` Overview counts and Audit History's `Clear history` button, added Rust `v2` checkpoint support to `backend-adapter.js`, and clarified CSV+JSON export labels.
+- Updated `docs/site/` (`index.html`, `docs.html`, `sitemap.xml`) and release docs to `v2.6.1`, resolving docs sidebar/layout and CodeQL findings in `frontend/tests/site.spec.ts`.
+
 ## 2.6.0 — 2026-12-28
 
 ### Security & Supply Chain

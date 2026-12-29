@@ -1,20 +1,21 @@
-# HashCrypt 2.6.0
+# HashCrypt 2.6.1
 
-HashCrypt 2.6.0 (2026-12-28) is a security, dependency-modernization, and reliability release for Windows x64 and Linux x86_64 portable builds.
+HashCrypt 2.6.1 (2026-12-29) is a security, runtime-hardening, and reliability maintenance release for Windows x64 and Linux x86_64 portable builds.
 
 ## Downloads
 
-- Windows x64: hashcrypt-2.6.0-windows-x64.zip
-- Linux x86_64: hashcrypt-2.6.0-linux-x86_64.tar.gz
+- Windows x64: hashcrypt-2.6.1-windows-x64.zip
+- Linux x86_64: hashcrypt-2.6.1-linux-x86_64.tar.gz
 - SHA-256: SHA256SUMS.txt
 - Build provenance: BUILD-PROVENANCE.txt (plus GitHub build-provenance attestations)
 
 ## Highlights
 
-- **Supply-chain & CI hardening:** Pinned all GitHub Actions workflows to immutable commit SHAs, added GitHub artifact build-provenance attestations (`actions/attest-build-provenance`), required same-commit green CI before release publishing, generated ephemeral masked test passphrases in CI, added an advisory Python & Rust dependency audit job, synced `SECURITY.md` version validation in `check_release_metadata.py`, and enabled Cargo Dependabot monitoring.
-- **Rust backend modernization:** Upgraded the RustCrypto family, `axum 0.8`, `rusqlite 0.44`, `base64 0.23`, `rpassword 8.0`, and migrated `rand` from `0.8` to `0.10` (`SysRng`, `TryRng`, `RngExt`, `SampleString`). Derived WPA PMK via `pbkdf2::pbkdf2_hmac_array` to eliminate zero-buffer CodeQL alerts (0 open alerts) and resolved all `cargo clippy --all-targets -- -D warnings` diagnostics.
-- **Dashboard accessibility & frontend updates:** Replaced native `window.confirm()` dialogs across Audit History, Audit Jobs, Python Live Session, and Wordlists with an accessible `InlineConfirm` (`role="alertdialog"`) component, fixed light-mode footer contrast, removed duplicate sidebar icons, upgraded Astro (`7.5.3`), `@astrojs/react`, `lucide-react`, `@playwright/test`, and resolved `npm audit` findings with a `domutils` override.
-- **Test reliability:** Stabilized parallel Rust server tests (`lock_env`, `lock_idle_job_lifecycle`, debug bcrypt completion deadlines) and updated live browser history verification to poll until asynchronous Rust SQLite audit rows commit.
+- **Zero advisory warnings (`RUSTSEC-2026-0543` resolved):** Replaced the unmaintained `chrono` crate in the experimental Rust backend with a zero-dependency UTC time module (`rust/src/utc_time.rs`), bringing `cargo audit`, `pip-audit`, `npm audit`, and CodeQL all to `0` warnings and `0` open alerts.
+- **Production Waitress server & hardened launchers:** Switched `hashcrypt web` and the Windows/Linux portable binaries to serve through Waitress (`--collect-all waitress`), hardened `Start-HashCrypt.bat` against `%~dp0` command interpolation while forcing UTF-8 console encoding, and stabilized `setup.ps1` and `serve.ps1` on Windows PowerShell 5.1.
+- **Python CLI, engine & Web API fixes:** Added UTF-8 BOM stripping across wordlists and hashlists, fixed default `run_benchmark(None)` and end-of-list resume edge cases, preserved case and enforced structural/cost bounds for adaptive hashes (`bcrypt`, `sha512crypt`), redacted plaintext in `hashcrypt stats`, hardened Flask checkpoint validation (including Windows 8.3 path aliases), added `Cache-Control: no-store` and upload/benchmark locking, and fixed brute-force-only job starts via `POST /api/v1/jobs`.
+- **Rust engine & API hardening:** Fixed `krb5tgs`/`krb5asrep` length panics, wrapped `GET`/`POST` job lifecycle endpoints in versioned v1 envelopes, eliminated `O(N^2)` checkpoint candidate hashing, added Python wordlist layout compatibility, tightened `Host`/`Origin` validation and per-route body limits, and added `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+- **Dashboard UX, accessibility & website polish:** Eliminated mobile (`375x812`) horizontal overflow, made `InlineConfirm` focus Cancel on open so `Escape` dismisses immediately, synced Python Live Session active-to-terminal transitions with Overview and Audit History's Clear button, supported Rust `v2` checkpoints in `AuditJobs`, clarified CSV+JSON export labels, and polished the GitHub Pages site (`docs/site/`).
 
 ## Reliability and validation
 

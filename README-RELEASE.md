@@ -1,6 +1,6 @@
-# HashCrypt 2.6.0 — Portable Builds
+# HashCrypt 2.6.1 — Portable Builds
 
-HashCrypt 2.6.0 is a security, dependency, and reliability release for Windows x64 and Linux x86_64. It hardens CI and release supply-chain integrity, upgrades the Rust and Astro dependency stacks, replaces browser `window.confirm()` prompts with accessible inline confirmation controls, and stabilizes Rust and live browser tests. Python remains the default feature-complete backend; Rust remains experimental and loopback-only.
+HashCrypt 2.6.1 is a security, runtime-hardening, and reliability maintenance release for Windows x64 and Linux x86_64. It switches the portable dashboard runtime to Waitress, replaces the unmaintained Rust `chrono` crate (`RUSTSEC-2026-0543`), hardens Windows launchers, checkpoints, and both Python and Rust APIs, and improves mobile layout and keyboard accessibility in the Astro dashboard. Python remains the default feature-complete backend; Rust remains experimental and loopback-only.
 
 ## Windows x64
 
@@ -25,7 +25,15 @@ chmod +x ./hashcrypt
 
 Open http://127.0.0.1:5000 in your browser. Press Ctrl+C in the terminal to stop the dashboard. The Linux binary is built on Ubuntu 22.04 and targets x86_64 systems with a compatible glibc.
 
-## What's updated in 2.6.0
+## What's updated in 2.6.1
+
+- Bundled Waitress in the Windows and Linux portable executables so `hashcrypt web` serves with a production WSGI server by default, hardened `Start-HashCrypt.bat` with UTF-8 console encoding and safe `cmd /k` invocation, and stabilized `setup.ps1` and `serve.ps1` on Windows PowerShell 5.1.
+- Replaced the unmaintained `chrono` crate in the experimental Rust backend with a zero-dependency UTC time helper (`rust/src/utc_time.rs`), resolving `RUSTSEC-2026-0543` (`0` `cargo audit`, `pip-audit`, `npm audit`, and CodeQL alerts).
+- Hardened Python CLI, cracker, and Flask API behavior: UTF-8 BOM stripping for wordlists/hashlists, adaptive hash case preservation and cost bounds, `run_benchmark(None)` and resume-offset fixes, plaintext redaction in `hashcrypt stats`, trusted-root and Windows 8.3 alias checkpoint validation, `Cache-Control: no-store`, and brute-force-only `POST /api/v1/jobs` execution.
+- Hardened the experimental Rust engine and Axum API: fixed `krb5tgs`/`krb5asrep` panics, wrapped job lifecycle responses in v1 envelopes, cached checkpoint candidate fingerprints, tightened `Host`/`Origin` parsing and per-route body limits, and added `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+- Polished the Astro dashboard and public website: zero horizontal overflow at `375x812`, immediate `Escape` dismissal on `InlineConfirm`, live Python session state sync with Overview and Audit History's Clear button, Rust `v2` checkpoint support, and updated CSV+JSON export labels.
+
+## Previous 2.6.0 security and dependency release
 
 - Pinned all GitHub Actions workflows to immutable commit SHAs, added GitHub build-provenance attestations (`actions/attest-build-provenance`), required same-commit green CI before release publication, added an advisory Python & Rust dependency audit job, and enabled Dependabot monitoring for Cargo.
 - Upgraded the Rust dependency stack (RustCrypto crates, `axum 0.8`, `rusqlite 0.44`, `base64 0.23`, `rpassword 8.0`, and `rand 0.10` with `SysRng`), resolved all CodeQL findings (0 open alerts), and cleared all `cargo clippy --all-targets -- -D warnings` diagnostics.
