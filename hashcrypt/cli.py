@@ -362,8 +362,13 @@ def cmd_crack(args) -> int:
             algos = [analysis.crackable]
         else:
             print(f"{RED}[!] Could not map this hash to a crackable algorithm.{RESET}")
-            cm = input("    Force an algorithm anyway (md5/md4/ntlm/sha1/sha256/sha512)? "
-                       "[blank=abort]: ")
+            if not sys.stdin.isatty():
+                return 2
+            try:
+                cm = input("    Force an algorithm anyway (md5/md4/ntlm/sha1/sha256/sha512)? "
+                           "[blank=abort]: ")
+            except EOFError:
+                return 2
             algos = [cracker.resolve_algorithm(cm)] if cm else None
             if not algos:
                 return 2
@@ -404,6 +409,10 @@ def cmd_crack(args) -> int:
             if rules:
                 original_count = len(words)
                 words = mutate_candidates(words, rules)
+                if any(algo in cracker.SLOW_ALGOS for algo in selected_algorithms) and len(words) > cracker.MAX_ADAPTIVE_CANDIDATES:
+                    raise ValueError(
+                        f"Adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} dictionary candidates per run after mutation expansion."
+                    )
                 print(f"{c_C('[*] Mutations')}  : {', '.join(rules)} "
                       f"({len(words) - original_count:,} added; {len(words):,} total)")
         except (OSError, ValueError) as e:
@@ -431,6 +440,14 @@ def cmd_crack(args) -> int:
         * len(brute_algorithms)
         if args.brute else 0
     )
+    if args.brute and any(algo in cracker.SLOW_ALGOS for algo in brute_algorithms):
+        brute_keyspace = cracker._keyspace_size(len(args.brute), *args.lengths)
+        if brute_keyspace > cracker.MAX_ADAPTIVE_CANDIDATES:
+            print(
+                f"{RED}[!] Adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} "
+                f"brute-force candidates per run (planned: {brute_keyspace:,}).{RESET}"
+            )
+            return 2
     planned_candidates = dictionary_budget + brute_budget
     if planned_candidates > max_candidates:
         print(
@@ -474,12 +491,20 @@ def cmd_crack(args) -> int:
         for algo in passes:
             label = f"dict/{cracker.FRIENDLY_NAMES[algo]}"
             lp = LiveProgress(len(words), cracker.FRIENDLY_NAMES[algo], label)
-            res = cracker.crack_dictionary(
-                target, algo, words, workers=args.threads,
-                use_processes=args.processes,
-                salt=args.salt or "",
-                position=cracker.salt_position_for_algorithm(algo) or args.salt_pos,
-                progress_callback=lp, stop=stop)
+            try:
+                res = cracker.crack_dictionary(
+                    target, algo, words, workers=args.threads,
+                    use_processes=args.processes,
+                    salt=args.salt or "",
+                    position=cracker.salt_position_for_algorithm(algo) or args.salt_pos,
+                    progress_callback=lp, stop=stop)
+            except (ValueError, RuntimeError) as exc:
+                lp.finish(False, None, True)
+                print(f"{RED}[!] {exc}{RESET}")
+                return 2
+            except KeyboardInterrupt:
+                lp.finish(False, None, True)
+                raise
             total_result = res
             res["algorithm"], res["method"], res["target"] = algo, "dictionary", target
             pass_results.append(dict(res))
@@ -501,11 +526,19 @@ def cmd_crack(args) -> int:
             for algo in brute_algos:
                 label = f"brute/{cracker.FRIENDLY_NAMES[algo]}"
                 lp = LiveProgress(keyspace, cracker.FRIENDLY_NAMES[algo], label)
-                res = cracker.crack_bruteforce(
-                    target, algo, args.brute, *args.lengths, workers=args.threads,
-                    use_processes=args.processes, salt=args.salt or "",
-                    position=cracker.salt_position_for_algorithm(algo) or args.salt_pos,
-                    progress_callback=lp, stop=stop)
+                try:
+                    res = cracker.crack_bruteforce(
+                        target, algo, args.brute, *args.lengths, workers=args.threads,
+                        use_processes=args.processes, salt=args.salt or "",
+                        position=cracker.salt_position_for_algorithm(algo) or args.salt_pos,
+                        progress_callback=lp, stop=stop)
+                except (ValueError, RuntimeError) as exc:
+                    lp.finish(False, None, True)
+                    print(f"{RED}[!] {exc}{RESET}")
+                    return 2
+                except KeyboardInterrupt:
+                    lp.finish(False, None, True)
+                    raise
                 total_result = res
                 res["algorithm"], res["method"], res["target"] = algo, "bruteforce", target
                 pass_results.append(dict(res))
@@ -668,15 +701,17 @@ def cmd_hashlist(args) -> int:
                 encryption_passphrase=encryption_passphrase,
                 use_env_passphrase=False)
             db.log_wordlist(args.wordlist, len(words))
+            records = []
             for algorithm, target in targets:
                 plaintext = matches.get((algorithm, target))
-                db.log_session(storage.AuditRecord(
+                records.append(storage.AuditRecord(
                     algorithm=algorithm, target_hash=target, method="hashlist",
                     found=plaintext is not None, plaintext=plaintext,
                     attempts=result["attempts"], total_candidates=result["total_candidates"],
                     elapsed_sec=result["elapsed"], rate_hps=result["rate"],
                     workers=1, engine="sequential", wordlist=args.wordlist,
                     salt_used=salt or None, user_note=getattr(args, "note", None)))
+            db.log_sessions(records)
             print(f"{DIM}[i] Audit records saved to {args.db}{RESET}")
         except (OSError, sqlite3.Error, storage.AuditEncryptionError) as exc:
             print(f"{YELLOW}[!] Audit logging failed: {exc}{RESET}")
@@ -693,11 +728,12 @@ def cmd_history(args) -> int:
         print(f"{YELLOW}No audit database yet at {args.db}{RESET}")
         return 0
     try:
+        algo_filter = cracker.resolve_algorithm(args.algo) if args.algo else None
         encryption_passphrase = None
         if getattr(args, "decrypt_plaintext", False):
             encryption_passphrase = _prompt_encryption_passphrase(confirm=False)
         storage.print_history(
-            args.db, args.limit, args.found_only, args.algo,
+            args.db, args.limit, args.found_only, algo_filter,
             encryption_passphrase=encryption_passphrase,
             use_env_passphrase=False)
     except (OSError, sqlite3.Error, storage.AuditEncryptionError, ValueError) as e:
@@ -712,8 +748,16 @@ def cmd_export(args) -> int:
     Plaintext is omitted unless the operator explicitly opts in. Encrypted
     values are decrypted only when --decrypt-plaintext is requested.
     """
+    if not os.path.exists(args.db):
+        print(f"{RED}[!] Could not export audit history: audit database not found at {args.db}{RESET}",
+              file=sys.stderr)
+        return 2
     db = None
     try:
+        algo_filter = (
+            cracker.resolve_algorithm(args.algo)
+            if getattr(args, "algo", None) else None
+        )
         passphrase = (_prompt_encryption_passphrase(confirm=False)
                       if getattr(args, "decrypt_plaintext", False) else None)
         db = storage.AuditDB(
@@ -721,7 +765,7 @@ def cmd_export(args) -> int:
             use_env_passphrase=False)
         rows = db.history(
             limit=None,
-            algo=getattr(args, "algo", None),
+            algo=algo_filter,
             status=(None if args.status == "all" else args.status),
             query=getattr(args, "query", None),
             date_from=getattr(args, "date_from", None),
@@ -781,8 +825,14 @@ def cmd_export(args) -> int:
             if rendered and not rendered.endswith("\n"):
                 sys.stdout.write("\n")
         else:
-            with open(args.output, "w", encoding="utf-8", newline="") as stream:
-                stream.write(rendered)
+            if include_plaintext and os.name == "posix":
+                fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+                    stream.write(rendered)
+                os.chmod(args.output, 0o600)
+            else:
+                with open(args.output, "w", encoding="utf-8", newline="") as stream:
+                    stream.write(rendered)
         return 0
     except (OSError, sqlite3.Error, storage.AuditEncryptionError, ValueError) as exc:
         print(f"{RED}[!] Could not export audit history: {exc}{RESET}", file=sys.stderr)
@@ -802,7 +852,7 @@ def cmd_stats(args) -> int:
         print(f"{YELLOW}No audit database yet at {args.db}{RESET}")
         return 0
     try:
-        db = storage.AuditDB(args.db)
+        db = storage.AuditDB(args.db, use_env_passphrase=False)
     except (OSError, sqlite3.Error, storage.AuditEncryptionError) as e:
         print(f"{RED}[!] Could not open audit database: {e}{RESET}")
         return 2
@@ -825,7 +875,7 @@ def cmd_stats(args) -> int:
                FROM crack_sessions ORDER BY rate_hps DESC, id DESC LIMIT 1"""
         ).fetchone()
         latest = conn.execute(
-            """SELECT ts_utc, found, plaintext
+            """SELECT ts_utc, found, plaintext, plaintext_encrypted
                FROM crack_sessions ORDER BY id DESC LIMIT 1"""
         ).fetchone()
         by_algo = conn.execute(
@@ -838,7 +888,15 @@ def cmd_stats(args) -> int:
         ).fetchall()
 
         cracked = totals["cracked"]
-        elapsed_sum = totals["elapsed"]
+        elapsed_sum = float(totals["elapsed"] or 0.0)
+        elapsed_secs = max(0, int(elapsed_sum))
+        elapsed_hms = f"{elapsed_secs // 3600:02d}:{(elapsed_secs % 3600) // 60:02d}:{elapsed_secs % 60:02d}"
+        if latest["plaintext_encrypted"]:
+            latest_status = "encrypted"
+        elif latest["plaintext"] is not None:
+            latest_status = "redacted"
+        else:
+            latest_status = "-"
         print(f"{BOLD}HashCrypt audit-pass statistics{RESET}  ({args.db})")
         print(f"{'═' * 74}")
         print(f"  audit passes    : {sessions:>10,}")
@@ -847,7 +905,7 @@ def cmd_stats(args) -> int:
         print(f"  unsuccessful    : {sessions - cracked:>10,}")
         print(f"  total attempts  : {totals['attempts']:>10,}")
         print(f"  elapsed time    : {elapsed_sum:>10,.1f}s "
-              f"(≈ {time.strftime('%H:%M:%S', time.gmtime(elapsed_sum))})")
+              f"(≈ {elapsed_hms})")
         print(f"  best rate       : {best['rate_hps']:>10,.0f} h/s   "
               f"[{best['hash_algo']} · {best['engine']} × {best['workers']}]")
         print(f"  ----------------")
@@ -857,7 +915,7 @@ def cmd_stats(args) -> int:
               + ", ".join(f"{r['method']} × {r['cracked'] or 0}" for r in by_method))
         print(f"  last audit pass : {latest['ts_utc']} "
               f"— {'CRACKED' if latest['found'] else 'no match'}"
-              f" ({latest['plaintext'] or '-'})")
+              f" ({latest_status})")
         print(f"{'═' * 74}")
         print(f"{DIM}  wordlists tracked : {db.stats()['wordlists_tracked']}{RESET}")
         return 0
@@ -1015,6 +1073,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     no_color = getattr(args, "no_color", False)
     if no_color or not _USE_COLOR:
+        globals()["_USE_COLOR"] = False
         globals().update({k: "" for k in
                           ("GREEN", "RED", "YELLOW", "CYAN", "BLUE", "MAGENTA",
                            "DIM", "BOLD", "RESET")})

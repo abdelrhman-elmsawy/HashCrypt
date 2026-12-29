@@ -30,7 +30,7 @@ def load_hashlist(path: str, algorithm: str, max_bytes: int = MAX_HASHLIST_BYTES
     if algorithm == "lm":
         expected_lengths.add(16)
     targets, seen = [], set()
-    with open(path, "r", encoding="utf-8", errors="replace") as stream:
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as stream:
         for line_no, raw in enumerate(stream, 1):
             value = raw.strip()
             if not value or value.startswith("#"):
@@ -134,7 +134,7 @@ def load_mixed_hashlist(path: str, default_algorithm: str | None = None,
     fallback = cracker.resolve_algorithm(default_algorithm) if default_algorithm else None
     targets: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
-    with open(path, "r", encoding="utf-8", errors="replace") as stream:
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as stream:
         for line_no, raw in enumerate(stream, 1):
             value = raw.strip()
             if not value or value.startswith("#"):

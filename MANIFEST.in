@@ -1,1 +1,3 @@
-recursive-include hashcrypt/static/astro *
+recursive-include hashcrypt/templates *
+recursive-include hashcrypt/static *
+recursive-include hashcrypt/data *

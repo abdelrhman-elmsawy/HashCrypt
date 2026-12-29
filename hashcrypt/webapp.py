@@ -56,7 +56,21 @@ else:
     _job_lock = threading.Lock()
     # Serialize resume with both legacy and versioned checkpoint discard routes.
     _checkpoint_lifecycle_lock = threading.Lock()
+    # Serialize upload storage quota checks and file writes across threads.
+    _upload_lock = threading.Lock()
+    _benchmark_lock = threading.Lock()
     _job: dict[str, Any] = {"state": "idle"}
+
+    _REAL_AUDIT_DB = storage.AuditDB
+
+    def _open_readonly_audit_db():
+        """Open AuditDB without reading HASHCRYPT_ENCRYPTION_PASSPHRASE from env.
+
+        Preserves zero-argument test doubles patched onto storage.AuditDB.
+        """
+        if storage.AuditDB is _REAL_AUDIT_DB:
+            return storage.AuditDB(use_env_passphrase=False)
+        return storage.AuditDB()
 
     _HISTORY_UNLOCK_TTL_SECONDS = 15 * 60
     _HISTORY_UNLOCK_MAX_SESSIONS = 16
@@ -79,8 +93,15 @@ else:
         now = time.monotonic()
         with _history_unlock_lock:
             _purge_history_unlock_sessions(now)
-            if len(_history_unlock_sessions) >= _HISTORY_UNLOCK_MAX_SESSIONS:
-                return None
+            while len(_history_unlock_sessions) >= _HISTORY_UNLOCK_MAX_SESSIONS:
+                oldest_token = min(
+                    _history_unlock_sessions,
+                    key=lambda key: _history_unlock_sessions[key]["expires_at"],
+                )
+                evicted = _history_unlock_sessions.pop(oldest_token)
+                secret = evicted.get("passphrase")
+                if isinstance(secret, bytearray):
+                    secret[:] = b"\x00" * len(secret)
             token = secrets.token_urlsafe(32)
             _history_unlock_sessions[token] = {
                 "passphrase": bytearray(passphrase.encode("utf-8")),
@@ -345,6 +366,16 @@ else:
         wordlist = config.get("wordlist")
         if wordlist is not None and (not isinstance(wordlist, str) or not wordlist):
             return False, "checkpoint wordlist path is invalid"
+        if wordlist is not None:
+            resolved_wordlist = _resolve_wordlist(wordlist)
+            if resolved_wordlist is None:
+                return False, "wordlist is missing or has changed since the checkpoint"
+            try:
+                if os.path.realpath(wordlist) != os.path.realpath(resolved_wordlist):
+                    return False, "wordlist is missing or has changed since the checkpoint"
+            except OSError:
+                return False, "wordlist is missing or has changed since the checkpoint"
+            wordlist = resolved_wordlist
         signature = payload.get("wordlist_signature")
         if signature != _wordlist_signature(wordlist):
             return False, "wordlist is missing or has changed since the checkpoint"
@@ -381,6 +412,8 @@ else:
         if not algo and analysis.crackable is None:
             return False, "checkpoint target has no supported automatic algorithm"
         algorithms = _algorithm_candidates(target, algo or None, analysis)
+        if any(selected_algo in cracker.SLOW_ALGOS for selected_algo in algorithms) and salt:
+            return False, "checkpoint slow format cannot use an external salt"
         for selected_algo in algorithms:
             try:
                 if not cracker.validate_hash_target(target, selected_algo):
@@ -550,7 +583,6 @@ else:
         """Return server-configured wordlist roots before canonicalization."""
         roots = [
             Path(__file__).resolve().parent / "data",
-            Path(storage._default_data_dir()),
             _dashboard_upload_root(),
         ]
         if not _public_access_enabled():
@@ -618,7 +650,11 @@ else:
                         if index >= 5000:
                             break
                         try:
-                            # Do not follow symbolic links supplied by users.
+                            # Do not expose hidden/internal files or follow symlinks.
+                            if (entry.name.startswith(".")
+                                    or entry.name.startswith("audit_log.db")
+                                    or entry.name == "dashboard_checkpoint.json"):
+                                continue
                             if not entry.is_file(follow_symlinks=False):
                                 continue
                             # The entry is a direct child returned by scandir
@@ -704,56 +740,60 @@ else:
         data_root = Path(storage._default_data_dir())
         upload_root = _dashboard_upload_root()
         try:
-            data_root.mkdir(parents=True, exist_ok=True)
-            if upload_root.is_symlink():
-                return jsonify(error="upload storage is not available"), 503
-            upload_root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            canonical_data = data_root.resolve(strict=True)
-            canonical_upload = upload_root.resolve(strict=True)
-            if os.path.commonpath((str(canonical_data), str(canonical_upload))) != str(canonical_data):
-                return jsonify(error="upload storage is not available"), 503
+            with _upload_lock:
+                data_root.mkdir(parents=True, exist_ok=True)
+                if upload_root.is_symlink():
+                    return jsonify(error="upload storage is not available"), 503
+                upload_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+                canonical_data = data_root.resolve(strict=True)
+                canonical_upload = upload_root.resolve(strict=True)
+                if os.path.commonpath((str(canonical_data), str(canonical_upload))) != str(canonical_data):
+                    return jsonify(error="upload storage is not available"), 503
 
-            total_bytes = 0
-            file_count = 0
-            with os.scandir(canonical_upload) as existing:
-                for entry in existing:
-                    try:
-                        if not entry.is_file(follow_symlinks=False):
+                total_bytes = 0
+                file_count = 0
+                with os.scandir(canonical_upload) as existing:
+                    for entry in existing:
+                        try:
+                            if not entry.is_file(follow_symlinks=False):
+                                continue
+                            info = entry.stat(follow_symlinks=False)
+                        except OSError:
                             continue
-                        info = entry.stat(follow_symlinks=False)
+                        total_bytes += info.st_size
+                        file_count += 1
+                if file_count >= 1000 or total_bytes + len(raw) > MAX_DASHBOARD_UPLOAD_TOTAL_BYTES:
+                    return jsonify(error="dashboard upload storage is full; remove older uploaded files"), 507
+
+                filename = f"{kind}_{uuid.uuid4().hex}.txt"
+                destination = canonical_upload / filename
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                fd = os.open(str(destination), flags, 0o600)
+                try:
+                    stream = os.fdopen(fd, "wb")
+                    fd = None
+                    with stream:
+                        stream.write(raw)
+                except BaseException:
+                    if fd is not None:
+                        try:
+                            os.close(fd)
+                        except OSError:
+                            pass
+                    try:
+                        destination.unlink()
                     except OSError:
-                        continue
-                    total_bytes += info.st_size
-                    file_count += 1
-            if file_count >= 1000 or total_bytes + len(raw) > MAX_DASHBOARD_UPLOAD_TOTAL_BYTES:
-                return jsonify(error="dashboard upload storage is full; remove older uploaded files"), 507
+                        pass
+                    raise
 
-            filename = f"{kind}_{uuid.uuid4().hex}.txt"
-            destination = canonical_upload / filename
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-            fd = os.open(str(destination), flags, 0o600)
-            try:
-                with os.fdopen(fd, "wb") as stream:
-                    stream.write(raw)
-            except BaseException:
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
-                try:
-                    destination.unlink()
-                except OSError:
-                    pass
-                raise
-
-            if os.name == "posix":
-                os.chmod(destination, 0o600)
-            if kind == "wordlist":
-                # Validate encoding, line parsing, and the same resource caps
-                # that the worker will enforce before exposing this upload.
-                cracker.load_wordlist(
-                    str(destination), max_bytes=MAX_DASHBOARD_UPLOAD_BYTES,
-                    max_entries=250_000)
+                if os.name == "posix":
+                    os.chmod(destination, 0o600)
+                if kind == "wordlist":
+                    # Validate encoding, line parsing, and the same resource caps
+                    # that the worker will enforce before exposing this upload.
+                    cracker.load_wordlist(
+                        str(destination), max_bytes=MAX_DASHBOARD_UPLOAD_BYTES,
+                        max_entries=250_000)
             return jsonify(
                 ok=True, kind=kind, filename=filename, bytes=len(raw),
                 entries=len(entries),
@@ -949,54 +989,62 @@ else:
         root = _dashboard_upload_root()
         data_root = Path(storage._default_data_dir())
         try:
-            data_root.mkdir(parents=True, exist_ok=True)
-            if root.is_symlink():
-                return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
-            root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            canonical_data = data_root.resolve(strict=True)
-            canonical_root = root.resolve(strict=True)
-            if os.path.commonpath((str(canonical_data), str(canonical_root))) != str(canonical_data):
-                return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
-            if os.name == "posix":
-                os.chmod(canonical_root, 0o700)
-            total_bytes = 0
-            file_count = 0
-            with os.scandir(canonical_root) as existing:
-                for entry in existing:
-                    try:
-                        if not entry.is_file(follow_symlinks=False):
+            with _upload_lock:
+                data_root.mkdir(parents=True, exist_ok=True)
+                if root.is_symlink():
+                    return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
+                root.mkdir(mode=0o700, parents=True, exist_ok=True)
+                canonical_data = data_root.resolve(strict=True)
+                canonical_root = root.resolve(strict=True)
+                if os.path.commonpath((str(canonical_data), str(canonical_root))) != str(canonical_data):
+                    return jsonify(api_version=1, error="wordlist storage is unavailable"), 503
+                if os.name == "posix":
+                    os.chmod(canonical_root, 0o700)
+                total_bytes = 0
+                file_count = 0
+                with os.scandir(canonical_root) as existing:
+                    for entry in existing:
+                        try:
+                            if not entry.is_file(follow_symlinks=False):
+                                continue
+                            total_bytes += entry.stat(follow_symlinks=False).st_size
+                            file_count += 1
+                        except OSError:
                             continue
-                        total_bytes += entry.stat(follow_symlinks=False).st_size
-                        file_count += 1
-                    except OSError:
-                        continue
-            if file_count >= 1000 or total_bytes + len(raw) > MAX_DASHBOARD_UPLOAD_TOTAL_BYTES:
-                return jsonify(api_version=1, error="wordlist storage is full; remove older wordlists"), 507
-            identifier = uuid.uuid4().hex
-            safe_name = _wordlist_library_name(name)
-            # Disk paths are derived only from a server-generated opaque ID.
-            # The user-visible filename is stored as data, never in a path.
-            destination = canonical_root / f"wordlist-{identifier}.txt"
-            metadata_destination = canonical_root / f"wordlist-{identifier}.json"
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-            fd = os.open(str(destination), flags, 0o600)
-            try:
-                with os.fdopen(fd, "wb") as stream:
-                    stream.write(raw)
-                metadata_fd = os.open(str(metadata_destination), flags, 0o600)
-                with os.fdopen(metadata_fd, "w", encoding="utf-8") as stream:
-                    json.dump({"name": safe_name}, stream)
-            except BaseException:
+                if file_count >= 1000 or total_bytes + len(raw) > MAX_DASHBOARD_UPLOAD_TOTAL_BYTES:
+                    return jsonify(api_version=1, error="wordlist storage is full; remove older wordlists"), 507
+                identifier = uuid.uuid4().hex
+                safe_name = _wordlist_library_name(name)
+                # Disk paths are derived only from a server-generated opaque ID.
+                # The user-visible filename is stored as data, never in a path.
+                destination = canonical_root / f"wordlist-{identifier}.txt"
+                metadata_destination = canonical_root / f"wordlist-{identifier}.json"
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                fd = os.open(str(destination), flags, 0o600)
+                metadata_fd = None
                 try:
-                    os.close(fd)
-                except OSError:
-                    pass
-                destination.unlink(missing_ok=True)
-                metadata_destination.unlink(missing_ok=True)
-                raise
-            if os.name == "posix":
-                os.chmod(destination, 0o600)
-                os.chmod(metadata_destination, 0o600)
+                    stream = os.fdopen(fd, "wb")
+                    fd = None
+                    with stream:
+                        stream.write(raw)
+                    metadata_fd = os.open(str(metadata_destination), flags, 0o600)
+                    meta_stream = os.fdopen(metadata_fd, "w", encoding="utf-8")
+                    metadata_fd = None
+                    with meta_stream:
+                        json.dump({"name": safe_name}, meta_stream)
+                except BaseException:
+                    for stray_fd in (fd, metadata_fd):
+                        if stray_fd is not None:
+                            try:
+                                os.close(stray_fd)
+                            except OSError:
+                                pass
+                    destination.unlink(missing_ok=True)
+                    metadata_destination.unlink(missing_ok=True)
+                    raise
+                if os.name == "posix":
+                    os.chmod(destination, 0o600)
+                    os.chmod(metadata_destination, 0o600)
             return jsonify(api_version=1, id=identifier, name=safe_name,
                            bytes=len(raw), entries=len(entries)), 201
         except (OSError, RuntimeError, ValueError):
@@ -1626,7 +1674,7 @@ else:
             if not salt_in:
                 return jsonify(error="the selected salted format requires a salt value"), 400
             salt_pos_in = expected_position
-        if algo_input in cracker.SLOW_ALGOS and salt_in:
+        if any(selected_algo in cracker.SLOW_ALGOS for selected_algo in algorithms) and salt_in:
             return jsonify(error="LM and adaptive formats do not accept an external salt"), 400
         for selected_algo in algorithms:
             try:
@@ -1640,20 +1688,32 @@ else:
             return jsonify(error="charset must contain at most 32 characters"), 400
         if len(set(charset_in)) != len(charset_in):
             return jsonify(error="charset must not contain duplicate characters"), 400
-        planned_bruteforce = (
-            cracker._keyspace_size(len(charset_in), min_len, max_len) * len(algorithms)
+        brute_keyspace = (
+            cracker._keyspace_size(len(charset_in), min_len, max_len)
             if charset_in else 0
         )
+        planned_bruteforce = brute_keyspace * len(algorithms)
         if planned_bruteforce > candidate_budget:
             return jsonify(error=(
                 f"planned brute-force work ({planned_bruteforce:,}) exceeds the "
                 f"{candidate_budget:,}-candidate budget"
             )), 400
+        if charset_in and any(algo in cracker.SLOW_ALGOS for algo in algorithms) and brute_keyspace > cracker.MAX_ADAPTIVE_CANDIDATES:
+            return jsonify(error=(
+                f"Adaptive formats are capped at {cracker.MAX_ADAPTIVE_CANDIDATES:,} "
+                "brute-force candidates per run"
+            )), 400
 
         resume_phase = (resume_payload or {}).get("phase", "dictionary")
         resume_algo_index = int((resume_payload or {}).get("algorithm_index", 0))
         resume_candidate_index = int((resume_payload or {}).get("candidate_index", 0))
-        wordlist_path = _resolve_wordlist(wordlist_in)
+        use_bundled_wordlist = bool(form.get("use_bundled_wordlist", True))
+        if wordlist_in:
+            wordlist_path = _resolve_wordlist(wordlist_in)
+        elif use_bundled_wordlist:
+            wordlist_path = _resolve_wordlist(None)
+        else:
+            wordlist_path = None
         if wordlist_path is None and not charset_in:
             return jsonify(error="wordlist path not found and no brute-force charset provided"), 404
 
@@ -1682,6 +1742,11 @@ else:
         job_id = (resume_payload or {}).get("job_id")
         if not isinstance(job_id, str) or not re.fullmatch(r"[0-9a-f]{32}", job_id):
             job_id = secrets.token_hex(16)
+        initial_total = (
+            len(candidate_words)
+            if (wordlist_path and resume_phase != "bruteforce")
+            else brute_keyspace
+        )
         with _job_lock:
             if _job.get("state") in ("starting", "running", "stopping", "paused"):
                 return jsonify(error="a crack job is already active — stop it first"), 409
@@ -1690,7 +1755,7 @@ else:
                 "id": job_id,
                 "state": "starting", "target": h, "hash": h,
                 "algorithm": algo_input or "auto",
-                "progress": 0, "total": 0, "percent": 0.0, "rate": 0.0,
+                "progress": 0, "total": initial_total, "percent": 0.0, "rate": 0.0,
                 "started_at": time.time(), "threads": threads,
                 "wordlist": wordlist_path,
                 "charset": charset_in, "minlen": min_len, "maxlen": max_len,
@@ -1720,11 +1785,14 @@ else:
                                                   cursor["candidate_index"])
                         last_checkpoint[0] = now
                 def cb(count, total):
+                    base = cursor.get("base_index", 0)
+                    cumulative_progress = base + count
+                    full_total = base + total
                     with _job_lock:
-                        _job["progress"], _job["total"] = count, total
+                        _job["progress"], _job["total"] = cumulative_progress, full_total
                         dt = max(time.time() - _job["started_at"], 1e-9)
                         _job["rate"] = count / dt
-                    cursor["candidate_index"] = cursor["base_index"] + count
+                    cursor["candidate_index"] = cumulative_progress
                     persist()
 
                 with _job_lock:
@@ -1829,7 +1897,8 @@ else:
                                 rate_hps=pass_result.get("rate", 0.0),
                                 workers=pass_result.get("workers", threads),
                                 engine=pass_result.get("engine", "threading"),
-                                wordlist=wl))
+                                wordlist=wl,
+                                salt_used=salt or None))
                     finally:
                         db.close()
 
@@ -2122,21 +2191,24 @@ else:
                     if (algorithm, target) in result["matches"]
                 ]
 
-                db = storage.AuditDB()
-                try:
-                    for algorithm, target in targets:
-                        plaintext = result["matches"].get((algorithm, target))
-                        db.log_session(storage.AuditRecord(
-                            algorithm=algorithm, target_hash=target, method="hashlist",
-                            found=plaintext is not None, plaintext=plaintext,
-                            attempts=cumulative_attempts,
-                            total_candidates=result["total_candidates"],
-                            elapsed_sec=result["elapsed"], rate_hps=result["rate"],
-                            workers=1, engine="sequential", wordlist=wordlist_path,
-                            salt_used=salt or None,
-                        ))
-                finally:
-                    db.close()
+                if not result["aborted"]:
+                    db = storage.AuditDB()
+                    try:
+                        records = []
+                        for algorithm, target in targets:
+                            plaintext = result["matches"].get((algorithm, target))
+                            records.append(storage.AuditRecord(
+                                algorithm=algorithm, target_hash=target, method="hashlist",
+                                found=plaintext is not None, plaintext=plaintext,
+                                attempts=cumulative_attempts,
+                                total_candidates=result["total_candidates"],
+                                elapsed_sec=result["elapsed"], rate_hps=result["rate"],
+                                workers=1, engine="sequential", wordlist=wordlist_path,
+                                salt_used=salt or None,
+                            ))
+                        db.log_sessions(records)
+                    finally:
+                        db.close()
 
                 if result["aborted"]:
                     save_checkpoint(candidate_offset)
@@ -2303,6 +2375,7 @@ else:
                     if k not in (
                         "stop_event", "pause_event", "wordlist",
                         "checkpoint_config", "checkpoint_matches",
+                        "resume_payload", "hashlist_path",
                     )}
         state = snap.get("state")
         total = snap.get("total") or 0
@@ -2323,7 +2396,9 @@ else:
             max(0, int(remaining / rate))
             if state in ("running", "starting") and rate > 0 and remaining else None
         )
-        return jsonify(snap)
+        response = jsonify(snap)
+        response.cache_control.no_store = True
+        return response
 
 
     @app.route("/api/v1/session")
@@ -2456,6 +2531,7 @@ else:
 
         form = {
             "hash": target, "algo": algorithm, "wordlist": wordlist_path or "",
+            "use_bundled_wordlist": bool(wordlist_path),
             "charset": charset, "threads": options["threads"],
             "minlen": options["minlen"], "maxlen": options["maxlen"],
             "max_candidates": options["max_candidates"], "salt": salt,
@@ -2787,12 +2863,19 @@ else:
             return jsonify(error="duration must be a number"), 400
         if not 0.05 <= float(seconds) <= 2.0:
             return jsonify(error="dashboard benchmark duration must be between 0.05 and 2 seconds"), 400
+        if not _benchmark_lock.acquire(blocking=False):
+            return jsonify(error="a benchmark is already running"), 409
         try:
             from .benchmark import run_benchmark
-            results = run_benchmark(algorithms=algorithms, seconds=float(seconds))
+            selected_algos = algorithms if algorithms is not None else [
+                "md5", "sha1", "sha256", "sha512", "ntlm", "blake2b", "blake2s", "sha3_256"
+            ]
+            results = run_benchmark(algorithms=selected_algos, seconds=float(seconds))
         except (ValueError, TypeError, KeyError):
             app.logger.exception("Dashboard benchmark request failed")
             return jsonify(error="benchmark request contains an unsupported option"), 400
+        finally:
+            _benchmark_lock.release()
         return jsonify(results=results, count=len(results),
                        seconds=float(seconds), audit_saved=False)
 
@@ -2886,7 +2969,7 @@ else:
         error = None
         summary = None
         try:
-            db = storage.AuditDB()
+            db = _open_readonly_audit_db()
             summary = db.stats()
         except Exception:
             app.logger.exception("Dashboard statistics query failed")
@@ -2931,7 +3014,7 @@ else:
         error = None
         report = None
         try:
-            db = storage.AuditDB()
+            db = _open_readonly_audit_db()
             report = db.reports(days=days)
         except Exception:
             app.logger.exception("Dashboard reports query failed")
@@ -3008,12 +3091,14 @@ else:
 
 
     def _history_rows(options: dict[str, Any], encryption_passphrase: str | None = None,
-                      use_env_passphrase: bool = True):
+                      use_env_passphrase: bool = False):
         db = None
         error = None
         rows = None
         try:
-            if encryption_passphrase is None and use_env_passphrase:
+            if encryption_passphrase is None and not use_env_passphrase:
+                db = _open_readonly_audit_db()
+            elif encryption_passphrase is None and use_env_passphrase:
                 db = storage.AuditDB()
             else:
                 db = storage.AuditDB(
@@ -3077,7 +3162,9 @@ else:
         rows, failure = _history_rows(options)
         if failure:
             return failure
-        return jsonify(history=[dict(r) for r in rows], limit=options["limit"], offset=options["offset"])
+        response = jsonify(history=[dict(r) for r in rows], limit=options["limit"], offset=options["offset"])
+        response.cache_control.no_store = True
+        return response
 
 
     @app.route("/api/v1/history/unlock", methods=["POST"])
@@ -3173,19 +3260,23 @@ else:
         if days not in (7, 30, 90):
             return jsonify(api_version=1, error="report period must be 7, 30, or 90 days"), 400
         db = None
+        error = False
+        report = None
         try:
-            db = storage.AuditDB()
+            db = _open_readonly_audit_db()
             report = db.reports(days=days)
         except Exception:
             app.logger.exception("Versioned audit reports query failed")
-            return jsonify(api_version=1, error="audit reports are temporarily unavailable"), 503
+            error = True
         finally:
             if db is not None:
                 try:
                     db.close()
                 except Exception:
                     app.logger.exception("Versioned audit reports database close failed")
-                    return jsonify(api_version=1, error="audit reports are temporarily unavailable"), 503
+                    error = True
+        if error:
+            return jsonify(api_version=1, error="audit reports are temporarily unavailable"), 503
         response = jsonify(api_version=1, backend="python", report=report)
         response.cache_control.no_store = True
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -3284,25 +3375,26 @@ else:
                 ), 409
 
             db = None
+            error = False
+            result = None
             try:
-                db = storage.AuditDB()
+                db = _open_readonly_audit_db()
                 result = db.clear_history()
             except Exception:
                 app.logger.exception("Versioned audit-history clear failed")
-                return jsonify(
-                    api_version=1,
-                    error="audit history could not be cleared",
-                ), 503
+                error = True
             finally:
                 if db is not None:
                     try:
                         db.close()
                     except Exception:
                         app.logger.exception("Versioned audit-history database close failed")
-                        return jsonify(
-                            api_version=1,
-                            error="audit history could not be cleared",
-                        ), 503
+                        error = True
+            if error:
+                return jsonify(
+                    api_version=1,
+                    error="audit history could not be cleared",
+                ), 503
 
             response = jsonify(api_version=1, backend="python", **result)
             response.cache_control.no_store = True
@@ -3320,19 +3412,23 @@ else:
                 return jsonify(error="cannot clear audit history while an audit is active"), 409
 
             db = None
+            error = False
+            result = None
             try:
-                db = storage.AuditDB()
+                db = _open_readonly_audit_db()
                 result = db.clear_history()
             except Exception:
                 app.logger.exception("Dashboard audit-history clear failed")
-                return jsonify(error="audit history could not be cleared"), 503
+                error = True
             finally:
                 if db is not None:
                     try:
                         db.close()
                     except Exception:
                         app.logger.exception("Audit-history database close failed")
-                        return jsonify(error="audit history could not be cleared"), 503
+                        error = True
+            if error:
+                return jsonify(error="audit history could not be cleared"), 503
             return jsonify(ok=True, **result)
 
 
@@ -3426,5 +3522,11 @@ else:
             raise SystemExit("For safety, the unauthenticated dashboard can only bind to localhost.")
         if not 1 <= int(port) <= 65535:
             raise SystemExit("Port must be between 1 and 65535.")
-        print(f"Dashboard → http://{host}:{port}   (Ctrl+C to stop)")
-        app.run(host=host, port=port, debug=False, use_reloader=False)
+        display_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
+        print(f"Dashboard → http://{display_host}:{port}   (Ctrl+C to stop)")
+        try:
+            from waitress import serve as _waitress_serve
+        except ImportError:
+            app.run(host=host, port=port, debug=False, use_reloader=False)
+        else:
+            _waitress_serve(app, host=host, port=port, threads=8)

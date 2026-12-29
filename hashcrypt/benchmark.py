@@ -23,16 +23,18 @@ def run_benchmark(algorithms: Iterable[str] | None = None,
     if not isinstance(sample, str) or not sample:
         raise ValueError("benchmark sample must be a non-empty string")
 
-    selected = list(algorithms) if algorithms is not None else cracker.supported_algorithms()
+    raw_algorithms = sorted(
+        (set(cracker.HASHLIB_ALGOS) - set(cracker.SALTED_ALGORITHMS)) | {"ntlm"}
+    )
+    selected = list(algorithms) if algorithms is not None else raw_algorithms
     if not selected:
         raise ValueError("select at least one algorithm")
 
-    raw_algorithms = set(cracker.HASHLIB_ALGOS) - set(cracker.SALTED_ALGORITHMS)
-    raw_algorithms.add("ntlm")
+    raw_set = set(raw_algorithms)
     normalized: list[str] = []
     for name in selected:
         algo = cracker.resolve_algorithm(name)
-        if algo not in raw_algorithms:
+        if algo not in raw_set:
             raise ValueError("benchmark supports raw digest algorithms only")
         if algo not in normalized:
             normalized.append(algo)

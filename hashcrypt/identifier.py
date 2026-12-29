@@ -186,37 +186,40 @@ def analyze_hash(value: str) -> HashAnalysis:
     # 1. Structural markers --------------------------------------------------
     for pattern, name, conf in STRUCTURAL_MARKERS:
         if re.match(pattern, s, re.IGNORECASE):
+            if name == "PBKDF2" and any(k.startswith("PBKDF2-SHA") for k in scores):
+                continue
             scores[name] = max(scores.get(name, 0.0), conf)
-            best = max(scores.items(), key=lambda kv: kv[1])
-            analysis = HashAnalysis(s, len(s), _charset_label(s),
-                                    candidates=sorted(scores.items(), key=lambda kv: -kv[1]))
-            analysis.best = best[0]
-            structural_engines = {
-                "bcrypt": "bcrypt",
-                "phpass": "phpass",
-                "SHA-512 crypt (Unix $6$)": "sha512crypt",
-                "MD5 crypt (md5crypt, Unix $1$)": "md5crypt",
-                "SHA-256 crypt (Unix $5$)": "sha256crypt",
-                "PBKDF2-SHA1": "pbkdf2_sha1",
-                "PBKDF2-SHA256": "pbkdf2_sha256",
-                "PBKDF2-SHA512": "pbkdf2_sha512",
-                "Django PBKDF2-SHA256": "django_pbkdf2_sha256",
-                "Django PBKDF2-SHA1": "django_pbkdf2_sha1",
-                "Django SHA-1": "django_sha1",
-                "Joomla salted MD5": "joomla_md5",
-                "scrypt": "scrypt",
-                "Argon2 (id|i|d)": "argon2",
-                "Drupal 7": "drupal7",
-                "ASP.NET Identity V3": "aspnet_identity_v3",
-                "NetNTLMv1": "netntlmv1",
-                "NetNTLMv2": "netntlmv2",
-                "WPA PMKID (22000)": "wpa_pmkid",
-                "WPA EAPOL (22000)": "wpa_eapol",
-                "Kerberos 5 TGS-REP": "krb5tgs",
-                "Kerberos 5 AS-REP": "krb5asrep",
-            }
-            analysis.crackable = structural_engines.get(best[0])
-            return analysis
+    if scores:
+        candidates = sorted(scores.items(), key=lambda kv: -kv[1])
+        best = candidates[0]
+        analysis = HashAnalysis(s, len(s), _charset_label(s), candidates=candidates)
+        analysis.best = best[0]
+        structural_engines = {
+            "bcrypt": "bcrypt",
+            "phpass": "phpass",
+            "SHA-512 crypt (Unix $6$)": "sha512crypt",
+            "MD5 crypt (md5crypt, Unix $1$)": "md5crypt",
+            "SHA-256 crypt (Unix $5$)": "sha256crypt",
+            "PBKDF2-SHA1": "pbkdf2_sha1",
+            "PBKDF2-SHA256": "pbkdf2_sha256",
+            "PBKDF2-SHA512": "pbkdf2_sha512",
+            "Django PBKDF2-SHA256": "django_pbkdf2_sha256",
+            "Django PBKDF2-SHA1": "django_pbkdf2_sha1",
+            "Django SHA-1": "django_sha1",
+            "Joomla salted MD5": "joomla_md5",
+            "scrypt": "scrypt",
+            "Argon2 (id|i|d)": "argon2",
+            "Drupal 7": "drupal7",
+            "ASP.NET Identity V3": "aspnet_identity_v3",
+            "NetNTLMv1": "netntlmv1",
+            "NetNTLMv2": "netntlmv2",
+            "WPA PMKID (22000)": "wpa_pmkid",
+            "WPA EAPOL (22000)": "wpa_eapol",
+            "Kerberos 5 TGS-REP": "krb5tgs",
+            "Kerberos 5 AS-REP": "krb5asrep",
+        }
+        analysis.crackable = structural_engines.get(best[0])
+        return analysis
 
     # 2. Length + charset fingerprints ---------------------------------------
     charset = _charset_label(s)

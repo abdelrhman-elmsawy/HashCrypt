@@ -44,7 +44,10 @@ adaptive = ["passlib[bcrypt,argon2]>=1.9.6,<2", "pycryptodome>=3.20,<5"]
 hashcrypt = "hashcrypt.cli:main"
 
 [tool.setuptools]
-packages = ["hashcrypt"]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["hashcrypt*"]
 
 [tool.setuptools.package-data]
-hashcrypt = ["templates/*.html", "static/*.css", "static/*.js", "static/astro/*", "static/astro/**/*", "data/*.txt", "data/*.md"]
+"*" = ["*.html", "*.css", "*.js", "*.txt", "*.md"]

@@ -108,8 +108,13 @@ _ENCRYPTION_AAD = b"HashCrypt audit plaintext v1\x00"
 
 
 def _plaintext_aad(algorithm: str, target_hash: str) -> bytes:
-    return (_ENCRYPTION_AAD + algorithm.encode("utf-8") + b"\x00"
-            + target_hash.encode("ascii", "strict"))
+    try:
+        target_bytes = target_hash.encode("ascii", "strict")
+    except UnicodeEncodeError as exc:
+        raise AuditEncryptionError(
+            "audit target hash must contain ASCII characters for encrypted storage"
+        ) from exc
+    return _ENCRYPTION_AAD + algorithm.encode("utf-8") + b"\x00" + target_bytes
 _ENCRYPTION_KDF_ITERATIONS = 600_000
 
 
@@ -215,14 +220,33 @@ class AuditDB:
         d = os.path.dirname(path)
         if d:
             os.makedirs(d, exist_ok=True)
+        # Pre-create new POSIX database files with 0o600 permissions before
+        # SQLite opens them to avoid a brief default-umask permission window.
+        if os.name == "posix" and path != ":memory:" and not path.startswith("file:"):
+            try:
+                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+            except FileExistsError:
+                pass
+            else:
+                os.close(fd)
         self._conn = sqlite3.connect(path)
         try:
             # Audit records may contain sensitive hashes, notes, and optionally
             # recovered plaintext. Restrict the database file on POSIX systems.
-            if os.name == "posix":
+            if os.name == "posix" and path != ":memory:" and not path.startswith("file:"):
                 os.chmod(path, 0o600)
             self._conn.row_factory = sqlite3.Row
-            self._conn.executescript(_SCHEMA)
+            self._conn.execute("PRAGMA busy_timeout = 5000")
+            try:
+                self._conn.execute("PRAGMA journal_mode = WAL")
+            except sqlite3.Error:
+                pass
+            existing_tables = {
+                row["name"] for row in self._conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            }
+            if not {"crack_sessions", "wordlist_stats"}.issubset(existing_tables):
+                self._conn.executescript(_SCHEMA)
             columns = {
                 row["name"] for row in self._conn.execute(
                     "PRAGMA table_info('crack_sessions')").fetchall()
@@ -230,7 +254,7 @@ class AuditDB:
             if "plaintext_encrypted" not in columns:
                 self._conn.execute(
                     "ALTER TABLE crack_sessions ADD COLUMN plaintext_encrypted BLOB")
-            self._conn.commit()
+                self._conn.commit()
         except BaseException:
             # Do not leak an open SQLite handle if permissions or schema setup
             # fails. Preserve the original initialization exception.
@@ -261,6 +285,36 @@ class AuditDB:
              rec.wordlist, rec.salt_used, rec.user_note))
         self._conn.commit()
         return cur.lastrowid
+
+    def log_sessions(self, records: list[AuditRecord]) -> None:
+        """Persist multiple audit records in a single SQLite transaction."""
+        if not records:
+            return
+        rows = []
+        ts = utc_now_iso()
+        for rec in records:
+            plaintext = rec.plaintext if self.store_plaintext else None
+            encrypted_plaintext = None
+            if rec.plaintext is not None and self.encryption_passphrase:
+                encrypted_plaintext = _encrypt_plaintext(
+                    rec.plaintext, self.encryption_passphrase,
+                    rec.algorithm, rec.target_hash)
+            rows.append((
+                ts, rec.algorithm, rec.target_hash, rec.method,
+                int(rec.found), plaintext, encrypted_plaintext,
+                rec.attempts, rec.total_candidates, rec.elapsed_sec,
+                rec.rate_hps, rec.workers, rec.engine,
+                rec.wordlist, rec.salt_used, rec.user_note,
+            ))
+        with self._conn:
+            self._conn.executemany(
+                """INSERT INTO crack_sessions
+                   (ts_utc, hash_algo, target_hash, method, found, plaintext,
+                    plaintext_encrypted, attempts, total_candidates, elapsed_sec,
+                    rate_hps, workers, engine, wordlist, salt_used, user_note)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                rows,
+            )
 
     def log_wordlist(self, path: str, entries: int) -> None:
         try:

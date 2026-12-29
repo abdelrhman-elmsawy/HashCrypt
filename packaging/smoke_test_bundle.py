@@ -308,7 +308,7 @@ def main() -> int:
         )
         if audit_run.returncode != 0 or known_plaintext not in audit_run.stdout:
             raise SystemExit(
-                "packaged CLI could not persist a successful audit record:\\n"
+                "packaged CLI could not persist a successful audit record:\n"
                 + audit_run.stdout + audit_run.stderr
             )
 

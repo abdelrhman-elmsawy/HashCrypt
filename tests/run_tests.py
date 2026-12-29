@@ -4350,7 +4350,9 @@ def t_webapp_checkpoint_api():
     original_path = webapp._CHECKPOINT_PATH
     original_start = webapp._start_crack
     original_job = dict(webapp._job)
+    original_wordlist_dirs = os.environ.get("HASHCRYPT_WEB_WORDLIST_DIRS")
     with tempfile.TemporaryDirectory() as d:
+        os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = d
         wordlist = os.path.join(d, "words.txt")
         with open(wordlist, "w", encoding="utf-8") as stream:
             stream.write("alpha\nbeta\n")
@@ -4596,6 +4598,10 @@ def t_webapp_checkpoint_api():
         check("legacy discard endpoint remains idempotent when checkpoint is absent",
               discarded.status_code == 200
               and checkpoint_store.load_checkpoint(webapp._CHECKPOINT_PATH) is None)
+    if original_wordlist_dirs is None:
+        os.environ.pop("HASHCRYPT_WEB_WORDLIST_DIRS", None)
+    else:
+        os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = original_wordlist_dirs
     webapp._CHECKPOINT_PATH = original_path
     webapp._start_crack = original_start
     with webapp._job_lock:
@@ -6208,6 +6214,82 @@ def t_cli_gen_privacy_and_local_csrf():
             check("Flask emits Permissions-Policy and frame-ancestors CSP headers",
                   "camera=()" in resp.headers.get("Permissions-Policy", "")
                   and "frame-ancestors 'none'" in resp.headers.get("Content-Security-Policy", ""))
+        with client.get("/status") as resp:
+            status_payload = resp.get_json() or {}
+            check("/status omits internal path fields and marks no-store",
+                  resp.status_code == 200
+                  and "resume_payload" not in status_payload
+                  and "hashlist_path" not in status_payload
+                  and "no-store" in resp.headers.get("Cache-Control", ""))
+
+    # 5. Windows UTF-8 BOM handling, default benchmark, adaptive case preservation,
+    #    boundary resume, CLI stats redaction, and Start-HashCrypt.bat safety
+    from hashcrypt import hashlist as hl_mod, benchmark as bench_mod
+    with tempfile.TemporaryDirectory() as d:
+        bom_wl = os.path.join(d, "bom-words.txt")
+        with open(bom_wl, "w", encoding="utf-8-sig") as fh:
+            fh.write("alpha\nbeta\n")
+        loaded_wl = cracker.load_wordlist(bom_wl)
+        check("load_wordlist strips leading UTF-8 BOM from first entry",
+              loaded_wl == ["alpha", "beta"], repr(loaded_wl))
+
+        h_alpha = cracker.compute_digest("alpha", "md5")
+        bom_hl = os.path.join(d, "bom-hashes.txt")
+        with open(bom_hl, "w", encoding="utf-8-sig") as fh:
+            fh.write(f"md5:{h_alpha}\n")
+        mixed = hl_mod.load_mixed_hashlist(bom_hl)
+        check("load_mixed_hashlist strips leading UTF-8 BOM from line 1",
+              mixed == [("md5", h_alpha)], repr(mixed))
+
+        bom_single = os.path.join(d, "bom-single.txt")
+        with open(bom_single, "w", encoding="utf-8-sig") as fh:
+            fh.write(f"{h_alpha}\n")
+        single = hl_mod.load_hashlist(bom_single, "md5")
+        check("load_hashlist strips leading UTF-8 BOM from line 1",
+              single == [h_alpha], repr(single))
+
+        stats_db_path = os.path.join(d, "stats-redact.db")
+        sdb = storage.AuditDB(stats_db_path, store_plaintext=True, use_env_passphrase=False)
+        sdb.log_session(storage.AuditRecord(
+            algorithm="md5", target_hash=h_alpha, method="dictionary",
+            found=True, plaintext="do-not-print-in-stats", attempts=1,
+            total_candidates=1, elapsed_sec=0.01, rate_hps=100.0,
+            workers=1, engine="sequential",
+        ))
+        sdb.close()
+        out_stats = StringIO()
+        with redirect_stdout(out_stats):
+            rc_stats = cli.cmd_stats(SimpleNamespace(db=stats_db_path))
+        check("CLI stats redacts stored plaintext from summary output",
+              rc_stats == 0 and "do-not-print-in-stats" not in out_stats.getvalue(),
+              out_stats.getvalue())
+
+    bench_default = bench_mod.run_benchmark(None, seconds=0.01)
+    check("run_benchmark(None) runs raw digest algorithms without error",
+          len(bench_default) >= 15 and all(r["candidates"] >= 0 for r in bench_default))
+
+    res_end = cracker.crack_dictionary(
+        cracker.compute_digest("alpha", "md5"), "md5", ["alpha"], start_index=1)
+    check("crack_dictionary handles start_index == len(words) without ValueError",
+          res_end["found"] is False and res_end["candidate_offset"] == 1)
+
+    try:
+        from passlib.hash import bcrypt as _bcrypt_h
+        bh = _bcrypt_h.using(rounds=4).hash("CaseSecret123")
+        res_bc = cracker.crack(bh, "bcrypt", words=["CaseSecret123"])
+        check("cracker.crack preserves case for adaptive bcrypt targets",
+              res_bc["found"] is True and res_bc["plaintext"] == "CaseSecret123")
+        check("validate_hash_target rejects truncated bcrypt targets",
+              cracker.validate_hash_target("$2b$04$abc", "bcrypt") is False)
+    except ImportError:
+        pass
+
+    bat_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "Start-HashCrypt.bat")
+    if os.path.isfile(bat_path):
+        bat_text = open(bat_path, encoding="utf-8").read()
+        check("Start-HashCrypt.bat avoids unquoted %~dp0 interpolation inside cmd /k",
+              '""%~dp0hashcrypt.exe"' not in bat_text
+              and 'cmd /k "hashcrypt.exe web --host 127.0.0.1 --port 5000"' in bat_text)
 
 
 if __name__ == "__main__":

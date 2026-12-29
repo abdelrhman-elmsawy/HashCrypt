@@ -29,6 +29,7 @@ import hmac
 import concurrent.futures
 import os
 import re
+import signal
 import struct
 import threading
 import time
@@ -918,13 +919,29 @@ def validate_hash_target(target_hash: str, algorithm: str) -> bool:
     if algorithm in ADAPTIVE_ALGOS:
         if algorithm == "bcrypt":
             match = re.match(r"^\$2[abyx]\$(\d{2})\$", target_hash)
-            if not match or int(match.group(1)) > 12:
+            if not match or not (4 <= int(match.group(1)) <= 12):
+                return False
+            handler = _adaptive_handler(algorithm)
+            try:
+                if not handler.identify(target_hash):
+                    return False
+                handler.from_string(target_hash)
+                return True
+            except (TypeError, ValueError, AttributeError):
                 return False
         elif algorithm == "sha512crypt":
             match = re.match(r"^\$6\$(?:rounds=(\d+)\$)?", target_hash)
             if not match:
                 return False
-            if match.group(1) and int(match.group(1)) > 1_000_000:
+            if match.group(1) and not (1000 <= int(match.group(1)) <= 1_000_000):
+                return False
+            handler = _adaptive_handler(algorithm)
+            try:
+                if not handler.identify(target_hash):
+                    return False
+                handler.from_string(target_hash)
+                return True
+            except (TypeError, ValueError, AttributeError):
                 return False
         elif algorithm == "phpass":
             handler = _adaptive_handler(algorithm)
@@ -1094,6 +1111,10 @@ except ImportError:  # pragma: no cover
 
 
 def _mp_init(counter, lock, target_hash, algorithm, salt, position, stop_event) -> None:
+    try:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    except (ValueError, OSError, AttributeError):
+        pass
     _MP["counter"] = counter
     _MP["lock"] = lock
     _MP["target"] = target_hash
@@ -1129,7 +1150,7 @@ def _probe_block(words, target_hash: str, algorithm: str,
     """Hash a block of candidates; return the plaintext on first match."""
     digest = compute_digest     # local binding for speed
     new_hash = hashlib.new
-    bump_every = 4096
+    bump_every = 1 if algorithm in SLOW_ALGOS else 4096
     since = 0
 
     for index, word in enumerate(words):
@@ -1171,7 +1192,7 @@ def load_wordlist(path: str, max_bytes: int | None = None,
         raise ValueError(f"wordlist exceeds the {max_bytes}-byte size limit")
     words: list[str] = []
     seen: set[str] = set()
-    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
         for line in fh:
             w = line.rstrip("\r\n")
             if w and w not in seen:
@@ -1184,6 +1205,8 @@ def load_wordlist(path: str, max_bytes: int | None = None,
 
 def _chunkify(seq: list, n_chunks: int) -> list[list]:
     """Split a list into ~ n_chunks contiguous slices."""
+    if not seq:
+        return []
     n_chunks = max(1, min(n_chunks, len(seq)))
     size = (len(seq) + n_chunks - 1) // n_chunks
     return [seq[i:i + size] for i in range(0, len(seq), size)]
@@ -1191,6 +1214,8 @@ def _chunkify(seq: list, n_chunks: int) -> list[list]:
 
 def _index_slices(size: int, n_chunks: int) -> list[tuple[int, int]]:
     """Arithmetically split 0..size into ≤ n_chunks contiguous [start, end) ranges."""
+    if size <= 0:
+        return []
     n_chunks = max(1, min(n_chunks, size))
     span = (size + n_chunks - 1) // n_chunks
     return [(i, min(i + span, size)) for i in range(0, size, span)]
@@ -1238,10 +1263,26 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
     remaining = len(words)
     aborted = False
 
+    if remaining == 0:
+        elapsed = max(time.perf_counter() - started, 1e-9)
+        return {
+            "found": False,
+            "plaintext": None,
+            "attempts": 0,
+            "elapsed": elapsed,
+            "rate": 0.0,
+            "workers": 1,
+            "engine": "sequential",
+            "total_candidates": total,
+            "candidate_offset": start_index,
+            "aborted": bool(stop is not None and stop.is_set()),
+        }
+
     if workers <= 1 or total <= 1 or (not use_processes):
         previous_stop_hit = _STOP_HIT
         globals()["_STOP_HIT"] = (stop.is_set if stop is not None else previous_stop_hit)
-        progress = _ThreadProgress(remaining, progress_callback)
+        progress_every = 1 if algorithm in SLOW_ALGOS else 20000
+        progress = _ThreadProgress(remaining, progress_callback, every=progress_every)
         found = None
         try:
             for block in _chunkify(words, workers * 4):
@@ -1261,7 +1302,7 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
     elif use_processes:
         if not _MP_AVAILABLE:
             raise RuntimeError("multiprocessing unavailable on this platform")
-        counter = _mp.Value("L", 0)
+        counter = _mp.Value("Q", 0)
         lock = _mp.Lock()
         mp_stop = _mp.Event()
         if stop is not None and stop.is_set():
@@ -1282,31 +1323,32 @@ def crack_dictionary(target_hash: str, algorithm: str, words: list[str],
                 futures = [pool.submit(_mp_probe_wordlist_block, block) for block in tasks]
                 found = None
                 pending = set(futures)
-                try:
-                    while pending:
-                        done, pending = concurrent.futures.wait(
-                            pending, timeout=0.25,
-                            return_when=concurrent.futures.FIRST_COMPLETED)
-                        progress.sample()           # live progress from shared Value
-                        for fut in done:
+                saw_abort = False
+                while pending:
+                    done, pending = concurrent.futures.wait(
+                        pending, timeout=0.25,
+                        return_when=concurrent.futures.FIRST_COMPLETED)
+                    progress.sample()           # live progress from shared Value
+                    for fut in done:
+                        try:
                             hit = fut.result()
-                            if hit and not found:
-                                found = hit[1]
-                                # A successful match makes the remaining
-                                # dictionary work unnecessary. Ask all workers
-                                # to stop cooperatively and cancel queued tasks.
-                                mp_stop.set()
-                                for pending_future in pending:
-                                    pending_future.cancel()
-                                pending.clear()
-                                break
-                        if found is not None:
-                            break
-                except SearchAborted:
-                    aborted = True
-                    mp_stop.set()
-                    for future in futures:
-                        future.cancel()
+                        except SearchAborted:
+                            saw_abort = True
+                            continue
+                        if hit and not found:
+                            found = hit[1]
+                            mp_stop.set()
+                            for pending_future in pending:
+                                pending_future.cancel()
+                            pending.clear()
+                    if found is not None:
+                        break
+                    if saw_abort:
+                        aborted = True
+                        mp_stop.set()
+                        for future in futures:
+                            future.cancel()
+                        break
                 attempts = counter.value
         finally:
             # Release the parent-side watcher even when the pool exits normally
@@ -1445,7 +1487,7 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
     aborted = False
 
     if use_processes and _MP_AVAILABLE and workers > 1:
-        counter = _mp.Value("L", 0)
+        counter = _mp.Value("Q", 0)
         lock = _mp.Lock()
         mp_stop = _mp.Event()
         if stop is not None and stop.is_set():
@@ -1465,30 +1507,32 @@ def crack_bruteforce(target_hash: str, algorithm: str, charset: str,
                 futures = [pool.submit(_mp_probe_brute_slice, n, a, b, charset)
                            for n, a, b in slices]
                 pending = set(futures)
-                try:
-                    while pending:
-                        done, pending = concurrent.futures.wait(
-                            pending, timeout=0.25,
-                            return_when=concurrent.futures.FIRST_COMPLETED)
-                        self_prog.sample()
-                        for fut in done:
+                saw_abort = False
+                while pending:
+                    done, pending = concurrent.futures.wait(
+                        pending, timeout=0.25,
+                        return_when=concurrent.futures.FIRST_COMPLETED)
+                    self_prog.sample()
+                    for fut in done:
+                        try:
                             hit = fut.result()
-                            if hit and found is None:
-                                found = hit
-                                # A hit makes all remaining keyspace work unnecessary.
-                                mp_stop.set()
-                                for pending_future in pending:
-                                    pending_future.cancel()
-                                pending.clear()
-                                break
-                        if found is not None:
-                            break
-                except SearchAborted:
-                    if found is None:
+                        except SearchAborted:
+                            saw_abort = True
+                            continue
+                        if hit and found is None:
+                            found = hit
+                            mp_stop.set()
+                            for pending_future in pending:
+                                pending_future.cancel()
+                            pending.clear()
+                    if found is not None:
+                        break
+                    if saw_abort:
                         aborted = True
-                    mp_stop.set()
-                    for f in futures:
-                        f.cancel()
+                        mp_stop.set()
+                        for f in futures:
+                            f.cancel()
+                        break
         finally:
             mp_stop.set()
             if watcher is not None:
@@ -1612,7 +1656,7 @@ def crack(target_hash: str, algorithm: str | None = None, words: list[str] | Non
     In auto mode, ambiguous 32-character hexadecimal digests are checked
     against MD5, NTLM, and raw MD4, matching the CLI and dashboard behavior.
     """
-    target = target_hash.strip().lower()
+    target = target_hash.strip()
     if algorithm:
         candidates = [resolve_algorithm(algorithm)]
     else:
@@ -1620,8 +1664,10 @@ def crack(target_hash: str, algorithm: str | None = None, words: list[str] | Non
         analysis = analyze_hash(target)
         if analysis.crackable is None:
             raise ValueError("could not identify a crackable algorithm for this hash")
-        candidates = (["md5", "ntlm", "md4"] if len(target) == 32
+        candidates = (["md5", "ntlm", "md4"] if len(target) == 32 and analysis.crackable in {"md5", "ntlm", "md4"}
                       else [analysis.crackable])
+    if all(algo not in ADAPTIVE_ALGOS for algo in candidates):
+        target = target.lower()
 
     if words is None and wordlist_path:
         words = load_wordlist(wordlist_path)
@@ -1665,13 +1711,14 @@ def universal_crack(target_hash: str, words: list[str], workers: int = 4,
     produced the hash (e.g. MD5 vs NTLM, both 32 hex chars).
     """
     from .identifier import analyze_hash
+    target_hash = target_hash.strip()
     analysis = analyze_hash(target_hash)
     engine_name = analysis.crackable
     if engine_name is None:
         return None
     aliases = {"md5": ["md5"], "ntlm": ["ntlm"], "md4": ["md4"]}
     candidates = aliases.get(engine_name, [engine_name])
-    if len(target_hash) == 32:
+    if len(target_hash) == 32 and engine_name in {"md5", "ntlm", "md4"}:
         candidates = ["md5", "ntlm", "md4"]  # ambiguous: try all raw 128-bit digest engines
     last = None
     for algo in candidates:

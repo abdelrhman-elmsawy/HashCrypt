@@ -6,15 +6,21 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
-Push-Location $Root
+Push-Location -LiteralPath $Root
 try {
     if ($Backend -in @("python", "both")) {
         $UsePyLauncher = $false
         $PythonCommand = Get-Command py.exe -ErrorAction SilentlyContinue
         if ($PythonCommand) {
-            & py.exe -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,9) else 1)" 2>$null
-            if ($LASTEXITCODE -eq 0) {
-                $UsePyLauncher = $true
+            $PrevErrorPref = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            try {
+                & py.exe -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3,9) else 1)" 2>&1 | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    $UsePyLauncher = $true
+                }
+            } finally {
+                $ErrorActionPreference = $PrevErrorPref
             }
         }
         if ($UsePyLauncher) {
@@ -23,8 +29,15 @@ try {
             if (-not (Get-Command python.exe -ErrorAction SilentlyContinue)) {
                 throw "Install Python 3.9 or newer, then retry."
             }
-            & python.exe -c "import sys; raise SystemExit(0 if sys.version_info >= (3,9) else 1)"
-            if ($LASTEXITCODE -ne 0) { throw "Python 3.9 or newer is required." }
+            $PrevErrorPref = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            try {
+                & python.exe -c "import sys; raise SystemExit(0 if sys.version_info >= (3,9) else 1)" 2>&1 | Out-Null
+                $PyCheckExit = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $PrevErrorPref
+            }
+            if ($PyCheckExit -ne 0) { throw "Python 3.9 or newer is required." }
             & python.exe -m venv .venv
         }
         if ($LASTEXITCODE -ne 0) { throw "Could not create the Python virtual environment." }
