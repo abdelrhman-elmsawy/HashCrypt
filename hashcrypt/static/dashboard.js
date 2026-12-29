@@ -215,8 +215,14 @@ function autoFit() {
   const hash = $("hash").value.trim();
   if (!hash) { toast("Paste a target hash before using Auto-fit."); return; }
   const algorithm = $("algo").value.trim().toLowerCase().replaceAll("-", "").replaceAll("_", "");
-  if (["bcrypt", "sha512crypt", "phpass", "lm"].includes(algorithm)) {
-    toast("Auto-fit is not offered for adaptive or LM formats; use a small, deliberate candidate range.");
+  if ([
+    "bcrypt", "md5crypt", "sha256crypt", "sha512crypt", "phpass", "lm",
+    "joomlamd5", "djangosha1", "djangopbkdf2sha256", "djangopbkdf2sha1",
+    "pbkdf2sha1", "pbkdf2sha256", "pbkdf2sha512", "drupal7",
+    "aspnetidentityv3", "netntlmv1", "netntlmv2", "wpapmkid", "wpaeapol",
+    "krb5tgs", "krb5asrep", "scrypt", "argon2",
+  ].includes(algorithm)) {
+    toast("Auto-fit is not offered for adaptive, encoded, or LM formats; use a small, deliberate candidate range.");
     return;
   }
   const charset = $("charset").value.trim() || "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -618,6 +624,8 @@ function refreshStatus() {
         <div class="sub">${fmt(j.attempts)} attempts across ${fmt(j.pass_count || 1)} algorithm pass(es) · ${fmt(j.total)} candidates checked.</div>`;
     }
     loadHistoryStats();
+    if (typeof loadReports === "function") loadReports();
+    if (typeof checkSavedCheckpoint === "function") checkSavedCheckpoint();
     loadHistory();
   }).catch(() => {
     if (requestVersion !== statusRequestVersion || sessionActionInFlight) return;

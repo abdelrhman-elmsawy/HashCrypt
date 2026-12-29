@@ -438,7 +438,7 @@ async function verifyEncryptedHistory(page: Page, expectedPlaintext: string | nu
   await history.getByLabel("Encryption passphrase").fill(passphrase);
   await history.getByRole("button", { name: "Unlock history" }).click();
   await expect(history.getByText("Unlocked", { exact: true })).toBeVisible();
-  await history.getByLabel("Reveal recovered values and include them in JSON export").check();
+  await history.getByLabel("Reveal recovered values and include them in CSV and JSON exports").check();
   let record: any;
   await expect
     .poll(

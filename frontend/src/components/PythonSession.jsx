@@ -39,7 +39,7 @@ function estimateBruteForce(charset, minLength, maxLength, budget) {
   };
 }
 
-export default function PythonSession({ adapter, backend, wordlistLibraryRevision = 0, preferredWordlistId = "", currentWordlist = null, onWordlistSaved, onLibraryChange }) {
+export default function PythonSession({ adapter, backend, wordlistLibraryRevision = 0, preferredWordlistId = "", currentWordlist = null, onWordlistSaved, onLibraryChange, onRefresh }) {
   const [session, setSession] = useState(null);
   const [checkpoint, setCheckpoint] = useState(null);
   const [checkpointError, setCheckpointError] = useState("");
@@ -164,15 +164,14 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
 
   const refresh = useCallback(async () => {
     if (!adapter || backend !== "python") return;
-    let nextSession = null;
     try {
-      nextSession = await adapter.getPythonSession();
+      const nextSession = await adapter.getPythonSession();
       setSession(nextSession);
       setPollError("");
+      await refreshCheckpoint(nextSession?.id);
     } catch (cause) {
       setPollError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
     } finally {
-      await refreshCheckpoint(nextSession?.id);
       setLoading(false);
     }
   }, [adapter, backend, refreshCheckpoint]);
@@ -365,6 +364,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           : "Python audit session started.";
       }
       await refresh();
+      await onRefresh?.();
       setNotice(startedNotice);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Python session could not be started.");
@@ -439,7 +439,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     setNotice("Auto-fit set lengths 1–" + maxLength + " within " + total.toLocaleString() + " candidates.");
   };
 
-  return <section className="panel python-session-panel" aria-labelledby="python-session-heading">
+  return <section className="panel python-session-panel" id="audit-jobs" aria-labelledby="python-session-heading">
     <div className="panel-head">
       <div><h2 id="python-session-heading">Python live session</h2><p className="panel-subtitle">Python Jobs API lifecycle · one active worker per process</p></div>
       <span className={"tag" + (status === "running" ? " success" : "")}>{status.replaceAll("_", " ")}</span>

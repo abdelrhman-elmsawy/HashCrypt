@@ -438,7 +438,7 @@
           return Object.freeze({ ...payload });
         }
         if (envelope.backend !== "rust" || !payload || typeof payload !== "object" ||
-            payload.version !== 1 || typeof payload.algorithm !== "string" ||
+            (payload.version !== 1 && payload.version !== 2) || typeof payload.algorithm !== "string" ||
             typeof payload.target !== "string" || !Number.isInteger(payload.next_index) ||
             !Number.isInteger(payload.total_candidates) || typeof payload.candidate_fingerprint !== "string") {
           throw new Error("HashCrypt checkpoint response has an invalid shape");
@@ -1137,7 +1137,8 @@
           throw new TypeError("wordlist id must be a 32-character hexadecimal identifier");
         }
         const payload = await request("/api/v1/wordlists/" + encodeURIComponent(id));
-        if (!payload || payload.api_version !== 1 || payload.id !== id ||
+        if (!payload || payload.api_version !== 1 ||
+            typeof payload.id !== "string" || payload.id.toLowerCase() !== id.toLowerCase() ||
             typeof payload.name !== "string" || typeof payload.content !== "string" ||
             !Number.isInteger(payload.bytes) || !Number.isInteger(payload.entries)) {
           throw new Error("HashCrypt wordlist detail response has an invalid shape");

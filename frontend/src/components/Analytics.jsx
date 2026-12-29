@@ -71,9 +71,9 @@ export default function Analytics({ adapter, backend, connectionLoading }) {
                   <span className="analytics-day-label">{item.day.slice(5)}</span>
                 </div>)}
               </div>}
-            <div className="history-table-wrap">
+            <div className="history-table-wrap" tabIndex={0} role="region" aria-label="Daily audit totals table">
               <table className="history-table"><caption className="analytics-caption">Daily totals (accessible data table)</caption>
-                <thead><tr><th>Date</th><th>Passes</th><th>Recovered</th><th>Failed</th><th>Attempts</th></tr></thead>
+                <thead><tr><th scope="col">Date</th><th scope="col">Passes</th><th scope="col">Recovered</th><th scope="col">Failed</th><th scope="col">Attempts</th></tr></thead>
                 <tbody>{report.daily.map((item) => <tr key={item.day}><td>{item.day}</td><td>{item.passes}</td><td>{item.recovered}</td><td>{item.failed}</td><td>{item.attempts.toLocaleString()}</td></tr>)}</tbody>
               </table>
             </div>
@@ -83,8 +83,8 @@ export default function Analytics({ adapter, backend, connectionLoading }) {
           <div className="panel-head"><h3>Algorithm comparison</h3><span className="tag">{report.algorithms.length} algorithms</span></div>
           <div className="panel-body">
             {report.algorithms.length === 0 ? <p className="empty-state">No algorithm audit records have been collected yet.</p> :
-              <div className="history-table-wrap"><table className="history-table">
-                <thead><tr><th>Algorithm</th><th>Passes</th><th>Recovered</th><th>Failed</th><th>Success rate</th><th>Avg. time</th><th>Avg. rate</th><th>Peak rate</th></tr></thead>
+              <div className="history-table-wrap" tabIndex={0} role="region" aria-label="Algorithm comparison table"><table className="history-table">
+                <thead><tr><th scope="col">Algorithm</th><th scope="col">Passes</th><th scope="col">Recovered</th><th scope="col">Failed</th><th scope="col">Success rate</th><th scope="col">Avg. time</th><th scope="col">Avg. rate</th><th scope="col">Peak rate</th></tr></thead>
                 <tbody>{report.algorithms.map((item) => <tr key={item.algorithm}><th scope="row">{item.algorithm}</th><td>{item.passes.toLocaleString()}</td><td>{item.recovered.toLocaleString()}</td><td>{item.failed.toLocaleString()}</td><td>{item.success_rate.toFixed(1)}%</td><td>{item.average_elapsed.toFixed(3)} s</td><td>{item.average_rate.toFixed(2)} H/s</td><td>{item.peak_rate.toFixed(2)} H/s</td></tr>)}</tbody>
               </table></div>}
           </div>

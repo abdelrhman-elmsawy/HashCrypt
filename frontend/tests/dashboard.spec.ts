@@ -2122,7 +2122,7 @@ test("unlocks, reveals and locks encrypted audit history through the session tok
   await page.getByLabel("Encryption passphrase").fill("correct-history-passphrase");
   await expect(page.getByRole("button", { name: "Unlock history" })).toBeEnabled();
   await page.getByRole("button", { name: "Unlock history" }).click();
-  const reveal = page.getByLabel("Reveal recovered values and include them in JSON export");
+  const reveal = page.getByLabel("Reveal recovered values and include them in CSV and JSON exports");
   await expect(reveal).toBeVisible();
   await reveal.check();
   await expect(page.getByText("revealed-session-value")).toBeVisible();
@@ -2191,7 +2191,7 @@ test("ignores stale history responses when plaintext visibility changes quickly"
   await expect(page.getByText("initial-safe-target")).toBeVisible();
   await page.getByLabel("Encryption passphrase").fill("correct-history-passphrase");
   await page.getByRole("button", { name: "Unlock history" }).click();
-  const reveal = page.getByLabel("Reveal recovered values and include them in JSON export");
+  const reveal = page.getByLabel("Reveal recovered values and include them in CSV and JSON exports");
   await expect(reveal).toBeVisible();
   await reveal.check();
   await staleRequestStarted;
@@ -2245,7 +2245,7 @@ test("re-locks history when JSON or CSV export reports an expired unlock session
   const unlock = async () => {
     await page.getByLabel("Encryption passphrase").fill("correct-history-passphrase");
     await page.getByRole("button", { name: "Unlock history" }).click();
-    const reveal = page.getByLabel("Reveal recovered values and include them in JSON export");
+    const reveal = page.getByLabel("Reveal recovered values and include them in CSV and JSON exports");
     await expect(reveal).toBeVisible();
     await reveal.check();
     await expect(page.getByText("must-hide-after-export-expiry")).toBeVisible();
@@ -2253,7 +2253,7 @@ test("re-locks history when JSON or CSV export reports an expired unlock session
   const expectRelocked = async () => {
     await expect(page.getByRole("alert")).toContainText("history unlock session is missing or expired");
     await expect(page.getByLabel("Encryption passphrase")).toBeVisible();
-    await expect(page.getByLabel("Reveal recovered values and include them in JSON export")).toHaveCount(0);
+    await expect(page.getByLabel("Reveal recovered values and include them in CSV and JSON exports")).toHaveCount(0);
     await expect(page.getByText("must-hide-after-export-expiry")).toHaveCount(0);
     await expect(page.getByText("Locked", { exact: true })).toBeVisible();
   };
@@ -2280,7 +2280,7 @@ test("keeps audit history locked when the backend rejects a passphrase", async (
   await page.getByRole("button", { name: "Unlock history" }).click();
   await expect(page.getByRole("alert")).toContainText("history passphrase is incorrect");
   await expect(passphrase).toHaveValue("incorrect-history-passphrase");
-  await expect(page.getByLabel("Reveal recovered values and include them in JSON export")).toHaveCount(0);
+  await expect(page.getByLabel("Reveal recovered values and include them in CSV and JSON exports")).toHaveCount(0);
   await expect(page.getByText("Unlocked", { exact: true })).toHaveCount(0);
 });
 
@@ -2341,7 +2341,7 @@ test("re-locks the history UI when the backend expires an unlock session", async
   await page.getByLabel("Encryption passphrase").fill("correct-history-passphrase");
   await expect(page.getByRole("button", { name: "Unlock history" })).toBeEnabled();
   await page.getByRole("button", { name: "Unlock history" }).click();
-  const reveal = page.getByLabel("Reveal recovered values and include them in JSON export");
+  const reveal = page.getByLabel("Reveal recovered values and include them in CSV and JSON exports");
   await expect(reveal).toBeVisible();
   await reveal.evaluate((checkbox) => checkbox.click());
   await expect(page.getByLabel("Encryption passphrase")).toBeVisible();
@@ -2969,4 +2969,58 @@ test("surfaces Rust hashlist target-limit errors without creating a job", async 
   await expect(workspace.getByRole("alert")).toContainText("Salted hashlists are limited to 128 targets.");
   await expect(workspace.locator(".success-message")).toHaveCount(0);
   await expect(workspace.getByLabel("Saved hashlist file")).toHaveValue("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+});
+
+test("InlineConfirm focuses Cancel on open so Escape dismisses immediately, and mobile has zero horizontal overflow", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...jobs, jobs: [] })
+  }));
+  await page.goto("/");
+  await expect(page.getByText("Connected · rust")).toBeVisible();
+  const history = page.locator("#audit-history");
+  const clearButton = history.getByRole("button", { name: "Clear history" });
+  await expect(clearButton).toBeEnabled();
+  await clearButton.click();
+  const dialog = history.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+});
+
+test("Rust v2 checkpoints load cleanly through AuditJobs UI", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/v1/jobs", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      ...jobs,
+      jobs: [{
+        id: "hc-v2-checkpoint-001", status: "interrupted", algorithm: "sha256",
+        progress: { completed: 1, total: 2, percent: 50 }, attempts: 1,
+        matched: false, error: null
+      }]
+    })
+  }));
+  await page.route("**/api/v1/jobs/hc-v2-checkpoint-001/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "rust",
+      checkpoint: {
+        version: 2, algorithm: "sha256", target: "a".repeat(64), salt: null,
+        next_index: 1, total_candidates: 2, attempts: 1,
+        candidate_fingerprint: "b".repeat(64), found: false, matched: null
+      }
+    })
+  }));
+  await page.goto("/");
+  await page.getByRole("button", { name: /sha256.*hc-v2-checkpoint-001/ }).click();
+  await page.getByRole("button", { name: "Load checkpoint" }).click();
+  await expect(page.getByRole("heading", { name: "Resume from checkpoint" })).toBeVisible();
 });

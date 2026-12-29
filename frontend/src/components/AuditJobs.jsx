@@ -126,6 +126,9 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
           lastProgressRef.current = { completed, at: now };
         }
         setDetail(result);
+        if (!["queued", "running"].includes(result.status)) {
+          await onRefresh?.();
+        }
       } catch (_) {
         // Keep the last server-confirmed snapshot visible during transient polling failures.
       } finally {
@@ -148,7 +151,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
     finally { setBusy(""); }
   };
   const selectJob = async (id) => {
-    setSelectedId(id); setDetail(null); setCheckpoint(null); setResumeCandidates("");
+    setSelectedId(id); setDetail(null); setCheckpoint(null); setResumeCandidates(""); setConfirmingDiscard(false);
     if (!id) return;
     const selectedJob = jobs.find((job) => job.id === id);
     // Persisted jobs marked interrupted are no longer in the process-local
@@ -162,6 +165,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
   };
   const refreshCheckpoint = async () => {
     if (!selectedId) return;
+    setConfirmingDiscard(false);
     await run("checkpoint", async () => {
       const result = await adapter.getJobCheckpoint(selectedId);
       setCheckpoint(result);
@@ -293,7 +297,7 @@ export default function AuditJobs({ adapter, jobs, capabilities, loading, error,
         <label htmlFor="job-algorithm">{jobMode === "hashlist" ? "Default hash format (optional)" : "Hash format"}</label>
         <input id="job-algorithm" value={algorithm} onChange={(event) => setAlgorithm(event.target.value)} required={jobMode === "single"} maxLength={64} placeholder="Leave blank for prefixed mixed-format targets" />
         {jobMode === "single" ? <>
-          <label htmlFor="job-target">Target digest</label><input id="job-target" value={target} onChange={(event) => setTarget(event.target.value)} required maxLength={512} placeholder="Digest to audit" />
+          <label htmlFor="job-target">Target digest</label><input id="job-target" value={target} onChange={(event) => setTarget(event.target.value)} required maxLength={16384} placeholder="Digest to audit" />
           <label htmlFor="job-salt">Salt <span className="optional-label">Required only for salted formats</span></label><input id="job-salt" value={salt} onChange={(event) => setSalt(event.target.value)} maxLength={1024} />
           <label htmlFor="job-candidates">Candidate values <span className="optional-label">One per line</span></label>
           {wordlist && <div className="imported-wordlist"><span>{wordlist.name} · {wordlist.entries.length.toLocaleString()} entries loaded</span><button className="secondary-button" type="button" onClick={() => { setJobCandidates(wordlist.entries.join("\n")); setMessage("Loaded the imported wordlist into this job form."); }}>Use imported wordlist</button></div>}

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 
 export function InlineConfirm({
   message,
@@ -8,6 +8,18 @@ export function InlineConfirm({
   onConfirm,
   onCancel
 }) {
+  const cancelButtonRef = useRef(null);
+
+  useEffect(() => {
+    const previouslyFocused = document.activeElement;
+    cancelButtonRef.current?.focus();
+    return () => {
+      if (previouslyFocused && typeof previouslyFocused.focus === "function") {
+        previouslyFocused.focus();
+      }
+    };
+  }, []);
+
   return (
     <div
       className="inline-confirm"
@@ -15,7 +27,10 @@ export function InlineConfirm({
       aria-live="polite"
       aria-label={message}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && !busy) onCancel?.();
+        if (event.key === "Escape" && !busy) {
+          event.stopPropagation();
+          onCancel?.();
+        }
       }}
     >
       <p className="inline-confirm-message">{message}</p>
@@ -23,7 +38,7 @@ export function InlineConfirm({
         <button className="danger-button" type="button" onClick={onConfirm} disabled={busy}>
           {confirmLabel}
         </button>
-        <button className="secondary-button" type="button" onClick={onCancel} disabled={busy}>
+        <button ref={cancelButtonRef} className="secondary-button" type="button" onClick={onCancel} disabled={busy}>
           {cancelLabel}
         </button>
       </div>

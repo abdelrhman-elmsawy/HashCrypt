@@ -130,13 +130,18 @@ export default function DashboardShell() {
     } catch (error) { setHashError(error instanceof Error ? error.message : "Digest calculation failed."); }
     finally { setHashLoading(false); }
   };
+  const copyTimerRef = useRef(null);
+  useEffect(() => () => {
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+  }, []);
   const copyDigest = async () => {
     if (!hashResult?.digest) return;
     try {
       if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
       await navigator.clipboard.writeText(hashResult.digest);
       setHashCopied(true);
-      window.setTimeout(() => setHashCopied(false), 1800);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setHashCopied(false), 1800);
     } catch {
       setHashCopied(false);
     }
@@ -160,7 +165,7 @@ export default function DashboardShell() {
           <div className="quick-card"><h3>API scope</h3><p>{data.backend === "python" ? (data.capabilities?.read_detail && data.capabilities?.create ? "Python exposes the versioned Jobs lifecycle for one current worker per process: create, list, detail, pause, resume, cancel, and server-owned checkpoint inspect/discard. Completed audit records remain in Audit History." : "This older Python API exposes read-only Job snapshots. Python Live Session remains available through compatibility session endpoints until the backend is upgraded.") : "Rust exposes asynchronous multi-job lifecycle operations. Supported job creation, detail, pause, resume, cancel, checkpoint recovery, and discard are managed in the Audit Jobs workspace."}</p></div>
         </div></section></div>
         <Analytics adapter={adapter} backend={data.backend} connectionLoading={data.loading} />
-        <PythonSession adapter={adapter} backend={data.backend} wordlistLibraryRevision={wordlistLibraryRevision} preferredWordlistId={preferredWordlistId} currentWordlist={wordlist} onWordlistSaved={setWordlist} onLibraryChange={(id) => { if (id) setPreferredWordlistId(id); setWordlistLibraryRevision((revision) => revision + 1); }} />
+        <PythonSession adapter={adapter} backend={data.backend} wordlistLibraryRevision={wordlistLibraryRevision} preferredWordlistId={preferredWordlistId} currentWordlist={wordlist} onWordlistSaved={setWordlist} onRefresh={load} onLibraryChange={(id) => { if (id) setPreferredWordlistId(id); setWordlistLibraryRevision((revision) => revision + 1); }} />
         <BenchmarkWorkspace adapter={adapter} backend={data.backend} formats={data.formats} connectionLoading={data.loading} />
         {data.backend === "rust" && <AuditJobs adapter={adapter} jobs={data.jobs} capabilities={data.capabilities} loading={data.loading} error={data.error} onRefresh={load} wordlist={wordlist} formats={data.formats} candidateTransfer={candidateTransfer} wordlistLibraryRevision={wordlistLibraryRevision} />}
         <section className="analysis-section" id="hash-analysis" aria-labelledby="analysis-heading">

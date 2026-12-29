@@ -236,7 +236,7 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
           <div className="history-query"><label htmlFor="history-passphrase">Encryption passphrase</label><input id="history-passphrase" type="password" autoComplete="current-password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} minLength={12} maxLength={1024} placeholder="Enter your history passphrase" /></div>
           <button className="refresh-button" type="submit" disabled={unlocking || !passphrase || connectionLoading}>{unlocking ? "Unlocking…" : "Unlock history"}</button>
         </form> : <div className="history-filters">
-          <label className="history-query" htmlFor="history-show-plaintext"><input id="history-show-plaintext" type="checkbox" checked={showPlaintext} onChange={(event) => setShowPlaintext(event.target.checked)} /> Reveal recovered values and include them in JSON export</label>
+          <label className="history-query" htmlFor="history-show-plaintext"><input id="history-show-plaintext" type="checkbox" checked={showPlaintext} onChange={(event) => setShowPlaintext(event.target.checked)} /> Reveal recovered values and include them in CSV and JSON exports</label>
           <button className="secondary-button" type="button" onClick={lockHistory} disabled={loading || exporting}>Lock history</button>
           <span className="tag">Session expires after 15 minutes of inactivity</span>
         </div>}
@@ -264,12 +264,12 @@ export default function AuditHistory({ adapter, backend, formats = [], connectio
         {error && <p className="form-error" role="alert">{error}</p>}
         {notice && <p className="history-summary-note" role="status">{notice}</p>}
         {connectionLoading ? <p className="empty-state">Connecting to the backend…</p> : loading && !loaded ? <p className="empty-state">Loading audit history…</p> : history.length === 0 ? <p className="empty-state">{loaded && !error ? "No audit records match these filters." : "Audit history is not available."}</p> :
-          <div className="history-table-wrap"><table className="history-table">
-            <thead><tr><th>Date (UTC)</th><th>Algorithm</th><th>Target hash</th><th>Result</th>{showPlaintext && <th>Recovered value</th>}<th>Attempts</th><th>Duration</th><th>Engine</th></tr></thead>
+          <div className="history-table-wrap" tabIndex={0} role="region" aria-label="Audit history records table"><table className="history-table">
+            <thead><tr><th scope="col">Date (UTC)</th><th scope="col">Algorithm</th><th scope="col">Target hash</th><th scope="col">Result</th>{showPlaintext && <th scope="col">Recovered value</th>}<th scope="col">Attempts</th><th scope="col">Duration</th><th scope="col">Engine</th></tr></thead>
             <tbody>{history.map((row) => <tr key={row.id}><td>{row.ts_utc}</td><td>{row.hash_algo}</td><td><code>{row.target_hash}</code></td><td><span className={"tag" + (row.found ? " success" : "")}>{row.found ? "Recovered" : "Not recovered"}</span></td>{showPlaintext && <td>{row.found ? row.plaintext ? <code>{row.plaintext}</code> : "Not retained" : "—"}</td>}<td>{row.attempts.toLocaleString()}</td><td>{row.elapsed_sec.toFixed(2)} s</td><td>{row.engine || row.method}</td></tr>)}</tbody>
           </table></div>}
         {hasMore && history.length > 0 && <div className="history-pagination"><button className="secondary-button" type="button" onClick={() => loadHistory(undefined, filters, nextOffset, true)} disabled={loading || connectionLoading}>{loadingMore ? "Loading more…" : "Load more records"}</button><span className="tool-disclaimer">Showing {history.length.toLocaleString()} records</span></div>}
-        <p className="tool-disclaimer">History results are read-only. JSON exports include up to 1,000 matching records. Recovered values are excluded unless the history session is unlocked and the reveal option is enabled.</p>
+        <p className="tool-disclaimer">History results are read-only. CSV and JSON exports include up to 1,000 matching records. Recovered values are excluded unless the history session is unlocked and the reveal option is enabled.</p>
       </div>
     </section>
   </section>;
