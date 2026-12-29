@@ -2759,11 +2759,16 @@ test("Astro completes Python single-target audits for adaptive and all encoded v
   await panel.locator("#python-session-mode").selectOption("single");
   await selectSavedWordlist(panel.locator("#python-session-wordlist"), candidatesName);
 
+  const jobIdPair = panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Job ID" });
+  let previousJobId = (await jobIdPair.textContent()) || "";
   for (const item of cases) {
     await panel.locator("#python-session-hash").fill(item.target);
     await panel.locator("#python-session-algorithm").fill(item.algorithm);
     await panel.getByRole("button", { name: "Start Python audit" }).click();
     await expect(panel.locator(".success-message")).toContainText("Python audit session started.");
+    if (previousJobId && !previousJobId.includes("—")) {
+      await expect(jobIdPair).not.toHaveText(previousJobId, { timeout: 15_000 });
+    }
     await expect(panel.locator(".panel-head .tag")).toHaveText("completed", { timeout: 30_000 });
     await expect(
       panel.locator(".python-session-metrics .detail-pair").filter({ hasText: "Match found" })
@@ -2773,6 +2778,7 @@ test("Astro completes Python single-target audits for adaptive and all encoded v
       .filter({ hasText: "Attempts" })
       .textContent();
     expect(Number((attemptsText || "").replace("Attempts", "").trim())).toBeGreaterThan(0);
+    previousJobId = (await jobIdPair.textContent()) || "";
   }
 });
 

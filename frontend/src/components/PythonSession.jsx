@@ -314,6 +314,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     setError("");
     setNotice("");
     try {
+      let startedNotice = "";
       if (startMode === "hashlist") {
         let candidateWordlistId = selectedHashlistWordlistId;
         const localWordlistSelected = candidateWordlistId === LOCAL_WORDLIST;
@@ -333,9 +334,9 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           salt_pos: startSaltPosition,
           rules: startRules
         });
-        setNotice(localWordlistSelected
+        startedNotice = localWordlistSelected
           ? "Imported candidate wordlist saved to the backend library and Python hashlist audit started for " + result.target_count.toLocaleString() + " targets."
-          : "Python hashlist audit started for " + result.target_count.toLocaleString() + " targets.");
+          : "Python hashlist audit started for " + result.target_count.toLocaleString() + " targets.";
       } else {
         let wordlistId = selectedWordlistId;
         if (wordlistId === LOCAL_WORDLIST) {
@@ -359,11 +360,12 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           salt: startSalt || undefined,
           salt_pos: startSaltPosition
         });
-        setNotice(selectedWordlistId === LOCAL_WORDLIST
+        startedNotice = selectedWordlistId === LOCAL_WORDLIST
           ? "Imported wordlist saved to the backend library and Python audit session started."
-          : "Python audit session started.");
+          : "Python audit session started.";
       }
       await refresh();
+      setNotice(startedNotice);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Python session could not be started.");
     } finally {
