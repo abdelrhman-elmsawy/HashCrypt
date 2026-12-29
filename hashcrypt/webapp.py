@@ -200,12 +200,16 @@ else:
         resolved_hashlist = _resolve_wordlist(hashlist_path)
         resolved_wordlist = _resolve_wordlist(wordlist_path)
         if (not resolved_hashlist or not resolved_wordlist
-                or os.path.realpath(resolved_hashlist) != os.path.realpath(hashlist_path)
-                or os.path.realpath(resolved_wordlist) != os.path.realpath(wordlist_path)):
+                or os.path.normcase(os.path.realpath(resolved_hashlist)) != os.path.normcase(os.path.realpath(hashlist_path))
+                or os.path.normcase(os.path.realpath(resolved_wordlist)) != os.path.normcase(os.path.realpath(wordlist_path))):
             return False, "checkpoint inputs are no longer in trusted directories"
-        if payload.get("hashlist_signature") != _wordlist_signature(hashlist_path):
+        hashlist_sig = payload.get("hashlist_signature")
+        if hashlist_sig is None or hashlist_sig not in (
+                _wordlist_signature(hashlist_path), _wordlist_signature(resolved_hashlist)):
             return False, "hashlist is missing or has changed since the checkpoint"
-        if payload.get("wordlist_signature") != _wordlist_signature(wordlist_path):
+        wordlist_sig = payload.get("wordlist_signature")
+        if wordlist_sig is None or wordlist_sig not in (
+                _wordlist_signature(wordlist_path), _wordlist_signature(resolved_wordlist)):
             return False, "wordlist is missing or has changed since the checkpoint"
 
         algo_input = config.get("algo", "")
@@ -366,19 +370,29 @@ else:
         wordlist = config.get("wordlist")
         if wordlist is not None and (not isinstance(wordlist, str) or not wordlist):
             return False, "checkpoint wordlist path is invalid"
+        resolved_wordlist = None
         if wordlist is not None:
             resolved_wordlist = _resolve_wordlist(wordlist)
             if resolved_wordlist is None:
                 return False, "wordlist is missing or has changed since the checkpoint"
             try:
-                if os.path.realpath(wordlist) != os.path.realpath(resolved_wordlist):
+                if (os.path.normcase(os.path.realpath(wordlist))
+                        != os.path.normcase(os.path.realpath(resolved_wordlist))):
                     return False, "wordlist is missing or has changed since the checkpoint"
             except OSError:
                 return False, "wordlist is missing or has changed since the checkpoint"
-            wordlist = resolved_wordlist
         signature = payload.get("wordlist_signature")
-        if signature != _wordlist_signature(wordlist):
-            return False, "wordlist is missing or has changed since the checkpoint"
+        if wordlist is None:
+            if signature is not None:
+                return False, "wordlist is missing or has changed since the checkpoint"
+        else:
+            valid_signatures = (
+                _wordlist_signature(wordlist),
+                _wordlist_signature(resolved_wordlist),
+            )
+            if signature is None or signature not in valid_signatures:
+                return False, "wordlist is missing or has changed since the checkpoint"
+            wordlist = resolved_wordlist
 
         phase = payload.get("phase")
         if phase not in ("dictionary", "bruteforce"):

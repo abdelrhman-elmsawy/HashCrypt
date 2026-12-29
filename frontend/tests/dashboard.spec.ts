@@ -3024,3 +3024,72 @@ test("Rust v2 checkpoints load cleanly through AuditJobs UI", async ({ page }) =
   await page.getByRole("button", { name: "Load checkpoint" }).click();
   await expect(page.getByRole("heading", { name: "Resume from checkpoint" })).toBeVisible();
 });
+
+test("Python live session syncs active-to-terminal state with Overview and Audit History Clear button", async ({ page }) => {
+  await mockApi(page);
+  let jobStatus = "running";
+  let jobPolls = 0;
+  await page.route("**/api/v1/formats", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ ...formats, backend: "python" })
+  }));
+  await page.route("**/api/v1/jobs", (route) => {
+    jobPolls += 1;
+    if (jobPolls >= 3) jobStatus = "completed";
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        api_version: 1, backend: "python",
+        capabilities: { read: true, read_detail: true, create: true, pause: true, resume: true, cancel: true, checkpoint: true, discard_checkpoint: true },
+        jobs: [{
+          id: "11111111111111111111111111111111",
+          status: jobStatus,
+          algorithm: "md5",
+          mode: "dictionary",
+          progress: { completed: jobStatus === "completed" ? 2 : 1, total: 2, percent: jobStatus === "completed" ? 100 : 50 },
+          attempts: jobStatus === "completed" ? 2 : 1,
+          elapsed_seconds: 0.2,
+          rate_per_second: 10,
+          eta_seconds: jobStatus === "completed" ? 0 : 1,
+          workers: 1,
+          matched: jobStatus === "completed",
+          error: null
+        }]
+      })
+    });
+  });
+  await page.route("**/api/v1/jobs/*/checkpoint", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", checkpoint: { available: false } })
+  }));
+  await page.route("**/api/v1/history**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python", offset: 0, limit: 25,
+      stats: { sessions: 1, recovered: 1, attempts: 2 },
+      history: [{
+        id: 1, ts_utc: "2026-12-29T00:00:00Z", hash_algo: "md5",
+        target_hash: "8621ffdbc5698829397d97767ac13db3", method: "dictionary",
+        found: true, attempts: 2, total_candidates: 2, elapsed_sec: 0.01,
+        rate_hps: 200, workers: 1, engine: "sequential", plaintext_encrypted: false
+      }]
+    })
+  }));
+  await page.route("**/api/v1/reports**", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({
+      api_version: 1, backend: "python",
+      report: { days: 30, from: "2026-12-01", to: "2026-12-29", algorithms: [], daily: [] }
+    })
+  }));
+  await page.route("**/api/v1/wordlists", (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ api_version: 1, backend: "python", wordlists: [] })
+  }));
+
+  await page.goto("/");
+  await expect(page.getByText("Connected · python")).toBeVisible();
+  const clearButton = page.locator("#audit-history").getByRole("button", { name: "Clear history" });
+  await expect(clearButton).toBeEnabled({ timeout: 5_000 });
+  await expect(page.locator(".metric-grid .metric").first().locator(".metric-value")).toHaveText("0");
+});

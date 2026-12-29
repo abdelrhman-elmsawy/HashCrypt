@@ -6291,6 +6291,48 @@ def t_cli_gen_privacy_and_local_csrf():
               '""%~dp0hashcrypt.exe"' not in bat_text
               and 'cmd /k "hashcrypt.exe web --host 127.0.0.1 --port 5000"' in bat_text)
 
+    if webapp.Flask is not None:
+        from hashcrypt import checkpoint as _cp_store
+        orig_cp = webapp._CHECKPOINT_PATH
+        orig_dirs = os.environ.get("HASHCRYPT_WEB_WORDLIST_DIRS")
+        try:
+            with tempfile.TemporaryDirectory() as alias_base:
+                real_dir = os.path.join(alias_base, "real_words")
+                os.makedirs(real_dir, exist_ok=True)
+                real_wl = os.path.join(real_dir, "words.txt")
+                with open(real_wl, "w", encoding="utf-8") as fh:
+                    fh.write("alpha\nbeta\n")
+                if os.name == "nt":
+                    alias_dir = real_dir[0].swapcase() + real_dir[1:]
+                else:
+                    alias_dir = os.path.join(alias_base, "alias_words")
+                    os.symlink(real_dir, alias_dir)
+                alias_wl = os.path.join(alias_dir, "words.txt")
+                os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = alias_dir
+                webapp._CHECKPOINT_PATH = os.path.join(alias_base, "cp.json")
+                _cp_store.save_checkpoint(webapp._CHECKPOINT_PATH, {
+                    "config": {
+                        "hash": hashlib.sha256(b"target").hexdigest(),
+                        "algo": "sha256", "threads": 1, "wordlist": alias_wl,
+                        "charset": "", "minlen": 1, "maxlen": 2,
+                    },
+                    "phase": "dictionary", "algorithm_index": 0,
+                    "candidate_index": 1, "total_candidates": 2, "attempts": 1,
+                    "wordlist_signature": webapp._wordlist_signature(alias_wl),
+                })
+                c_alias = webapp.app.test_client()
+                resp_alias = c_alias.get("/api/v1/session/checkpoint")
+                check("checkpoint validation accepts non-canonical trusted alias spellings",
+                      resp_alias.status_code == 200
+                      and (resp_alias.get_json() or {}).get("checkpoint", {}).get("available") is True,
+                      str(resp_alias.get_json()))
+        finally:
+            webapp._CHECKPOINT_PATH = orig_cp
+            if orig_dirs is None:
+                os.environ.pop("HASHCRYPT_WEB_WORDLIST_DIRS", None)
+            else:
+                os.environ["HASHCRYPT_WEB_WORDLIST_DIRS"] = orig_dirs
+
 
 if __name__ == "__main__":
     print("HashCrypt self-tests")

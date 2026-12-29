@@ -73,6 +73,22 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
   const checkpointRequestInFlight = useRef(false);
   const wordlistRequest = useRef(0);
   const currentWordlistId = useRef("");
+  const onRefreshRef = useRef(onRefresh);
+  const lastSyncedSessionKeyRef = useRef(null);
+
+  useEffect(() => {
+    onRefreshRef.current = onRefresh;
+  }, [onRefresh]);
+
+  const syncParentSession = useCallback((nextSession, force = false) => {
+    const nextKey = nextSession ? `${nextSession.id || ""}:${nextSession.status || ""}` : "idle";
+    const previousKey = lastSyncedSessionKeyRef.current;
+    lastSyncedSessionKeyRef.current = nextKey;
+    if (force || (previousKey !== null && previousKey !== nextKey)) {
+      return onRefreshRef.current?.();
+    }
+    return undefined;
+  }, []);
 
   const refreshWordlists = useCallback(async (preferredId) => {
     if (!adapter || backend !== "python") return;
@@ -162,19 +178,20 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     match_count: detail.matched_count ?? 0, error: detail.error
   });
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (forceParentSync = false) => {
     if (!adapter || backend !== "python") return;
     try {
       const nextSession = await adapter.getPythonSession();
       setSession(nextSession);
       setPollError("");
       await refreshCheckpoint(nextSession?.id);
+      await syncParentSession(nextSession, forceParentSync);
     } catch (cause) {
       setPollError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
     } finally {
       setLoading(false);
     }
-  }, [adapter, backend, refreshCheckpoint]);
+  }, [adapter, backend, refreshCheckpoint, syncParentSession]);
 
   useEffect(() => {
     if (backend !== "python" || !adapter) return undefined;
@@ -184,15 +201,20 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
       if (inFlight || document.visibilityState === "hidden") return;
       inFlight = true;
       let nextSession = null;
+      let pollSucceeded = false;
       try {
         try {
           nextSession = await adapter.getPythonSession();
+          pollSucceeded = true;
           if (active) {
             setSession(nextSession);
             setPollError("");
           }
         } catch (cause) {
           if (active) setPollError(cause instanceof Error ? cause.message : "Python live session is unavailable.");
+        }
+        if (pollSucceeded && active) {
+          void syncParentSession(nextSession);
         }
         if (Date.now() - lastCheckpointRead.current >= 10000 && nextSession) {
           await refreshCheckpoint(nextSession.id, () => active);
@@ -213,7 +235,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.clearInterval(interval);
     };
-  }, [adapter, backend, refreshCheckpoint]);
+  }, [adapter, backend, refreshCheckpoint, syncParentSession]);
 
   useEffect(() => {
     if (backend !== "python" || !adapter) return;
@@ -276,7 +298,9 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
     try {
       if (session.legacy) throw new Error("Read Detail is not exposed by this legacy Python Jobs API.");
       const detail = await adapter.getJob(session.id);
-      setSession(applyJobDetail(detail));
+      const updated = applyJobDetail(detail);
+      setSession(updated);
+      await syncParentSession(updated);
       setNotice("Latest Python job details retrieved from the Jobs API.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Python job details are unavailable.");
@@ -363,8 +387,7 @@ export default function PythonSession({ adapter, backend, wordlistLibraryRevisio
           ? "Imported wordlist saved to the backend library and Python audit session started."
           : "Python audit session started.";
       }
-      await refresh();
-      await onRefresh?.();
+      await refresh(true);
       setNotice(startedNotice);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Python session could not be started.");

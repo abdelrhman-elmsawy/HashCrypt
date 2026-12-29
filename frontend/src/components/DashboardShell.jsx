@@ -15,6 +15,7 @@ export default function DashboardShell() {
   const [hydrated, setHydrated] = useState(false);
   const [theme, setTheme] = useState("dark");
   const mobileNavTriggerRef = useRef(null);
+  const loadRequestRef = useRef(0);
   const [data, setData] = useState({ loading: true, error: "", backend: "", formats: [], jobs: [], capabilities: null });
   const [refreshing, setRefreshing] = useState(false);
   const [wordlist, setWordlist] = useState(null);
@@ -46,13 +47,21 @@ export default function DashboardShell() {
   };
   const load = async () => {
     if (!adapter) { setData((old) => ({ ...old, loading: false, error: "Backend adapter failed to load." })); return; }
+    const requestId = ++loadRequestRef.current;
     setRefreshing(true);
     try {
       const results = await Promise.all([adapter.getFormats(), adapter.getJobs()]);
+      if (requestId !== loadRequestRef.current) return;
       if (results[0].backend !== results[1].backend) throw new Error("Format catalog and jobs reported different backends.");
       setData({ loading: false, error: "", backend: results[0].backend, formats: results[0].formats, jobs: results[1].jobs, capabilities: results[1].capabilities });
-    } catch (error) { setData((old) => ({ ...old, loading: false, error: error instanceof Error ? error.message : "Unable to load backend data." })); }
-    finally { setRefreshing(false); }
+    } catch (error) {
+      if (requestId === loadRequestRef.current) {
+        setData((old) => ({ ...old, loading: false, error: error instanceof Error ? error.message : "Unable to load backend data." }));
+      }
+    }
+    finally {
+      if (requestId === loadRequestRef.current) setRefreshing(false);
+    }
   };
   useEffect(() => {
     const syncActiveNavigation = () => {
